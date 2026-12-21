@@ -1,0 +1,22 @@
+{
+  "name": "silent-multiprofile-web-template",
+  "version": "0.1.0",
+  "private": true,
+  "engines": {
+    "node": "22.x"
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "start": "node --env-file-if-exists=.env dist/server.cjs",
+    "test": "node --test tests/*.test.mjs"
+  },
+  "dependencies": {
+    "express": "4.22.1",
+    "mysql2": "3.24.6",
+    "bcryptjs": "3.0.3",
+    "nodemailer": "10.6.1"
+  },
+  "devDependencies": {
+    "esbuild": "0.27.7"
+  }
+}
