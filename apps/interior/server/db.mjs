@@ -1,13 +1,28 @@
+export function connectionOptions(env=process.env){
+  let host=env.DB_HOST, port=env.DB_PORT||3306, user=env.DB_USER, password=env.DB_PASSWORD, database=env.DB_NAME;
+  if(env.DATABASE_URL){
+    let u;
+    try{
+      u=new URL(env.DATABASE_URL);
+      if(u.protocol!=='mysql:'||!u.hostname||u.hash)throw Error('invalid');
+      host=u.hostname.replace(/^\[|\]$/g,'');port=u.port||3306;
+      user=decodeURIComponent(u.username);password=decodeURIComponent(u.password);
+      database=decodeURIComponent(u.pathname.slice(1));
+    }catch{throw Error('Invalid database connection settings');}
+  }
+  port=Number(port);
+  if(!host||!user||!password||!database||database.includes('/')||!Number.isInteger(port)||port<1||port>65535)
+    throw Error('Missing or invalid database connection settings');
+  const local=['localhost','127.0.0.1','::1'].includes(host.toLowerCase());
+  return {host,port,user,password,database,...(local?{}:{ssl:{rejectUnauthorized:true}})};
+}
+
 let cached;
 export async function getPool(){
   if (cached) return cached;
-  for(const key of ['DB_HOST','DB_USER','DB_PASSWORD','DB_NAME']){
-    if (!process.env[key]) throw Error(`Missing ${key}: use Hostinger server environment settings`);
-  }
   const mysql=(await import('mysql2/promise')).default;
   const pool=mysql.createPool({
-    host:process.env.DB_HOST,port:Number(process.env.DB_PORT||3306),user:process.env.DB_USER,
-    password:process.env.DB_PASSWORD,database:process.env.DB_NAME,charset:'utf8mb4',
+    ...connectionOptions(),charset:'utf8mb4',
     multipleStatements:false,waitForConnections:true,connectionLimit:5,queueLimit:100,connectTimeout:10000
   });
   try {await pool.execute('SELECT 1');cached=pool;return cached;}
