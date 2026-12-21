@@ -1,23 +1,51 @@
-# Silent MultiProfile: web authentication template
+# Silent MultiProfile
 
-This public template is the server-side authentication component and CI for the existing Silent MultiProfile web portal. It is not the desktop app, the live website, or an automatic production deployment. It does not provide profile launching, browser control, private backups, production credentials, or the deployed frontend bundle.
+[Open the web portal](https://multiprofile.silentbot.online/) · [Build and test runs](https://github.com/Silentbot-online/Silent-MultiProfile/actions)
 
-## Run and verify
+Silent MultiProfile separates the web account gateway from its desktop and mobile clients. This public template contains the Node.js web authentication gateway, its tests, and its CI workflow. It is **not** a copy of the live frontend or the Windows profile manager. A passing CI run does not mean the Hostinger app or a native client was deployed.
 
-Use Node.js 22, from the repository root:
+## Availability
 
-    npm ci --ignore-scripts
-    npm run build
-    npm test
-    npm start
+| Component | What to expect |
+| --- | --- |
+| Web portal | The existing public site is separate from this repository. The gateway here must be tested against the correct staging frontend, database and mail configuration before live routing changes. |
+| Windows | The legacy desktop source is not part of this template. No signed Windows installer is published by this repository. A portal companion is distinct from a desktop profile manager. |
+| Android and iPhone/iPad | Use the HTTPS web portal in the browser. If offered by your browser, use **Add to Home Screen**. This is web access, not a native app. No Play Store or App Store package is published by this repository. |
+| Hostinger deployment | CI builds and tests this code. It does not update Hostinger, database schemas, app stores or release downloads. |
 
-The gateway listens on loopback by default. Its public web entry must stay behind a supported HTTPS reverse proxy; route only the agreed /api/auth and health paths to it. Do not point browser login traffic to an unrelated Hostinger Vite build. Keep the current website's public assets and all other API traffic in place.
+## Start here
 
-- /api/live checks only the gateway process.
-- /api/health checks database connectivity, not schema, mail delivery, or account flow.
-- Registration stays closed unless enabled explicitly and SMTP is configured. Use approved test recipients first. Never include credentials or database dumps in Git.
-- Set the exact HTTPS portal origin and NODE_ENV=production in the hosting control panel for secure session cookies. SMTP uses certificate validation and requires TLS for non-implicit TLS. Database TLS verification remains required for a non-loopback host.
-- This template deliberately does not create tables or change any existing database. Validate the hosting and database binding, schema and e-mail templates on a private staging copy. Public branch CI builds and tests the gateway; it does not deploy.
-- Before any live rollout: verify current portal asset fingerprints and route ownership, least-privilege database access, actual mail verification and login/logout with separate synthetic accounts over HTTPS, backup and restoration, security audit, and rollback to the existing live version. Do not use a Windows fixture or local database as production evidence.
+Use Node.js 22 and npm from the repository root. To begin a separate project, select **Use this template** on GitHub.
 
-See [the GitHub template repository guide](https://docs.github.com/en/repositories/creating-and-managing-repositories/creating-a-template-repository) for how to start a new project from this template.
+```console
+npm ci --ignore-scripts
+npm run build
+npm test
+npm start
+```
+
+The gateway starts on loopback by default. Open `http://127.0.0.1:31870/api/live` to check that it responds. Without a database, `/api/health` should report **503**; that is expected. An anonymous request to `/api/auth/me` should report **401**. CI also checks route boundaries and audits runtime dependencies.
+
+### Configure a private staging environment
+
+Copy `.env.example` to `.env` locally, or set the equivalent variables in your hosting dashboard. Credentials belong in runtime secrets only.
+
+| Setting | Purpose |
+| --- | --- |
+| `MP_SITE_ORIGIN` | Exact frontend origin. Use the real HTTPS origin in production. |
+| `NODE_ENV` and `PORT` | Use `production` and the host-assigned port where applicable. |
+| `DATABASE_URL` or `DB_*` | Use a least-privilege account for the matching staging schema. Keep database TLS verification on for remote hosts. |
+| `SMTP_*` | Approved mail relay and sender. Keep TLS and certificate verification enabled. |
+| `MP_ENABLE_PUBLIC_REGISTRATION` | Leave off until registration, verification, mail delivery and recovery have passed staging checks. |
+
+This gateway does not provision tables or migrate an existing database. The health route proves connectivity only. It does not prove schema readiness, mail delivery, or valid user sessions. Do not point the live frontend at the gateway just because its process starts.
+
+## Release checklist
+
+1. Identify the active Hostinger deployment and verify its asset fingerprints. Back up the actual release and database; rehearse restoration. Keep the existing frontend and other routes unchanged.
+2. Rehearse with a separate staging database and approved mail recipients. Route only the reviewed authentication and health endpoints through the existing supported HTTPS proxy. Keep the build root at the repository root.
+3. Test signup and verification, recovery, sign-in, session persistence and sign-out with two synthetic users. Verify that neither account sees the other account's data. Confirm valid errors for unavailable database or mail services.
+4. Verify the same candidate on Windows and Android/iOS browsers. A native release separately requires the actual app source, clean install and upgrade testing, a verified publisher signature, and release-specific checks before publishing. Use [Microsoft signing guidance](https://learn.microsoft.com/en-us/windows/msix/package/signing-package-overview), [Android App Signing](https://developer.android.com/studio/publish/app-signing), and [Apple TestFlight](https://developer.apple.com/testflight/) when preparing the respective packages.
+5. Only publish downloads built from an identified commit with recorded tests and checksums. Smoke-test the actual production URLs and keep a path back to the previous release. Do not upload development binaries, source archives containing private data, or signing keys.
+
+This template intentionally has no browser-launch API, remote desktop controls, session imports, production credentials, database exports, or automatic rollout.
