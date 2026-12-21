@@ -1,5 +1,6 @@
-export function mailConfigured(){return Boolean(process.env.SMTP_USER&&process.env.SMTP_PASS&&process.env.SMTP_FROM&&process.env.APP_URL);}
-export async function sendMail(to,subject,link){
+import { validateEmail } from './security.mjs';
+export function mailConfigured(){return Boolean(validateEmail(process.env.SMTP_USER)&&process.env.SMTP_PASS&&validateEmail(process.env.SMTP_FROM)&&process.env.APP_URL);}
+export async function sendMail(to,subject,link,code){
   if(!mailConfigured())throw Error('SMTP is not configured');
   const nodemailer=(await import('nodemailer')).default;
   const port=Number(process.env.SMTP_PORT||465);
@@ -9,5 +10,5 @@ export async function sendMail(to,subject,link){
     auth:{user:process.env.SMTP_USER,pass:process.env.SMTP_PASS},
     tls:{rejectUnauthorized:true}
   });
-  await transporter.sendMail({from:process.env.SMTP_FROM,to,subject,text:`Open this link to continue: ${link}\n\nIf you did not request this, ignore this message.`});
+  await transporter.sendMail({from:process.env.SMTP_FROM,to,subject,text:(code?'Your verification code: '+code+' (15 minutes).\n\n':'')+`Open this link to continue: ${link}\n\nIf you did not request this, ignore this message.`});
 }

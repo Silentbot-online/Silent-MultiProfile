@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { sql, transaction } from './db.mjs';
 import { token,sha,hashPassword,verifyPassword,safeEq,validateEmail,validateHomepage,cleanText } from './security.mjs';
 import { mailConfigured,sendMail } from './email.mjs';
+import {mailCodesEnabled,newMailCode,storeMailCode,consumeMailCode,discardMailCode} from './mail-code.mjs';
 
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
 const dist=path.join(root,'dist');
@@ -92,7 +93,7 @@ async function handleApi(req,res,url){
   if(p==='/api/health'&&method==='GET'){
     try{
       // Connectivity alone is not readiness: required tables must also exist.
-      for(const table of ['web_users','web_sessions','web_tokens','web_profiles','web_audit']){
+      for(const table of ['web_users','web_sessions','web_tokens','web_profiles','web_audit',...(mailCodesEnabled()?['web_mail_codes']:[])]){
         await sql(`SELECT 1 FROM ${table} LIMIT 0`);
       }
     }catch{return response(res,503,{ok:false,error:'Database or schema unavailable'});}
@@ -100,8 +101,29 @@ async function handleApi(req,res,url){
     if(!mailConfigured())return response(res,503,{ok:false,error:'Mail service unavailable'});
     return response(res,200,{ok:true,service:'Silent MultiProfile web portal'});
   }
-  const anonymousPaths=new Set(['/api/register','/api/resend-verification','/api/login','/api/verify','/api/forgot','/api/reset']);
+  const anonymousPaths=new Set(['/api/register','/api/resend-verification','/api/login','/api/verify','/api/forgot','/api/reset','/api/verify-code','/api/reset-code']);
   if(anonymousPaths.has(p)&&!throttle(req,res))return;
+  if((p==='/api/verify-code'||p==='/api/reset-code')&&method==='POST'){
+    if(!mailCodesEnabled())return response(res,503,{error:'Email code service unavailable'});
+    const b=await readJson(req),email=String(b.email||'').trim().toLowerCase(),purpose=p==='/api/verify-code'?'verify':'reset';
+    if(!validateEmail(email)||typeof b.code!=='string'||!/^\d{8}$/.test(b.code))return response(res,400,{error:'Invalid or expired code'});
+    if(purpose==='reset'&&(typeof b.password!=='string'||b.password.length<12||b.password.length>256))return response(res,400,{error:'Use a password of 12-256 characters'});
+    const id=await transaction(async tx=>{
+      const userId=await consumeMailCode(tx,email,purpose,b.code);
+      if(!userId)return null;
+      if(purpose==='verify'){
+        await tx.sql('UPDATE web_users SET verified_at=UTC_TIMESTAMP() WHERE id=?',[userId]);
+      }else{
+        const hashed=await hashPassword(b.password);
+        await tx.sql('UPDATE web_users SET password_hash=? WHERE id=?',[hashed,userId]);
+        await tx.sql('DELETE FROM web_sessions WHERE user_id=?',[userId]);
+      }
+      await tx.sql('DELETE FROM web_tokens WHERE user_id=? AND purpose=?',[userId,purpose]);
+      await tx.sql('INSERT INTO web_audit (user_id,action) VALUES (?,?)',[userId,purpose==='verify'?'account.verified':'account.password_reset']);
+      return userId;
+    });
+    return id?response(res,200,{ok:true}):response(res,400,{error:'Invalid or expired code'});
+  }
   if(p==='/api/register'&&method==='POST'){
     if(!mailConfigured())return response(res,503,{error:'Verification email is not configured'});
     const b=await readJson(req);const email=String(b.email||'').trim().toLowerCase();
@@ -109,7 +131,7 @@ async function handleApi(req,res,url){
     if(!validateEmail(email)||name.length<2||typeof password!=='string'||password.length<12||password.length>256)return response(res,400,{error:'Use a valid email, name, and password of 12–256 characters'});
     const prior=await sql('SELECT id FROM web_users WHERE email=?',[email]);
     if(prior.length)return response(res,409,{error:'An account already exists'});
-    const hashed=await hashPassword(password), t=token();
+    const hashed=await hashPassword(password), t=token(),code=newMailCode();
     // Account, verification token and audit record must persist together.
     // The unique-email constraint also protects concurrent registrations.
     try{
@@ -117,15 +139,16 @@ async function handleApi(req,res,url){
         const created=await tx.sql('INSERT INTO web_users(email,full_name,password_hash) VALUES (?,?,?)',[email,name,hashed]);
         await tx.sql(`INSERT INTO web_tokens(token_hash,user_id,purpose,expires_at)
           VALUES (?,?,'verify',DATE_ADD(UTC_TIMESTAMP(),INTERVAL 24 HOUR))`,[sha(t),created.insertId]);
+        await storeMailCode(tx,created.insertId,email,'verify',code);
         await tx.sql('INSERT INTO web_audit (user_id,action) VALUES (?,?)',[created.insertId,'account.created']);
       });
     }catch(err){
       if(err.code==='ER_DUP_ENTRY')return response(res,409,{error:'An account already exists'});
       throw err;
     }
-    try{await sendMail(email,'Verify your Silent MultiProfile account',`${originBase}/verify-email?verify=${encodeURIComponent(t)}`);}
+    try{await sendMail(email,'Verify your Silent MultiProfile account',`${originBase}/verify-email?verify=${encodeURIComponent(t)}`,code);}
     catch{return response(res,502,{error:'Account created but verification email failed; request a new verification link'});}
-    return response(res,201,{ok:true,message:'Check your email for the verification link'});
+    return response(res,201,{ok:true,codeRequired:mailCodesEnabled(),message:'Check your email for verification'});
   }
   if(p==='/api/verify'&&method==='POST'){
     const b=await readJson(req);
@@ -135,6 +158,7 @@ async function handleApi(req,res,url){
       if(!rows.length)return null;
       await tx.sql('UPDATE web_users SET verified_at=UTC_TIMESTAMP() WHERE id=?',[rows[0].user_id]);
       await tx.sql('DELETE FROM web_tokens WHERE token_hash=?',[sha(b.token)]);
+      await discardMailCode(tx,rows[0].user_id,'verify');
       await tx.sql('INSERT INTO web_audit (user_id,action) VALUES (?,?)',[rows[0].user_id,'account.verified']);
       return rows[0].user_id;
     });
@@ -146,14 +170,15 @@ async function handleApi(req,res,url){
     if(!validateEmail(email))return response(res,400,{error:'Invalid email'});
     const rows=await sql('SELECT id FROM web_users WHERE email=? AND verified_at IS NULL',[email]);
     if(rows.length && mailConfigured()){
-      const t=token();
+      const t=token(),code=newMailCode();
       await transaction(async tx=>{
         await tx.sql('DELETE FROM web_tokens WHERE user_id=? AND purpose=?',[rows[0].id,'verify']);
         await tx.sql(`INSERT INTO web_tokens(token_hash,user_id,purpose,expires_at) VALUES (?,?,'verify',DATE_ADD(UTC_TIMESTAMP(),INTERVAL 24 HOUR))`,[sha(t),rows[0].id]);
+        await storeMailCode(tx,rows[0].id,email,'verify',code);
       });
-      try{await sendMail(email,'Verify your Silent MultiProfile account',`${originBase}/verify-email?verify=${encodeURIComponent(t)}`);}catch{console.error('Resend verification email failed');}
+      try{await sendMail(email,'Verify your Silent MultiProfile account',`${originBase}/verify-email?verify=${encodeURIComponent(t)}`,code);}catch{console.error('Resend verification email failed');}
     }
-    return response(res,200,{ok:true,message:'If the account needs verification, a new link has been requested'});
+    return response(res,200,{ok:true,codeRequired:mailCodesEnabled(),message:'If the account needs verification, a message has been requested'});
   }
   if(p==='/api/login'&&method==='POST'){
     const b=await readJson(req);const email=String(b.email||'').trim().toLowerCase();
@@ -169,15 +194,16 @@ async function handleApi(req,res,url){
     if(!validateEmail(email))return response(res,400,{error:'Invalid email'});
     const users=await sql('SELECT id FROM web_users WHERE email=?',[email]);
     if(users.length&&mailConfigured()){
-      const t=token();
+      const t=token(),code=newMailCode();
       await transaction(async tx=>{
         await tx.sql('DELETE FROM web_tokens WHERE user_id=? AND purpose=?',[users[0].id,'reset']);
         await tx.sql(`INSERT INTO web_tokens(token_hash,user_id,purpose,expires_at)
           VALUES (?,?,'reset',DATE_ADD(UTC_TIMESTAMP(),INTERVAL 1 HOUR))`,[sha(t),users[0].id]);
+        await storeMailCode(tx,users[0].id,email,'reset',code);
       });
-      try{await sendMail(email,'Reset your Silent MultiProfile password',`${originBase}/reset-password?reset=${encodeURIComponent(t)}`);}catch{console.error('Password reset email failed');}
+      try{await sendMail(email,'Reset your Silent MultiProfile password',`${originBase}/reset-password?reset=${encodeURIComponent(t)}`,code);}catch{console.error('Password reset email failed');}
     }
-    return response(res,200,{ok:true,message:'If an account exists, a password reset email has been requested'});
+    return response(res,200,{ok:true,codeRequired:mailCodesEnabled(),message:'If an account exists, a password reset email has been requested'});
   }
   if(p==='/api/reset'&&method==='POST'){
     const b=await readJson(req);
@@ -189,6 +215,7 @@ async function handleApi(req,res,url){
       await tx.sql('UPDATE web_users SET password_hash=? WHERE id=?',[hash,rows[0].user_id]);
       await tx.sql('DELETE FROM web_sessions WHERE user_id=?',[rows[0].user_id]);
       await tx.sql('DELETE FROM web_tokens WHERE token_hash=?',[sha(b.token)]);
+      await discardMailCode(tx,rows[0].user_id,'reset');
       await tx.sql('INSERT INTO web_audit (user_id,action) VALUES (?,?)',[rows[0].user_id,'account.password_reset']);
       return rows[0].user_id;
     });
