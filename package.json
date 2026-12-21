@@ -12,9 +12,9 @@
   },
   "dependencies": {
     "express": "4.22.1",
-    "mysql2": "3.24.6",
+    "mysql2": "3.26.5",
     "bcryptjs": "3.0.3",
-    "nodemailer": "10.6.1"
+    "nodemailer": "10.6.9"
   },
   "devDependencies": {
     "esbuild": "0.27.7"
