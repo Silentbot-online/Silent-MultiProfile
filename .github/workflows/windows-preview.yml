@@ -1,0 +1,38 @@
+name: Build Windows companion preview
+on:
+  push:
+    paths:
+      - 'clients/windows/**'
+      - '.github/workflows/windows-preview.yml'
+  pull_request:
+    paths:
+      - 'clients/windows/**'
+      - '.github/workflows/windows-preview.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build and run the self-test
+        shell: powershell
+        run: |
+          ./clients/windows/build.ps1
+          $exe = 'clients/windows/dist/Silent-MultiProfile-Windows.exe'
+          $sha = (Get-FileHash -Algorithm SHA256 -LiteralPath $exe).Hash.ToLowerInvariant()
+          Set-Content -Encoding ascii clients/windows/dist/SHA256SUMS.txt "$sha  Silent-MultiProfile-Windows.exe"
+      - name: Save unsigned preview for testing only
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: silent-multiprofile-windows-unsigned-preview
+          path: |
+            clients/windows/dist/Silent-MultiProfile-Windows.exe
+            clients/windows/dist/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 7

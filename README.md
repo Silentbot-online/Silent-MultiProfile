@@ -9,8 +9,8 @@ Silent MultiProfile separates the web account gateway from its desktop and mobil
 | Component | What to expect |
 | --- | --- |
 | Web portal | The existing public site is separate from this repository. The gateway here must be tested against the correct staging frontend, database and mail configuration before live routing changes. |
-| Windows | The legacy desktop source is not part of this template. No signed Windows installer is published by this repository. A portal companion is distinct from a desktop profile manager. |
-| Android and iPhone/iPad | Use the HTTPS web portal in the browser. If offered by your browser, use **Add to Home Screen**. This is web access, not a native app. No Play Store or App Store package is published by this repository. |
+| Windows | The [Windows companion preview](clients/windows/README.md) opens the portal and checks public gateway status. It is not a desktop profile manager or a signed production installer. Preview CI artifacts are for testing only. |
+| Android and iPhone/iPad | Use the HTTPS web portal in your browser. The [mobile web install candidate](clients/mobile-web/README.md) is online-only and has not been deployed. No Play Store or App Store package is published. |
 | Hostinger deployment | CI builds and tests this code. It does not update Hostinger, database schemas, app stores or release downloads. |
 
 ## Start here
