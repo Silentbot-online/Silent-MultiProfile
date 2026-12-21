@@ -1,0 +1,46 @@
+name: Verify portal 1.1.0
+on:
+  push:
+    branches: ['release/portal-devices-1.1.0']
+    paths:
+      - 'Silent-MultiProfile-Portal-1.1.0.zip'
+      - '.github/workflows/verify-portal-1.1.0.yml'
+permissions:
+  contents: read
+jobs:
+  portal:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.24.0'
+      - name: Verify the portal archive and extract it separately
+        run: |
+          echo '56ac8393a7f4ad0d616799383cb57d5c42061895c5d9a6ed19e65733386f20f9  Silent-MultiProfile-Portal-1.1.0.zip' | sha256sum -c -
+          unzip -q Silent-MultiProfile-Portal-1.1.0.zip
+      - name: Install the portal dependencies and run its tests
+        working-directory: Silent-MultiProfile-Production
+        run: |
+          npm ci --ignore-scripts --no-fund
+          npm run check:deps
+          npm run check
+          node release-tools/check-views.mjs
+      - name: Compare the rebuilt application with the deployed files
+        working-directory: Silent-MultiProfile-Production
+        run: |
+          python3 release-tools/package.py
+          python3 - <<'PY'
+          import zipfile
+          with zipfile.ZipFile('../Silent-MultiProfile-Portal-1.1.0.zip') as source, zipfile.ZipFile('../MultiProfile-1.1.0-Hostinger.zip') as release:
+              assert release.testzip() is None
+              for name in release.namelist():
+                  assert release.read(name) == source.read('Silent-MultiProfile-Production/' + name), name
+              print('All deployed files matched the archived portal inputs and prebuilt assets.')
+          PY
+      - name: Audit the portal runtime dependencies
+        working-directory: Silent-MultiProfile-Production
+        run: npm audit --omit=dev --audit-level=high
