@@ -1,0 +1,24 @@
+{
+  "name": "silent-multiprofile-web-portal",
+  "version": "1.0.3-local.1",
+  "private": true,
+  "type": "module",
+  "description": "Silent MultiProfile secure web portal (separate from the Electron desktop app)",
+  "engines": {
+    "node": ">=22 <25"
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "start": "node server/index.mjs",
+    "dev": "node server/index.mjs",
+    "migrate": "node scripts/migrate.mjs",
+    "test": "node --test tests/*.test.mjs",
+    "check": "npm run build && npm run test:syntax && npm test",
+    "test:syntax": "node scripts/check-syntax.mjs",
+    "smoke": "node scripts/smoke.mjs"
+  },
+  "dependencies": {
+    "mysql2": "3.27.0",
+    "nodemailer": "10.6.8"
+  }
+}

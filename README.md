@@ -49,3 +49,10 @@ This gateway does not provision tables or migrate an existing database. The heal
 5. Only publish downloads built from an identified commit with recorded tests and checksums. Smoke-test the actual production URLs and keep a path back to the previous release. Do not upload development binaries, source archives containing private data, or signing keys.
 
 This template intentionally has no browser-launch API, remote desktop controls, session imports, production credentials, database exports, or automatic rollout.
+
+
+## Interior portal candidate and mobile web
+The [interior candidate](apps/interior/WORKFLOW-RELEASE-STATUS.md) is separate from the demo gateway and from the live homepage. It includes account and profile record routes, private SMTP configuration, and a disabled-by-default webhook delivery worker. Do not upload it into the public landing folder or switch the production domain to it without migration and rollback verification.
+- Web: use Node 22 and run npm ci and npm run check under apps/interior. CI runs without production credentials and does not deploy.
+- Mobile: the interior routes include an online-only install manifest and icons. This is a mobile web experience, not Android or iOS native packaging.
+- Windows: clients/windows produces a separately tested unsigned companion preview. It does not add a browser engine, and it is not a signed installer or evidence that live account workflows are active.
