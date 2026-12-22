@@ -22,6 +22,22 @@ If a profile has no homepage, **Play** and **Save & open** take you to [Connecti
 - Choose **Copy IP** when your browser permits clipboard access. A relay may show a gateway instead of your individual address.
 - To use another start page, edit the profile, enter an HTTPS homepage and save. Clearing the homepage restores the default. The app never changes the default for your regular Windows browser.
 
+## Product pages
+
+Each homepage workflow has a direct link. Open [Authentication](https://multiprofile.silentbot.online/#authentication), [Verification](https://multiprofile.silentbot.online/#verification), [Profiles and Devices](https://multiprofile.silentbot.online/#profiles-devices), [Communication](https://multiprofile.silentbot.online/#communication), [Administration](https://multiprofile.silentbot.online/#administration) or [Maintenance](https://multiprofile.silentbot.online/#maintenance).
+
+[About](https://multiprofile.silentbot.online/about) and [Contact](https://multiprofile.silentbot.online/contact) include public page metadata and Markdown alternatives listed in the [public index](https://multiprofile.silentbot.online/llms.txt). The address, phone, operating hours and response goal are supplied by the publisher. Search engines independently determine indexing and ranking.
+
+## Workspace guide
+
+The [six illustrated workflows](https://multiprofile.silentbot.online/#features) use sample data. Each one has a direct action and a **How it works** disclosure. For an account-specific view, open the [dashboard](https://multiprofile.silentbot.online/dashboard).
+
+1. In Overview, check the four setup steps. They reflect a saved profile, a selection on this sign-in, a recognized browser choice and two-factor authentication. The browser choice does not verify an installation.
+2. In Profiles, use New profile, Quick or Multiple. Filter the list by system, browser, tag or name. In the editor, browse configurations by source and browser. Choosing a row copies preferences. It does not change the hardware.
+3. Use Devices to assign a profile to a sign-in. Review Activity and configure an authenticator in Account.
+4. Use the Settings shortcuts to choose your startup view and optional tools. Select **Guide** for instructions on each workspace page. **Back** returns you to a profile draft.
+5. Windows and Android display the same signed-in portal. The Windows app also supports local browser selection. The Android app does not start a Windows browser.
+
 ## Windows setup
 
 Visit [Downloads](https://multiprofile.silentbot.online/downloads). The **unsigned x64 Windows preview** uses .NET Framework 4.8 and Microsoft Edge WebView2 Runtime. Compare checksums even if you already have version 1.1.0.
@@ -53,7 +69,8 @@ The website alone uses the current browser. The Windows app verifies the selecte
 2. Choose **New profile** or **Multiple** to use the preset. In the editor, type a tag and choose **Add tag** or press Enter. Select a tag chip to remove it. **Reset** restores the form. Save to apply changes. Editing or removing a preset never rewrites existing profiles.
 3. **Pin** keeps a favorite first on your signed-in devices. Check **Pinned only** to hide the rest. **Select** assigns a profile to this sign-in. Checkboxes select rows for bulk changes. The account accepts up to 20 pins and 20 custom presets. Archived profiles stay hidden. Refresh before retrying if another session changed your list.
 4. Under [Settings → Optional add-ons](https://multiprofile.silentbot.online/dashboard/settings#tool-catalog), choose **Install** or **Remove**. These controls change account access to bundled tools immediately. No external script, browser extension or system service is installed. Use Tag shortcuts to filter by the eight most frequent tags. Layout check reports the current window dimensions and orientation under Devices without transmitting the measurements.
-5. On Windows, choose **Setup → Open in app** for a saved profile. Select **Full width**, **Phone** or **Tablet** in Preview. **Rotate** switches between narrow and wide layouts where space permits. **Reset width** returns to full size. The real WebView2 page stays loaded. Sizes fit the available space, and browser zoom affects CSS width. A layout preview does not emulate a phone OS, hardware, user agent, location or network.
+5. In **Setup → Open in app**, choose Compact phone, Phone, Large phone, Tablet or Desktop in Preview. Rotate swaps the width and height. Reset restores the reading zoom. Use [Compare preview sizes](https://multiprofile.silentbot.online/start) to check the reported CSS dimensions. The embedded engine remains WebView2.
+6. For Android applications, choose **Android devices** in the Windows sidebar and follow the [Android Virtual Device guide](portal/windows/ANDROID.md). This requires a separately installed, trusted SDK and an existing virtual device. The emulator runs in its own window.
 
 ## Configure your workspace
 

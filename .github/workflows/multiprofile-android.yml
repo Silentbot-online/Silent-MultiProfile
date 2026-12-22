@@ -22,6 +22,8 @@ jobs:
           set -euo pipefail
           base64 -d release.apk.b64 > "$RUNNER_TEMP/release.apk"
           sha256sum -c <(echo "$(cut -d' ' -f1 SHA256SUMS)  $RUNNER_TEMP/release.apk")
+          cmp "$RUNNER_TEMP/release.apk" ../downloads/Silent-MultiProfile-1.1.0.apk
+          echo 'PASS signed test APK matches the release package'
           sdk="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)"
           "$sdk/apksigner" verify --verbose --print-certs "$RUNNER_TEMP/release.apk" | tee "$RUNNER_TEMP/check"
           grep -Fi 'certificate SHA-256 digest: a6a2ed279e6e2d58902dd58d8f50f14f4997623fd812e4a865f619176813eb15' "$RUNNER_TEMP/check"
