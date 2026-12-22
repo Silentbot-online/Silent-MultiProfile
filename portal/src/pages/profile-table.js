@@ -169,11 +169,12 @@ function profileActionIcon(name){
   };
   return `<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"><path d="${shapes[name]}"/></svg>`;
 }
+const archiveNotice='Archiving clears device assignments and removes profiles from shared projects. Empty projects and their notes are deleted. Restoring a profile does not restore sharing.';
 function profileRowActions(p,selected){
   const id=Number(p.id);
   if(archiveMode)return button('restore',profileActionIcon('undo')+' Restore',id,'pt-restore')+
     (p.deleteToken?`<button type="button" class="btn pt-delete" data-op="delete" data-id="${id}" aria-label="Delete ${esc(p.name)} permanently">${profileActionIcon('trash')} Delete</button>`:'');
-  if(confirmAction==='archive:'+id)return confirmButton('archive',id,'Archive','Move to archive?');
+  if(confirmAction==='archive:'+id)return confirmButton('archive',id,'Archive','Move to archive? '+archiveNotice);
   const pin=selected?'Deselect':'Select';
   const action=(op,label,shape)=>`<button type="button" class="pt-action" data-op="${op}" data-id="${id}" title="${label}" aria-label="${label} ${esc(p.name)}" ${op==='select'?`aria-pressed="${selected}"`:''}>${profileActionIcon(shape)}<span>${label}</span></button>`;
   return pinAction(p)+action('select',pin,'select')+action('edit','Edit','edit')+
@@ -310,6 +311,7 @@ function profileBulkPanel(list){
     ${!archiveMode&&!state.confirm&&count>0&&count<=profileSelectionLimit?`<a class="pt-network" href="/dashboard/devices?profiles=${[...state.checked].join(',')}#network">IP check</a>`:''}
     ${count&&count<=archiveSelectionLimit?`<button type="button" data-pt-bulk="${state.confirm?'apply':'ask'}">${state.confirm?'Confirm':verb+' selected'}</button>`:''}
     ${state.confirm?'<button type="button" data-pt-bulk="clear">Cancel</button>':''}</div>`+
+    (state.confirm&&!archiveMode?'<p class="pt-archive-note" role="alert">'+archiveNotice+'</p>':'')+
     (state.confirm?profileReviewList(profileExportRows(list)):profileTagTools(count))+
     '<section id="pt-review" aria-labelledby="pt-review-title" hidden></section>'+pagination;
 }

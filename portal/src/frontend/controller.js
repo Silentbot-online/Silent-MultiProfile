@@ -99,6 +99,15 @@ function workspaceGuide(){
   </section>`];
 }
 function bindPortalGuides(){
+  // Keep an open profile or import draft intact when a second action would replace it.
+  document.addEventListener('click',event=>{
+    const trigger=event.target.closest('button');
+    if(!trigger||!trigger.closest('.shell')||trigger.closest('#editor')||!root.querySelector('#editor form'))return;
+    if(!trigger.matches('[data-op], #pt-import, [data-pt-bulk="apply"], [data-open-profile]'))return;
+    event.preventDefault();
+    event.stopPropagation();
+    showPortalGuide(trigger,['Finish editing first','<p>Return to your draft and save or cancel it before starting another action.</p>']);
+  },true);
   window.addEventListener('popstate',closePortalGuide);
   document.addEventListener('keydown',event=>{
     if(portalGuide&&event.key==='Escape'&&!event.defaultPrevented){event.preventDefault();returnFromGuide();}
@@ -170,7 +179,17 @@ async function operation(btn){
     if(!document.getElementById('preset-panel')?.hidden&&document.getElementById('preset-panel'))document.getElementById('preset-close').click();
     showModal(profile,op==='new'?quickProfilePreset():null);return;}
   if(op==='archive-mode'){archiveMode=!archiveMode;queryText=deviceFilter='';confirmAction='';flash('');return;}
-  if(['archive','revoke','others','cancel'].includes(op)){
+  if(op==='archive'||(op==='cancel'&&confirmAction.startsWith('archive:'))){
+    const rowId=Number(op==='archive'?id:confirmAction.slice('archive:'.length));
+    const draft=document.getElementById('pt-bulk-tag')?.value;
+    refreshRows(op==='archive'?'archive:'+rowId:'');
+    const input=document.getElementById('pt-bulk-tag');
+    if(input&&draft)input.value=draft;
+    const next=op==='archive'?'yes-archive':'archive';
+    root.querySelector('[data-op="'+next+'"][data-id="'+rowId+'"]')?.focus();
+    return;
+  }
+  if(['revoke','others','cancel'].includes(op)){
     confirmAction=op==='cancel'?'':op+':'+id;flash('');
     root.querySelector('[data-op^="yes-"]')?.focus();return;
   }
@@ -249,8 +268,8 @@ function render(){
   if(view==='browsers')bindCatalog();
   if(view==='profiles'||view==='overview')bindProfileTable();
 }
-function refreshRows(){
-  confirmAction='';
+function refreshRows(confirmation=''){
+  confirmAction=confirmation;
   const list=document.getElementById('profile-list');list.innerHTML=profileRows();
   list.querySelectorAll('[data-op]').forEach(b=>b.onclick=()=>operation(b));
 }
