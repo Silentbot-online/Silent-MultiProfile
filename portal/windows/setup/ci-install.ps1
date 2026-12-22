@@ -23,9 +23,41 @@ using System;
 using System.Runtime.InteropServices;
 public static class InstallerButton {
     [DllImport("user32.dll")] public static extern bool IsChild(IntPtr parent, IntPtr child);
-    [DllImport("user32.dll", EntryPoint="SendMessageW",CharSet=CharSet.Unicode)] private static extern IntPtr SetText(IntPtr h, uint msg, IntPtr w, string l);
-    public static bool SetFolder(IntPtr parent, IntPtr child, string path) {
-        return child != IntPtr.Zero && IsChild(parent,child) && SetText(child, 0x000C, IntPtr.Zero, path) != IntPtr.Zero;
+    private delegate bool EnumCallback(IntPtr h, IntPtr data);
+    [DllImport("user32.dll")] private static extern bool EnumChildWindows(IntPtr parent, EnumCallback visit, IntPtr data);
+    [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr h, out uint process);
+    [DllImport("user32.dll",CharSet=CharSet.Unicode)] private static extern int GetClassName(IntPtr h, System.Text.StringBuilder name, int size);
+    [DllImport("user32.dll", EntryPoint="SendMessageW",CharSet=CharSet.Unicode,ExactSpelling=true)] private static extern IntPtr SetText(IntPtr h, uint msg, IntPtr w, string l);
+    [DllImport("user32.dll", EntryPoint="SendMessageW",CharSet=CharSet.Unicode,ExactSpelling=true)] private static extern IntPtr GetText(IntPtr h, uint msg, IntPtr w, System.Text.StringBuilder l);
+    private static string Read(IntPtr child) {
+        var text = new System.Text.StringBuilder(512);
+        GetText(child, 0x000D, new IntPtr(text.Capacity), text);
+        return text.ToString();
+    }
+    // Native WinForms text input can surface as a Document rather than an Edit
+    // on a hosted desktop. Use the real control and verify the text it retained.
+    public static string SetFolder(IntPtr parent, uint process, string expected, string path) {
+        IntPtr child = IntPtr.Zero;
+        int count = 0;
+        EnumChildWindows(parent, delegate(IntPtr h, IntPtr data) {
+            uint owner;
+            GetWindowThreadProcessId(h, out owner);
+            if (owner != process || !IsChild(parent,h)) return true;
+            var name = new System.Text.StringBuilder(256);
+            GetClassName(h, name, name.Capacity);
+            string cls = name.ToString();
+            if (cls.Equals("Edit", StringComparison.OrdinalIgnoreCase) ||
+                cls.StartsWith("WindowsForms10.EDIT.",StringComparison.OrdinalIgnoreCase)) {
+                child = h;
+                count++;
+            }
+            return true;
+        }, IntPtr.Zero);
+        if (count != 1) return "native edit count " + count;
+        if (Read(child) == path) return "verified";
+        if (!String.Equals(Read(child),expected,StringComparison.OrdinalIgnoreCase)) return "unexpected default parent";
+        SetText(child,0x000C,IntPtr.Zero,path);
+        return Read(child) == path ? "verified" : "folder readback mismatch";
     }
     [DllImport("user32.dll", EntryPoint="PostMessageW")] private static extern bool PostMessage(IntPtr h, uint msg, IntPtr w, IntPtr l);
     public static bool Activate(IntPtr parent, IntPtr child) {
@@ -69,24 +101,22 @@ function Invoke-SetupButton([Diagnostics.Process]$Process, [string]$Caption) {
     throw "Timed out waiting for Setup button $Caption."
 }
 function Set-SetupParentFolder([Diagnostics.Process]$Process, [string]$ParentFolder) {
-    $condition = [System.Windows.Automation.PropertyCondition]::new(
-        [System.Windows.Automation.AutomationElement]::ControlTypeProperty,
-        [System.Windows.Automation.ControlType]::Edit)
+    $expected = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Programs'
+    $result = 'no installer window'
     $deadline = [DateTime]::UtcNow.AddSeconds(25)
     while ([DateTime]::UtcNow -lt $deadline) {
         $Process.Refresh()
         if ($Process.HasExited) { throw 'Setup did not offer a destination.' }
         if ($Process.MainWindowHandle -ne [IntPtr]::Zero) {
-            $root = [System.Windows.Automation.AutomationElement]::FromHandle($Process.MainWindowHandle)
-            $edits = $root.FindAll([System.Windows.Automation.TreeScope]::Descendants,$condition)
-            if ($edits.Count -eq 1 -and $edits[0].Current.ProcessId -eq $Process.Id -and
-                [InstallerButton]::SetFolder($Process.MainWindowHandle,[IntPtr]$edits[0].Current.NativeWindowHandle,$ParentFolder)) {
+            $result = [InstallerButton]::SetFolder($Process.MainWindowHandle,$Process.Id,$expected,$ParentFolder)
+            if ($result -eq 'verified') {
+                Write-Output 'PASS selected custom parent and confirmed installer text'
                 return
             }
         }
         Start-Sleep -Milliseconds 250
     }
-    throw 'Unable to select a custom installation folder.'
+    throw "Unable to select a custom installation folder ($result)."
 }
 function Invoke-SetupCycle([string]$Action, [string]$Finish, [int]$Expected = 0, [string]$ParentFolder = '') {
     # The setup dialog is the UI under test on this disposable hosted desktop.
