@@ -1,0 +1,25 @@
+.shell .mfa-card{grid-column:1/-1;min-width:0}
+.shell .mfa-card .mfa-heading,.shell .mfa-card .mfa-buttons{display:flex;align-items:center;flex-wrap:wrap;gap:12px}
+.shell .mfa-heading h2{margin:0}
+.shell .mfa-card #mfa-start[hidden]{display:none}
+.shell .mfa-card .mfa-status{display:inline-flex;padding:5px 12px;border-radius:100px;background:#263450;color:#d8e4ff;font-size:13px;font-weight:700}
+.shell .mfa-card .mfa-status.is-on{background:#143d3e;color:#79e9d6}
+.shell .mfa-card .mfa-balance,.shell .mfa-card #mfa-alert,.auth-panel .mfa-challenge p{font-size:14px;line-height:1.6;overflow-wrap:anywhere}
+.shell .mfa-card #mfa-alert{color:#ffa7bc}
+.shell .mfa-card #mfa-alert:empty{display:none}
+.shell .mfa-card .mfa-form{max-width:520px;grid-template-columns:minmax(0,1fr);margin:0}
+.shell .mfa-card .mfa-form .hint{margin:0}
+.shell .mfa-card .mfa-form .field{width:100%;min-width:0}
+.shell .mfa-card .mfa-enrollment{display:grid;gap:20px;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));margin:22px 0}
+.shell .mfa-card .mfa-enrollment>div{min-width:0;border-radius:14px;background:#0c1424;padding:20px;border:1px solid #30405c}
+.shell .mfa-card .mfa-enrollment h3{margin:0}
+.shell .mfa-card .mfa-enrollment code{display:block;background:#121d32;color:#bbf8ed;font-family:ui-monospace,monospace;font-size:14px;border-radius:6px;padding:8px 10px;overflow-wrap:anywhere;line-height:1.55;user-select:all}
+.shell .mfa-card .mfa-codes{display:grid;gap:5px;grid-template-columns:minmax(0,1fr)}
+.auth-panel .mfa-challenge p{margin:8px 0 0;color:#aebad2}
+.auth-panel .mfa-challenge .field{width:100%}
+@media(max-width:590px){
+  .shell .mfa-card .mfa-enrollment>div{padding:12px}
+  .shell .mfa-card .mfa-enrollment code{font-size:13px}
+  .shell .mfa-card .mfa-buttons{gap:6px}
+  .shell .mfa-card .mfa-buttons .btn{width:100%}
+}
