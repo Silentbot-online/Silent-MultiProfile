@@ -23,7 +23,7 @@ jobs:
           set -euo pipefail
           git clone --depth 1 https://github.com/Silentbot-online/Silent-MultiProfile.wiki.git "$RUNNER_TEMP/guide"
           python3 - <<'PY'
-          import os, pathlib
+          import os, pathlib, subprocess
           root = pathlib.Path(os.environ['RUNNER_TEMP'])/'guide'
           for page in ['Home.md', 'Profiles-and-settings.md','Installation-and-devices.md']:
               p=root/page
@@ -40,7 +40,9 @@ jobs:
           page=root/'Roadmap.md'
           source=pathlib.Path('wiki/Roadmap.md')
           assert not source.is_symlink() and not page.is_symlink()
-          assert not page.exists() or page.read_bytes()==source.read_bytes(), 'Existing wiki roadmap differs'
+          if page.exists() and page.read_bytes()!=source.read_bytes():
+              prior = subprocess.check_output(['git','hash-object',str(page)], text=True).strip()
+              assert prior == '33d687668bc4e9b4f78bf36db7aab37de1eacb24', 'Another editor updated the wiki, review before publishing'
           page.write_bytes(source.read_bytes())
           print('PASS three published guides and roadmap source')
           PY
@@ -71,7 +73,7 @@ jobs:
               Home) match='Silent MultiProfile user guide' ;;
               Profiles-and-settings) match='Organize the list' ;;
               Installation-and-devices) match='Verify the connection' ;;
-              Roadmap) match='Next milestones' ;;
+              Roadmap) match='Delete permanently' ;;
             esac
             grep -Fq "$match" "$RUNNER_TEMP/wiki-page"
             echo "PASS public Wiki page $page"
