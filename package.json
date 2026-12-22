@@ -16,11 +16,6 @@
     "bcryptjs": "3.0.3",
     "nodemailer": "10.6.9"
   },
-  "overrides": {
-    "express": {
-      "qs": "6.17.2"
-    }
-  },
   "devDependencies": {
     "esbuild": "0.27.7"
   }
