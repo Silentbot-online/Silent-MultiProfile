@@ -1,9 +1,10 @@
-name: Test packaged MultiProfile portal in Firefox and WebKit
+name: Verify MultiProfile archives, browser UI and live HTTPS
 on:
   push:
     branches: ['release/portal-devices-1.1.0']
     paths:
       - '.github/workflows/verify-browser-center-archives.yml'
+      - 'BROWSER-CENTER.md'
       - 'BROWSER-CENTER-SHA256SUMS.txt'
       - 'Silent-MultiProfile-Browser-Center-Source.zip'
       - 'MultiProfile-1.1.0-Browser-Center-Hostinger.zip'
@@ -90,4 +91,42 @@ jobs:
                           ctx.close()
               finally:
                   br.close()
+          PY
+  live-public:
+    if: github.ref == 'refs/heads/release/portal-devices-1.1.0' && (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[check live]'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22.24.0
+      - name: Compare public download hashes, health and anonymous route responses
+        working-directory: portal
+        env:
+          SMOKE_BASE_URL: https://multiprofile.silentbot.online
+          SMOKE_EXPECT_DEGRADED: '0'
+        run: node scripts/smoke.mjs
+      - name: Compare Hostinger assets directly against the approved ZIP
+        run: |
+          sha256sum -c BROWSER-CENTER-SHA256SUMS.txt
+          python3 - <<'PY'
+          import hashlib, urllib.request, zipfile
+          base = 'https://multiprofile.silentbot.online'
+          def read(path):
+              req = urllib.request.Request(base + path, headers={'Cache-Control':'no-cache','User-Agent':'SilentMultiProfile-Release-Check/1.1.0'})
+              with urllib.request.urlopen(req, timeout=15) as resp:
+                  assert resp.status == 200 and resp.url == base + path
+                  return resp.read(2500000)
+          with zipfile.ZipFile('MultiProfile-1.1.0-Browser-Center-Hostinger.zip') as archive:
+              for name in ('app.js','style.css'):
+                  data = archive.read('dist/' + name)
+                  tag = hashlib.sha256(data).hexdigest()[:12]
+                  url = '/' + name + '?v=' + tag
+                  assert read(url) == data, name
+                  for path in ('/', '/login', '/dashboard/profiles', '/dashboard/browsers', '/downloads'):
+                      assert url.encode() in read(path), path
+                  print('PASS live asset and 5 page references', name, tag)
           PY
