@@ -145,6 +145,22 @@ internal static class Setup
         return true;
     }
 
+    // Only on disposable Windows CI workers. Keep full traces out of published logs.
+    private static string Diagnostic(string log)
+    {
+        if (log == null) return "";
+        string action = "", error = "";
+        try {
+            foreach (var line in File.ReadLines(log)) {
+                var step = System.Text.RegularExpressions.Regex.Match(line, @"^Action ended [0-9:]+: ([A-Za-z]+)\. Return value 3\.");
+                if (step.Success && action == "") action = " Action " + step.Groups[1].Value + ".";
+                var code = System.Text.RegularExpressions.Regex.Match(line, @"\bError ([0-9]{4})\b");
+                if (code.Success && error == "") error = " MSI error " + code.Groups[1].Value + ".";
+            }
+        } catch (IOException) {} catch (UnauthorizedAccessException) {}
+        return action + error;
+    }
+
     private static void Install(bool update)
     {
         if (Existing() != update) throw new IOException("The installation changed while Setup was open. Start again.");
@@ -154,6 +170,9 @@ internal static class Setup
         CheckPath(staging);
         Directory.CreateDirectory(staging);
         string package = Path.Combine(staging, "SilentMultiProfile.msi");
+        string log = Environment.GetEnvironmentVariable("GITHUB_ACTIONS") == "true" &&
+            Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT") == "github-hosted"
+            ? Path.Combine(staging, "resolution.log") : null;
         try
         {
             using (var source = OpenPackage())
@@ -163,7 +182,8 @@ internal static class Setup
             {
                 if (Digest(file) != Release.PackageHash) throw new InvalidDataException("The Windows Installer file failed verification.");
                 string args = "/i \"" + package + "\" /passive /norestart PORTALDIR=\"" + Folder + "\"" +
-                    (update ? " REINSTALL=ALL REINSTALLMODE=vamus" : "");
+                    (update ? " REINSTALL=ALL REINSTALLMODE=vamus" : "") +
+                    (log == null ? "" : " /Lwea \"" + log + "\"");
                 using (var process = Process.Start(new ProcessStartInfo {
                     FileName = Path.Combine(Environment.SystemDirectory, "msiexec.exe"), Arguments = args,
                     UseShellExecute = false, WorkingDirectory = staging
@@ -173,13 +193,13 @@ internal static class Setup
                     if (process.ExitCode == 3010) throw new IOException("Windows requires a restart. Restart Windows before opening the companion.");
                     if (process.ExitCode == 1602) throw new OperationCanceledException("Installation was cancelled.");
                     if (process.ExitCode != 0) throw new IOException("Windows Installer returned " + process.ExitCode +
-                        ". Close the companion, check Windows installation permissions and try again.");
+                        "." + Diagnostic(log) + " Close the companion, check Windows installation permissions and try again.");
                 }
             }
         }
         finally
         {
-            try { File.Delete(package); Directory.Delete(staging, false); }
+            try { File.Delete(package); if (log != null) File.Delete(log); Directory.Delete(staging, false); }
             catch (IOException) {}
             catch (UnauthorizedAccessException) {}
         }

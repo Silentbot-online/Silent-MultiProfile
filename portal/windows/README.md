@@ -21,7 +21,7 @@ Under **Browser setup**, choose Chrome, Edge, Firefox, Brave, Opera or WebView2.
 - Choose **Install downloaded file** or discard the staged package. Review Windows and publisher prompts yourself. Leave the app open until the operation finishes. Rescan afterward and restart the app after a runtime change.
 - If WinGet or its source cannot be verified, review Microsoft App Installer or use the publisher's official installer. A local scan can miss alternate installation paths and unverifiable binaries. Safari and Samsung Browser require separate setup on their supported devices.
 
-**Settings → Updates and source** opens the portal downloads page for the desktop app itself. Use the account download checker or the GitHub checksums to distinguish builds that share version 1.1.0. To update a portable copy, close it and extract the new package to a different folder. Setup manages only installed copies.
+**Settings → App updates** opens the portal downloads page for the desktop app itself. Use the account download checker or the GitHub checksums to distinguish builds that share version 1.1.0. To update a portable copy, close it and extract the new package to a different folder. Setup manages only installed copies.
 
 ## Desktop preferences
 

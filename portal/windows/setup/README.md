@@ -20,7 +20,7 @@ Close the current profile, sign out and exit the app. Verify the new setup packa
 
 Updates and repairs keep the original installation location. To change drives, uninstall the managed copy through Windows Settings and install again. Leave any unrelated files in place and choose a fresh destination.
 
-Press **Play** on a profile to request its installed Windows browser. Chrome, Edge, Firefox, Brave and Opera open in separate windows. **Setup → Open in app** uses Microsoft Edge WebView2. Each choice keeps its data separately on the PC. The launcher reuses existing folders for the same account, profile and browser. Close separate windows yourself before signing out.
+**Play** opens in the app by default. Choose **Selected browser** above the profile list to request the installed Windows browser. Chrome, Edge, Firefox, Brave and Opera open in separate windows. **Setup → Open in app** uses Microsoft Edge WebView2. Each choice keeps its data separately on the PC. The launcher reuses existing folders for the same account, profile and browser. Close separate windows yourself before signing out.
 
 ## Troubleshooting
 

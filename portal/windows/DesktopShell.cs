@@ -343,7 +343,7 @@ internal sealed class DesktopShell : Form
         temporary.Enabled = !preferences.Private;
         ShowDraft(preferences);
         settings.Controls.Add(TitleLine("Application"));
-        settings.Controls.Add(Row(Action("Check services",CheckServices),Action("Updates and source",()=>NavigatePortal("downloads")),Action("Runtime setup",()=>ShowSetup("WebView2"))));
+        settings.Controls.Add(Row(Action("Check services",CheckServices),Action("App updates",()=>NavigatePortal("downloads")),Action("Runtime setup",()=>ShowSetup("WebView2"))));
         settings.Controls.Add(Action("Reload workspace",()=>{ ReturnHome(); if (portal!=null && portal.CoreWebView2!=null) portal.Reload(); }));
         var notice = new TextBox { ReadOnly=true, Multiline=true, ScrollBars=ScrollBars.Vertical, Width=547, Height=220, BackColor=PanelInk, ForeColor=TextInk,
             Visible=false, AccessibleName="WebView2 SDK license and notices" };

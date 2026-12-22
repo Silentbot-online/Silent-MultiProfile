@@ -95,6 +95,9 @@ function New-SetupPackage {
     Add-MsiRow Registry 'Registry,Root,Key,Name,Value,Component_' "'Stamp',1,'Software\SilentBot\Silent MultiProfile Setup','LauncherHash','$hash','App'"
     # Read the original user location before costing for both repair and uninstall.
     Add-MsiRow Registry 'Registry,Root,Key,Name,Value,Component_' "'Location',1,'Software\SilentBot\Silent MultiProfile Setup','InstallDirectory','[PORTALDIR]','App'"
+    # AppSearch queries Signature even for registry-only lookups (MSI error 2228 if absent).
+    # Leave it empty: a matching signature would turn a raw registry lookup into a file search.
+    New-MsiTable Signature '@Signature@ CHAR(72) NOT NULL, @FileName@ CHAR(255) NOT NULL, @MinVersion@ CHAR(20), @MaxVersion@ CHAR(20), @MinSize@ LONG, @MaxSize@ LONG, @MinDate@ LONG, @MaxDate@ LONG, @Languages@ CHAR(255)' '@Signature@'
     New-MsiTable RegLocator '@Signature_@ CHAR(72) NOT NULL, @Root@ SHORT NOT NULL, @Key@ CHAR(255) NOT NULL, @Name@ CHAR(255), @Type@ SHORT' '@Signature_@'
     Add-MsiRow RegLocator 'Signature_,Root,Key,Name,Type' "'SavedPortalDir',1,'Software\SilentBot\Silent MultiProfile Setup','InstallDirectory',2"
     New-MsiTable AppSearch '@Property@ CHAR(72) NOT NULL, @Signature_@ CHAR(72) NOT NULL' '@Property@,@Signature_@'
@@ -124,6 +127,25 @@ New-SetupPackage
 [GC]::Collect()
 [GC]::WaitForPendingFinalizers()
 
+# Ask the Windows Installer engine to resolve the package before embedding it.
+# No InstallInitialize, ExecuteAction or file/registry writes run in this preflight.
+function Test-SetupResolution {
+    $installer = New-Object -ComObject WindowsInstaller.Installer
+    $null = Invoke-MsiMember $installer UILevel @(2) SetProperty
+    $session = Invoke-MsiMember $installer OpenPackage @([string]$package,1)
+    try {
+        $null = Invoke-MsiMember $session Property @('PORTALDIR',"$work\Resolution Check") SetProperty
+        foreach ($action in 'AppSearch','CostInitialize','FileCost','CostFinalize') {
+            $status = Invoke-MsiMember $session DoAction @($action)
+            if ($status -ne 1) { throw "Windows Installer preflight failed at $action (result $status)." }
+        }
+    } finally {
+        [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($session)
+        [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($installer)
+    }
+    Write-Output 'PASS Windows Installer AppSearch and directory costing'
+}
+Test-SetupResolution
 $packageHash = (Get-FileHash -LiteralPath $package).Hash
 $constants = Join-Path $work 'Release.cs'
 [IO.File]::WriteAllText($constants,('internal static class Release { internal const string LauncherHash = "' + $hash + '", PackageHash = "' + $packageHash + '"; }'))
