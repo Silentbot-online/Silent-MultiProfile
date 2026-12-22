@@ -37,8 +37,10 @@ const server=http.createServer((req,res)=>{
     const cookie=document.cookie.split('; ').find(s=>s.startsWith(key+'='));
     const expected=${JSON.stringify(test.before)};
     const value=${JSON.stringify(test.after)};
+    // A session cookie may be discarded when the Firefox window closes.
+    // Use a 30-minute marker so a clean restart must retain both values.
     const previous=saved===expected && cookie===(expected?key+'='+expected:undefined);
-    localStorage.setItem(key,value);document.cookie=key+'='+value+'; SameSite=Strict; Path=/';
+    localStorage.setItem(key,value);document.cookie=key+'='+value+'; Max-Age=1800; SameSite=Strict; Path=/';
     const ok=previous && localStorage.getItem(key)===value && document.cookie.split('; ').includes(key+'='+value);
     fetch('/${test.nonce}/'+(ok?'ok':'error'));
     </script>`);return;

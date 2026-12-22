@@ -2,7 +2,7 @@
 
 ## Identify the release
 
-The version remains 1.1.0. Use the digest in evidence/WINDOWS-SETUP.md to identify this release. This Windows installer update adds no migration. The account security release introduced an InnoDB table for portal authenticator settings. The server creates it if absent on database initialization using database/migrations/002-portal-mfa.sql. Existing table definitions and environment variables stay in place. No data restore is part of deployment.
+The version remains 1.1.0. Identify this Browser Center build by the file hashes in BROWSER-CENTER-SHA256SUMS.txt beside the release ZIPs. The earlier Windows setup evidence covers the previous installer. This browser update adds no migration. The account security release introduced an InnoDB table for portal authenticator settings. The server creates it if absent on database initialization using database/migrations/002-portal-mfa.sql. Existing table definitions and environment variables stay in place. No data restore is part of deployment.
 
 The downloads folder includes the setup EXE, companion ZIP and source ZIP. Use those verified files unchanged for a web-only build. To publish a newly compiled preview, use Windows PowerShell from the full project root. Review the resulting hashes and run the Windows tests in a clean Windows account before promotion. Recompiling a binary can change the digest.
 
@@ -27,7 +27,14 @@ npm run check
 python release-tools/package.py
 ```
 
-The packager writes MultiProfile-1.1.0-Windows-Setup-Hostinger.zip beside the project. Compare SHA-256 with the evidence for this release. The ZIP contains the prebuilt dist tree, runtime sources, public inputs, tests, database scripts and lockfile. It excludes environment files, .git, node_modules, unpackaged workstation binaries and test data. CI verifies changes and does not publish automatically.
+The packager writes MultiProfile-1.1.0-Browser-Center-Hostinger.zip beside the project. Compare its SHA-256 with the published list before uploading. The ZIP contains the prebuilt dist tree, runtime sources, public inputs, tests, database scripts and lockfile. It excludes environment files, .git, node_modules, unpackaged workstation binaries and test data. The release workflow can write the two ZIPs, the Windows files and checksums to the release branch after every required test passes. Publishing to Hostinger is a separate operation. Only the portal directory belongs to this web application. Never upload the repository root or the full source archive.
+
+### Verify the candidate
+
+1. Download the setup file, portable ZIP and Windows source ZIP from the same release revision. Compare their hashes against the matching list or downloads/manifest.json.
+2. On a disposable Windows account, test a clean installation and **Repair or update** with the previous preview. Close all copies first. Confirm the installed executable matches launcherSha256 in downloads/manifest.json. Each updated Windows build is an unsigned preview.
+3. Run each required browser through the launcher. Check that closing and reopening a test profile preserves a local marker and a second profile cannot see it. The CI jobs use temporary local pages and synthetic IDs. Publisher updates and physical devices require separate checks.
+4. On staging, verify the browser search, update guides, profile editing, platform restrictions, assignment, and all three downloadable files. Promote the exact same archive. Verify production checksums before pointing users to the new installer.
 
 ## Data and private configuration
 
@@ -52,4 +59,4 @@ Expect /api/live to identify 1.1.0 and /api/health to report ok. The latter veri
 
 On the configured live and staging hosts, startup checks the database and Windows packages. On production it also checks SMTP. One anonymous check then requests the configured HTTPS origin and compares the web bundle, release catalogue and all three downloads with local hashes. Inspect the readiness and HTTPS lines in the Node runtime log. This does not confirm delivery to an inbox.
 
-Preserve the database, the MFA table and hosting settings. The rollback package is MultiProfile-1.1.0-Account-Security-Hostinger.zip with SHA-256 f1d2d198cc0a2a824fd03e68c8c9d58cf7a04f0b85ddc2a6c522cbc58afb7ab7. It uses the same Node settings and supports existing authenticator enrollments. It offers the earlier portable ZIP without the new installer. Repeat health, access and download checks after reverting the web code. Never remove the MFA table, clear security flags or restore a stale database to roll code back.
+Preserve the database, the MFA table and hosting settings. The rollback package is MultiProfile-1.1.0-Windows-Setup-Hostinger.zip with SHA-256 1bc22fd45c0f4556de877929a9e2eef758f113899fa8f3723395206515bf5c3e. It uses the same Node settings and supports existing authenticator enrollments. It contains the earlier setup and portable app. Rolling back the web app does not change copies already installed on a PC. Repeat health, access and download checks after reverting the web code. Never remove the MFA table, clear security flags or restore a stale database to roll code back.
