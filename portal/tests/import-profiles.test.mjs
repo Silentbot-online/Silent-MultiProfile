@@ -1,0 +1,64 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import {runInNewContext} from 'node:vm';
+import {profileBatchData} from '../src/services/profiles.mjs';
+
+const code=(await Promise.all(['components/workspace','pages/browsers','pages/dashboard','pages/import-profiles'].map(
+  path=>readFile(new URL('../src/'+path+'.js',import.meta.url),'utf8')))).join('\n');
+const ui=runInNewContext(code+'\n;({sample:mpImportSample,read:mpImportRead,normalize:mpImportRows,generate:mpImportGenerate,presets:quickDevices})',
+  {URL,URLSearchParams,TextEncoder,TextDecoder});
+const csv=text=>ui.read(new File([text],'profiles.CSV'));
+const json=rows=>ui.read(new File([JSON.stringify(rows)],'profiles.json'));
+
+test('sample CSV and all generated presets pass the actual batch validator',async()=>{
+  const rows=await csv('\uFEFF'+ui.sample);
+  assert.equal(profileBatchData({profiles:rows}).length,2);
+  assert.equal(rows[0].notes,'Design, review');
+  assert.equal(rows[1].os,'iOS');
+  ui.presets.forEach(([title,kind,os,browser],i)=>{
+    const records=ui.generate('Desk',20,i);
+    assert.equal(records[0].name,'Desk 01');
+    assert.equal(records[19].name,'Desk 20');
+    assert.equal(records[0].device_type,kind);
+    assert.equal(records[0].browser,browser);
+    assert.equal(records[0].os,os);
+    assert.equal(profileBatchData({profiles:records}).length,20,title);
+  });
+  for(const count of [0,-1,1.5,21])assert.throws(()=>ui.generate('Desk',count,0));
+});
+
+test('CSV accepts quoted commas, escaped quotes, multiline notes, UTF-8 and CRLF',async()=>{
+  const rows=await csv('Name,notes,browser\r\n"Team, ""Blue""","First\nNext",edge\r\nকাজ,ওয়েব,Firefox\r\n');
+  assert.equal(rows[0].name,'Team, "Blue"');
+  assert.equal(rows[0].notes,'First\nNext');
+  assert.equal(rows[0].browser,'Edge');
+  assert.equal(rows[1].name,'কাজ');
+  assert.equal(rows.length,2);
+});
+
+test('JSON normalizes only supported settings, including full Unicode batches',async()=>{
+  const list=await json({profiles:[{name:'Tablet',device_type:'Tablet',browser:'Samsung Internet'}]});
+  assert.equal(list[0].os,'Android');
+  const rows=await json(Array.from({length:20},(_,i)=>({name:'Case '+i,notes:'界'.repeat(2000)})));
+  assert.equal(profileBatchData({profiles:rows}).length,20);
+});
+
+test('malformed input or unsafe records stop the whole batch, allowing a corrected file',async()=>{
+  for(const text of ['name,name\nabc,abc','name\n"a','name\n"a"b','name,notes\nA','name\nDesk\ndesk',
+      'name,cookies\nA,x','name,owner\nA,5','name\n','name\nA,B','notes\nA']){
+    await assert.rejects(csv(text));
+  }
+  for(const row of [{name:'x',password:'test'},{name:'x',id:4},{name:'x',notes:{}},{name:'x',notes:'Cookie: hidden'},
+      {name:'x',os:'iOS',device_type:'desktop'},{name:'x',browser:'Safari',os:'Windows'},
+      {name:'x',homepage:'javascript:void(0)'},{name:'x',homepage:'https://user@example.org/'},
+      {name:'x',homepage:'https://example.org/#verify=hidden'},{name:'x',homepage:'https://example.org/?%74oken=test'}]){
+    await assert.rejects(json([{name:'Valid'},row]),/Profile 2/);
+  }
+  await assert.rejects(ui.read(new File(['[invalid'],'bad.json')));
+  await assert.rejects(ui.read(new File(['test'],'bad.txt')));
+  await assert.rejects(ui.read(new File([Uint8Array.of(255)],'invalid.csv')),/UTF-8/);
+  await assert.rejects(csv('a'.repeat(384001)),/384 KB/);
+  await assert.rejects(json(Array.from({length:21},(_,i)=>({name:String(i)}))));
+  assert.equal((await csv('name\nCorrected'))[0].name,'Corrected');
+});

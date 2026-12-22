@@ -1,0 +1,74 @@
+// Run only with the SHA-256 verified preview on a disposable Windows CI worker.
+// Exercise the shipping launch path. No debugger, external accounts, or browser data access.
+import http from 'node:http';
+import {once} from 'node:events';
+import {spawn} from 'node:child_process';
+import {randomUUID} from 'node:crypto';
+import {readFileSync} from 'node:fs';
+import {createHash} from 'node:crypto';
+import assert from 'node:assert/strict';
+assert.equal(process.env.RUNNER_ENVIRONMENT,'github-hosted');
+assert.equal(process.env.RUNNER_OS,'Windows');
+assert.equal(process.env.GITHUB_ACTIONS,'true');
+const exe=process.argv[2];
+assert.equal(createHash('sha256').update(readFileSync(exe)).digest('hex'),'6613eddc563e7f6f52992a84ed653a43e76e27887535e0291dc87480a8cf5e91');
+const ps=`
+$ErrorActionPreference="Stop"
+$type=[Reflection.Assembly]::LoadFile($env:PREVIEW_FILE).GetType("Browser",$true)
+$flags=[Reflection.BindingFlags]'Instance,NonPublic'
+$all=$type.GetMethod("Detect",[Reflection.BindingFlags]'Static,NonPublic').Invoke($null,$null)
+$browser=$all | Where-Object { $type.GetProperty("Name",$flags).GetValue($_,$null) -eq $env:TEST_BROWSER } | Select-Object -First 1
+if (!$browser) { Write-Output 'Unavailable';exit 3 }
+Write-Output $browser.ToString()
+$type.GetMethod("Launch",$flags).Invoke($browser,@([long]$env:TEST_USER,[long]$env:TEST_PROFILE,$env:TEST_URL,[int]820,[int]620))
+`;
+let test;
+const server=http.createServer((req,res)=>{
+  if(!test||req.headers.host!==authority||req.method!=='GET'){res.writeHead(404);res.end();return;}
+  if(req.url==='/'+test.nonce){
+    console.log('Test page requested');
+    res.writeHead(200,{'Content-Type':'text/html','Cache-Control':'no-store','Referrer-Policy':'no-referrer'});
+    res.end(`<!doctype html><title>Temporary browser test</title><script>
+    const key='smp_ci';
+    const saved=localStorage.getItem(key);
+    const cookie=document.cookie.split('; ').find(s=>s.startsWith(key+'='));
+    const expected=${JSON.stringify(test.before)};
+    const value=${JSON.stringify(test.after)};
+    const previous=saved===expected && cookie===(expected?key+'='+expected:undefined);
+    localStorage.setItem(key,value);document.cookie=key+'='+value+'; SameSite=Strict; Path=/';
+    const ok=previous && localStorage.getItem(key)===value && document.cookie.split('; ').includes(key+'='+value);
+    fetch('/${test.nonce}/'+(ok?'ok':'error'));
+    </script>`);return;
+  }
+  if(req.url==='/'+test.nonce+'/ok'||req.url==='/'+test.nonce+'/error'){
+    res.writeHead(204);res.end();test.complete(req.url.endsWith('/ok'));return;
+  }
+  res.writeHead(404);res.end();
+});
+server.listen(0,'127.0.0.1');
+await once(server,'listening');
+const authority='127.0.0.1:'+server.address().port;
+let runs=0;
+try{
+  for(const name of ['Chrome','Edge','Brave']){
+    const one=randomUUID();
+    for(const [user,id,before,after] of [[91,21,null,one],[91,22,null,randomUUID()],[92,21,null,randomUUID()],[91,21,one,one]]){
+      const result=new Promise(complete=>{test={nonce:randomUUID(),before,after,complete};});
+      console.log('Launching '+name+' for '+user+'/'+id);
+      const launch=spawn('powershell.exe',['-NoProfile','-NonInteractive','-Command',ps],{
+        windowsHide:true,timeout:25000,stdio:['ignore','inherit','inherit'],
+        env:{...process.env,PREVIEW_FILE:exe,TEST_BROWSER:name,TEST_USER:user,TEST_PROFILE:id,TEST_URL:'http://'+authority+'/'+test.nonce}
+      });
+      const [status]=await once(launch,'exit');
+      if(status===3 && after===one && !before){console.log(name+' unavailable');break;}
+      assert.equal(status,0,'Preview launch process failed');
+      let timer;
+      try{
+        assert.equal(await Promise.race([result,new Promise(resolve=>{timer=setTimeout(()=>resolve('timeout'),35000)})]),true,name+' failed marker verification at '+user+'/'+id);
+      }finally{clearTimeout(timer);}
+      console.log('PASS '+name+' '+user+'/'+id+(before?' reopened':' new'));
+      if(before)runs++;
+    }
+  }
+  assert.ok(runs>0,'No supported browser verified');
+}finally{server.close();server.closeAllConnections();}

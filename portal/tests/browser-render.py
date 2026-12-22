@@ -1,0 +1,225 @@
+"""Run with python3 against a loopback portal or use node release-tools/browser-ci.mjs."""
+import base64
+import hashlib
+import hmac
+import json
+import os
+import re
+import secrets
+import sys
+import time
+from email import message_from_bytes, policy
+from pathlib import Path
+from urllib.parse import urlsplit
+
+from playwright.sync_api import expect, sync_playwright
+
+base = os.getenv('PREVIEW_URL', 'http://127.0.0.1:3000').rstrip('/')
+origin = urlsplit(base)
+if (origin.scheme != 'http' or origin.hostname not in ('127.0.0.1', 'localhost', '::1')
+        or origin.username or origin.password or origin.path or origin.query or origin.fragment):
+    raise SystemExit('Use a loopback HTTP origin')
+manifest = json.loads((Path(__file__).resolve().parents[1] / 'downloads/manifest.json').read_text('utf8'))
+viewports = [('desktop', 1660, 891), ('tablet', 820, 1024), ('phone', 390, 844), ('small', 320, 640)]
+
+
+def layout(page):
+    sizes = page.evaluate("""() => {
+        const doc = document.documentElement
+        return [doc.scrollWidth, innerWidth, doc.scrollHeight, innerHeight]
+    }""")
+    width, visible, height, window_height = sizes
+    assert width <= visible + 1 and height >= window_height > 0, (urlsplit(page.url).path, sizes)
+
+
+def heading(page, label):
+    expect(page.get_by_role('heading', name=label, exact=True)).to_be_visible()
+    layout(page)
+
+
+def go(page, path):
+    response = page.goto(base + path, wait_until='domcontentloaded')
+    assert response and response.status == 200 and response.url == base + path, path
+
+
+def auth_test(page):
+    go(page, '/')
+    expect(page.locator('.landing-hero h1')).to_contain_text('Digital Identity Management')
+    layout(page)
+    for path in ('/about', '/contact', '/privacy', '/terms', '/login', '/register'):
+        expect(page.locator(f'.mast a[href="{path}"]').first).to_be_visible()
+    page.locator('.landing-hero a[href="/login"]').click()
+    heading(page, 'Welcome back')
+    expect(page.get_by_role('button', name='Sign in', exact=True)).to_be_visible()
+    expect(page.get_by_label('Email address')).to_be_visible()
+    expect(page.get_by_label('Password', exact=True)).to_be_visible()
+    for href in ('/privacy', '/terms'):
+        expect(page.locator(f'.access-legal a[href="{href}"]')).to_be_visible()
+    for label, title in [('Create an account', 'Create your account'),
+                         ('Forgot password?', 'Password recovery'),
+                         ('Resend verification', 'Email verification')]:
+        page.get_by_role('link', name=label, exact=True).click()
+        heading(page, title)
+        if label == 'Create an account':
+            agree = page.locator('[name="agree"]')
+            expect(agree).not_to_be_checked()
+            assert agree.evaluate('el => el.required && el.validity.valueMissing')
+            for path in ('/terms', '/privacy'):
+                link = page.locator(f'.agree a[href="{path}"]')
+                expect(link).to_be_visible()
+                expect(link).to_have_attribute('rel', 'noopener')
+            agree.check()
+            assert agree.evaluate('el => el.checkValidity()')
+        page.get_by_role('link', name='Back to sign in', exact=True).click()
+        heading(page, 'Welcome back')
+    for path, title in [('/terms', 'Terms of Service'), ('/privacy', 'Privacy Policy'),
+                        ('/about', 'About Silent MultiProfile'), ('/contact', 'Contact & support')]:
+        go(page, path)
+        heading(page, title)
+        expect(page.get_by_role('link', name='Return to Homepage')).to_have_attribute('href', '/')
+
+
+def download_test(page):
+    go(page, '/downloads')
+    heading(page, 'Downloads & updates')
+    panel = page.locator('#launcher')
+    expect(panel).to_contain_text(re.compile(r'unsigned', re.I))
+    records = {f['file']: f for f in manifest['files']}
+    assert len(manifest['files']) == 3 and set(records) == {
+        'portal-windows-source-1.1.0.zip', 'portal-windows-preview-1.1.0.zip',
+        'Silent-MultiProfile-Setup-1.1.0.exe'}
+    response = page.request.get(base + '/api/releases')
+    assert response.ok
+    catalogue = response.json()
+    assert catalogue['version'] == manifest['version'] and len(catalogue['files']) == len(records)
+    for meta in catalogue['files']:
+        name = meta['file']
+        expected = records.pop(name)
+        assert all(meta[key] == expected[key] for key in ('bytes', 'sha256'))
+        assert urlsplit(meta['url']).path == '/downloads/' + name
+        link = panel.locator(f'a[href="{meta["url"]}"]')
+        expect(link).to_be_visible()
+        item = panel.locator('.download-item').filter(has=page.locator(f'a[href="{meta["url"]}"]'))
+        item.locator('summary').click()
+        expect(item.locator('code').last).to_have_text(expected['sha256'])
+        layout(page)
+        item.locator('summary').click()
+        with page.expect_download() as pending:
+            link.click()
+        download = pending.value
+        assert download.suggested_filename == name and download.failure() is None, name
+        data = download.path().read_bytes()
+        assert len(data) == expected['bytes'] and hashlib.sha256(data).hexdigest() == expected['sha256'], name
+        assert data.startswith(b'MZ' if name.endswith('.exe') else b'PK'), name
+        download.delete()
+    assert not records
+    layout(page)
+    page.locator('#system-filter').select_option('Windows')
+    expect(page.locator('#vendor-grid')).to_contain_text('Microsoft Edge')
+    page.locator('#system-filter').select_option('iOS')
+    expect(page.locator('#vendor-grid')).to_contain_text('Apple Safari')
+    layout(page)
+
+
+def captured_code(kind):
+    # Only available to the pipe created by the CI harness. No public test endpoint.
+    print('READ_CAPTURE', flush=True)
+    mail = message_from_bytes(base64.b64decode(sys.stdin.readline()), policy=policy.default)
+    text = mail.get_body(preferencelist=('plain',)).get_content()
+    match = re.search(re.escape(base) + r'/[\w-]+#' + kind + r'=([0-9a-f]{64})', text)
+    if not match:
+        raise RuntimeError('Expected a one-time link in the private TLS mail capture')
+    return match.group(1)
+
+
+def account_test(page):
+    email = 'playwright-' + secrets.token_hex(5) + '@stage.invalid'
+    password = secrets.token_hex(16)
+    form = page.locator('#auth-form')
+
+    def submit(**fields):
+        for name, value in fields.items():
+            form.locator(f'input[name="{name}"]').fill(value)
+        form.locator('button[type="submit"]').click()
+
+    go(page, '/register')
+    form.locator('[name="agree"]').check()
+    submit(name='Browser Test', email=email, password=password, confirmation=password)
+    heading(page, 'Verify your email')
+    submit(token=captured_code('verify'))
+    heading(page, 'Welcome back')
+    submit(email=email, password=password)
+    heading(page, 'Dashboard')
+    go(page, '/dashboard/account')
+    heading(page, 'Account & security')
+    page.locator('#mfa-start').click()
+    mfa = page.locator('#mfa-step form')
+    mfa.locator('[name="password"]').fill(password)
+    mfa.locator('[type="submit"]').click()
+    codes = page.locator('.mfa-codes code')
+    expect(codes).to_have_count(8)
+    layout(page)
+    backups = codes.all_inner_texts()
+    assert len(set(backups)) == 8
+    key = base64.b32decode(page.locator('.mfa-enrollment code').first.inner_text())
+    mfa.locator('[name="password"]').fill(password)
+    mfa.locator('[name="saved"]').check()
+    # Verify the newly issued test key with a standard authenticator calculation.
+    digest = hmac.digest(key, (int(time.time()) // 30).to_bytes(8, 'big'), 'sha1')
+    offset = digest[-1] & 15
+    number = int.from_bytes(digest[offset:offset + 4], 'big') & 0x7fffffff
+    mfa.locator('[name="code"]').fill(f'{number % 1000000:06d}')
+    mfa.locator('[type="submit"]').click()
+    heading(page, 'Welcome back')
+    submit(email=email, password=password)
+    submit(code=backups[0])
+    heading(page, 'Dashboard')
+    page.locator('header [data-op="logout"]').click()
+    heading(page, 'Welcome back')
+    page.locator('.auth-links a[href="/forgot-password"]').click()
+    submit(email=email)
+    heading(page, 'Choose a new password')
+    replacement = secrets.token_hex(16)
+    submit(token=captured_code('reset'), password=replacement, confirmation=replacement)
+    submit(code=backups[1])
+    heading(page, 'Welcome back')
+    submit(email=email, password=replacement)
+    heading(page, 'Dashboard')
+    page.locator('header [data-op="logout"]').click()
+    heading(page, 'Welcome back')
+
+
+def main():
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(channel=os.getenv('CHROME_CHANNEL', 'chrome'), headless=True)
+        print('Browser version', browser.version)
+        try:
+            for name, width, height in viewports:
+                context = browser.new_context(viewport={'width': width, 'height': height},
+                                              is_mobile=width <= 820, has_touch=width <= 820,
+                                              accept_downloads=True)
+                # Keep the fixture local, including when the HTML references hosted fonts.
+                context.route('**/*', lambda route: route.continue_()
+                              if route.request.url.startswith(base + '/') else route.abort())
+                page = context.new_page()
+                page.set_default_timeout(10000)
+                errors = []
+                page.on('pageerror', lambda error: errors.append(type(error).__name__))
+                page.on('response', lambda r: errors.append((urlsplit(r.url).path, r.status))
+                        if r.status >= 400 and r.url.startswith(base + '/') else None)
+                try:
+                    auth_test(page)
+                    download_test(page)
+                    if os.getenv('INBOX_TEST') == '1' and name in ('desktop', 'phone'):
+                        account_test(page)
+                        print('PASS', name, 'signup, mail verification, MFA, backup login, reset and sign-out')
+                    assert not errors, errors
+                    print('PASS', name, 'layout, navigation, registration agreement, legal links and downloads')
+                finally:
+                    context.close()
+        finally:
+            browser.close()
+
+
+if __name__ == '__main__':
+    main()

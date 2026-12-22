@@ -1,0 +1,20 @@
+{
+  "version": "1.1.0",
+  "files": [
+    {
+      "file": "portal-windows-source-1.1.0.zip",
+      "bytes": 39010,
+      "sha256": "2c6b6017855b9cb037e8abbd3d73069e6d6ead52f7bf668dbf544e84be22a958"
+    },
+    {
+      "file": "portal-windows-preview-1.1.0.zip",
+      "bytes": 39547,
+      "sha256": "f499783a4ee871b0c2f5573cdf55efd7997c4d1baac7fc08272601c90d6b866f"
+    },
+    {
+      "file": "Silent-MultiProfile-Setup-1.1.0.exe",
+      "bytes": 73728,
+      "sha256": "52d5e0bab0b0162089e2635912747616705ae89e09b8985047feb862ccf2ebb7"
+    }
+  ]
+}

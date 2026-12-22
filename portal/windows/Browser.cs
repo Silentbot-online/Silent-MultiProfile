@@ -1,0 +1,238 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Globalization;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography.X509Certificates;
+
+// All executable locations, publishers and switches belong to the application.
+// A portal profile contributes only its numeric IDs and one validated URL.
+internal sealed class Browser
+{
+    private sealed class Vendor
+    {
+        internal readonly string Name, Relative, Publisher, Product, Download;
+        internal Vendor(string name, string path, string publisher, string product, string download)
+        { Name = name; Relative = path; Publisher = publisher; Product = product; Download = download; }
+    }
+
+    private static readonly Vendor[] Vendors = {
+        new Vendor("Chrome", @"Google\Chrome\Application\chrome.exe", "Google LLC", "Google Chrome", "https://www.google.com/chrome/"),
+        new Vendor("Edge", @"Microsoft\Edge\Application\msedge.exe", "Microsoft Corporation", "Microsoft Edge", "https://www.microsoft.com/en-us/edge/download"),
+        new Vendor("Firefox", @"Mozilla Firefox\firefox.exe", "Mozilla Corporation", "Firefox", "https://www.firefox.com/en-US/"),
+        new Vendor("Brave", @"BraveSoftware\Brave-Browser\Application\brave.exe", "Brave Software, Inc.", "Brave", "https://brave.com/download/")
+    };
+
+    private readonly Vendor vendor;
+    private readonly string executable;
+    internal string Name { get { return vendor.Name; } }
+    internal string Version { get; private set; }
+    public override string ToString() { return Name + "  " + Version; }
+    private Browser(Vendor item, string path, string version)
+    { vendor = item; executable = path; Version = version; }
+
+    internal static string DownloadUrl(string name)
+    {
+        foreach (var item in Vendors) if (item.Name == name) return item.Download;
+        throw new ArgumentException("Choose a supported browser.");
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct TrustFile
+    {
+        internal uint Size;
+        internal IntPtr Path, FileHandle, Subject;
+    }
+    [StructLayout(LayoutKind.Sequential)]
+    private struct TrustData
+    {
+        internal uint Size;
+        internal IntPtr Policy, Sip;
+        internal uint UI, Revocation, Choice;
+        internal IntPtr Info;
+        internal uint StateAction;
+        internal IntPtr State, Url;
+        internal uint Flags, Context;
+        internal IntPtr Signature;
+    }
+    [DllImport("wintrust.dll", ExactSpelling = true)]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    private static extern int WinVerifyTrust(IntPtr window, ref Guid action, ref TrustData data);
+
+    // Use the Windows Authenticode policy and cached URL data. No interactive
+    // trust prompts or certificate downloads during local inventory.
+    private static bool Trusted(string path, FileStream locked, Vendor item)
+    {
+        return TrustedPublisher(path,locked,item.Publisher) &&
+            String.Equals(FileVersionInfo.GetVersionInfo(path).ProductName, item.Product, StringComparison.OrdinalIgnoreCase);
+    }
+    internal static bool TrustedPublisher(string path, FileStream locked, string publisher)
+    {
+        var action = new Guid("00AAC56B-CD44-11d0-8CC2-00C04FC295EE");
+        IntPtr text = IntPtr.Zero, memory = IntPtr.Zero;
+        try
+        {
+            text = Marshal.StringToHGlobalUni(path);
+            var file = new TrustFile { Size = (uint)Marshal.SizeOf(typeof(TrustFile)), Path = text,
+                FileHandle = locked.SafeFileHandle.DangerousGetHandle() };
+            memory = Marshal.AllocHGlobal((int)file.Size);
+            Marshal.StructureToPtr(file, memory, false);
+            var data = new TrustData { Size = (uint)Marshal.SizeOf(typeof(TrustData)),
+                UI = 2, Choice = 1, Info = memory, Flags = 0x1000 };
+            if (WinVerifyTrust(new IntPtr(-1), ref action, ref data) != 0) return false;
+            using (var signer = new X509Certificate2(X509Certificate.CreateFromSignedFile(path)))
+            {
+                return String.Equals(signer.GetNameInfo(X509NameType.SimpleName, false), publisher,
+                                     StringComparison.OrdinalIgnoreCase);
+            }
+        }
+        finally
+        {
+            if (memory != IntPtr.Zero) Marshal.FreeHGlobal(memory);
+            if (text != IntPtr.Zero) Marshal.FreeHGlobal(text);
+            GC.KeepAlive(locked);
+        }
+    }
+
+    internal static void ValidatePath(string path)
+    {
+        if (String.IsNullOrWhiteSpace(path) || path.Length < 3 || path[1] != ':' ||
+            path[2] != '\\' || Path.GetFullPath(path) != path ||
+            new DriveInfo(Path.GetPathRoot(path)).DriveType != DriveType.Fixed)
+            throw new IOException("A local fixed drive is required.");
+        for (string part = path; part != null; part = Path.GetDirectoryName(part))
+            if ((File.GetAttributes(part) & FileAttributes.ReparsePoint) != 0)
+                throw new IOException("Linked directories are not supported.");
+    }
+
+    internal static List<Browser> Detect()
+    {
+        var list = new List<Browser>();
+        foreach (var item in Vendors)
+        {
+            foreach (var folder in new [] { Environment.SpecialFolder.ProgramFiles,
+                Environment.SpecialFolder.ProgramFilesX86, Environment.SpecialFolder.LocalApplicationData })
+            {
+                try
+                {
+                    string root = Environment.GetFolderPath(folder);
+                    if (String.IsNullOrEmpty(root) || root.StartsWith(@"\\")) continue;
+                    string path = Path.Combine(root, item.Relative);
+                    if (!File.Exists(path)) continue;
+                    ValidatePath(path);
+                    using (var locked = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read))
+                    {
+                        if (!Trusted(path, locked, item)) continue;
+                        var v = FileVersionInfo.GetVersionInfo(path);
+                        list.Add(new Browser(item, path, String.Format(CultureInfo.InvariantCulture,
+                            "{0}.{1}.{2}.{3}", v.FileMajorPart, v.FileMinorPart, v.FileBuildPart, v.FilePrivatePart)));
+                        break;
+                    }
+                }
+                catch (Exception e)
+                {
+                    if (!(e is IOException || e is UnauthorizedAccessException || e is System.Security.SecurityException ||
+                        e is System.Security.Cryptography.CryptographicException || e is System.ComponentModel.Win32Exception ||
+                        e is ArgumentException)) throw;
+                    // Unreadable, updating or invalid installations stay out of the picker.
+                }
+            }
+        }
+        return list;
+    }
+
+    private static string Id(long value)
+    {
+        if (value <= 0) throw new ArgumentOutOfRangeException("value");
+        return value.ToString(CultureInfo.InvariantCulture);
+    }
+
+    private static string[] Components(long account, long profile, Vendor item)
+    {
+        return new [] { "SilentMultiProfile", "BrowserData", "account-" + Id(account),
+            "profile-" + Id(profile), item.Name };
+    }
+
+    private string DataDirectory(long account, long profile)
+    {
+        string path = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        ValidatePath(path);
+        foreach (var name in Components(account, profile, vendor))
+        {
+            path = Path.Combine(path, name);
+            Directory.CreateDirectory(path);
+            ValidatePath(path);
+        }
+        return path;
+    }
+
+    private static string Home(string raw)
+    {
+        if (String.IsNullOrWhiteSpace(raw)) return "about:blank";
+        Uri uri;
+        if (raw.Length > 500 || raw != raw.Trim() || raw.IndexOfAny(new [] {'"', '\\', '\r', '\n', '\t', '\0'}) >= 0 ||
+            !Uri.TryCreate(raw, UriKind.Absolute, out uri) ||
+            !(uri.Scheme == Uri.UriSchemeHttps || uri.Scheme == Uri.UriSchemeHttp) ||
+            String.IsNullOrEmpty(uri.Host) || !String.IsNullOrEmpty(uri.UserInfo) ||
+            uri.AbsoluteUri.IndexOf('"') >= 0)
+            throw new ArgumentException("Use a valid HTTP or HTTPS homepage without credentials.");
+        return uri.AbsoluteUri;
+    }
+
+    private static string Arguments(Vendor item, string directory, string url, int width, int height)
+    {
+        if (directory.IndexOf('"') >= 0 || directory.EndsWith("\\")) throw new ArgumentException("Invalid directory.");
+        bool size = width != 0 || height != 0;
+        if (size && (width < 240 || width > 8192 || height < 240 || height > 8192))
+            throw new ArgumentException("Choose a valid window size.");
+        var locale = CultureInfo.InvariantCulture;
+        if (item.Name == "Firefox")
+            return "-no-remote -profile \"" + directory + "\"" +
+                (size ? String.Format(locale, " -width {0} -height {1}", width, height) : "") +
+                " -new-window \"" + url + "\"";
+        return "--user-data-dir=\"" + directory + "\" --no-first-run --new-window" +
+            (size ? String.Format(locale, " --window-size={0},{1}", width, height) : "") + " \"" + url + "\"";
+    }
+
+    internal void Launch(long account, long profile, string homepage, int width, int height)
+    {
+        string url = Home(homepage);
+        ValidatePath(executable);
+        using (var locked = File.Open(executable, FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            if (!Trusted(executable, locked, vendor))
+                throw new InvalidOperationException("Browser identity changed. Refresh the browser list.");
+            string folder = DataDirectory(account, profile);
+            var start = new ProcessStartInfo {
+                FileName = executable, WorkingDirectory = Path.GetDirectoryName(executable),
+                Arguments = Arguments(vendor, folder, url, width, height), UseShellExecute = false
+            };
+            using (var process = Process.Start(start))
+                if (process == null) throw new InvalidOperationException("Windows did not start the browser.");
+        }
+    }
+
+    internal static bool SelfTest()
+    {
+        foreach (var value in new [] { "file:///C:/", "javascript:invalid", "--invalid", "https://user@example.org/",
+            "https://example.org/\" --invalid", "https://example.org/\n" })
+        {
+            try { Home(value); return false; } catch (ArgumentException) { }
+        }
+        if (Home("") != "about:blank" || Home("https://example.org") != "https://example.org/") return false;
+        try { Id(0); return false; } catch (ArgumentOutOfRangeException) { }
+        var folders = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var item in Vendors)
+        {
+            foreach (long a in new long[] { 1, 2 })
+                foreach (long p in new long[] { 1, 2 })
+                    if (!folders.Add(Path.Combine(Components(a, p, item)))) return false;
+            string args = Arguments(item, @"C:\Example Profile", Home(""), 390, 844);
+            if ((item.Name != "Firefox") != args.Contains(" --no-first-run ")) return false;
+            if (!args.StartsWith(item.Name == "Firefox" ? "-no-remote -profile " : "--user-data-dir=") ||
+                !args.EndsWith("\"about:blank\"") || !DownloadUrl(item.Name).StartsWith("https://")) return false;
+        }
+        return true;
+    }
+}

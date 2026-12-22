@@ -1,0 +1,83 @@
+# Disposable hosted Windows runner only. No credentials, account changes or remote browser actions.
+[CmdletBinding()]
+param([Parameter(Mandatory=$true)][string]$Installer)
+$ErrorActionPreference = 'Stop'
+if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:RUNNER_OS -ne 'Windows') {
+    throw 'This integration check requires a clean GitHub-hosted Windows runner.'
+}
+$Installer = (Resolve-Path -LiteralPath $Installer).Path
+$folder = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Programs\Silent MultiProfile'
+$application = Join-Path $folder 'Silent-MultiProfile-Windows.exe'
+$link = Join-Path ([Environment]::GetFolderPath('Programs')) 'Silent MultiProfile.lnk'
+$key = 'HKCU:\Software\SilentBot\Silent MultiProfile Setup'
+$product = '{E46F9576-BD81-4EEE-8564-4348B7E66710}'
+if ((Test-Path -LiteralPath $folder) -or (Test-Path -LiteralPath $link) -or (Test-Path -LiteralPath $key)) {
+    throw 'The runner must not have a previous installation.'
+}
+Add-Type -AssemblyName UIAutomationClient
+Add-Type -AssemblyName UIAutomationTypes
+function Invoke-SetupButton([Diagnostics.Process]$Process, [string]$Caption) {
+    $deadline = [DateTime]::UtcNow.AddSeconds(65)
+    $condition = [System.Windows.Automation.PropertyCondition]::new(
+        [System.Windows.Automation.AutomationElement]::NameProperty, $Caption)
+    while ([DateTime]::UtcNow -lt $deadline) {
+        $Process.Refresh()
+        if ($Process.HasExited) { throw "Setup returned $($Process.ExitCode) before $Caption." }
+        if ($Process.MainWindowHandle -ne [IntPtr]::Zero) {
+            $root = [System.Windows.Automation.AutomationElement]::FromHandle($Process.MainWindowHandle)
+            $element = $root.FindFirst([System.Windows.Automation.TreeScope]::Descendants,$condition)
+            if ($null -ne $element) {
+                $element.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+                return
+            }
+        }
+        Start-Sleep -Milliseconds 300
+    }
+    $Process.Refresh()
+    if ($Process.MainWindowHandle -ne [IntPtr]::Zero) {
+        $root = [System.Windows.Automation.AutomationElement]::FromHandle($Process.MainWindowHandle)
+        $elements = $root.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
+        $elements | ForEach-Object { Write-Output ($_.Current.Name) }
+    }
+    throw "Timed out waiting for Setup button $Caption."
+}
+function Invoke-SetupCycle([string]$Action, [string]$Finish, [int]$Expected = 0) {
+    $process = Start-Process -FilePath $Installer -PassThru -WindowStyle Hidden
+    Invoke-SetupButton $process $Action
+    if ($Finish) { Invoke-SetupButton $process $Finish }
+    if (!$process.WaitForExit(20000) -or $process.ExitCode -ne $Expected) { throw "Unexpected installer result after $Action" }
+}
+function Assert-Installation {
+    if (!(Test-Path -LiteralPath $application -PathType Leaf) -or !(Test-Path -LiteralPath $link -PathType Leaf)) {
+        throw 'Missing executable or Start menu shortcut.'
+    }
+    if ((Get-FileHash -LiteralPath $application).Hash -ne (Get-ItemProperty -LiteralPath $key).LauncherHash) { throw 'Launcher checksum mismatch' }
+    $shortcut = (New-Object -ComObject WScript.Shell).CreateShortcut($link)
+    if ($shortcut.TargetPath -ne $application -or $shortcut.Arguments) { throw 'Wrong shortcut target' }
+}
+Invoke-SetupCycle 'Cancel' '' 1602
+if ((Test-Path -LiteralPath $folder) -or (Test-Path -LiteralPath $key)) { throw 'Cancellation left an installation.' }
+Write-Output 'PASS setup cancellation'
+Invoke-SetupCycle 'Install' 'Open app'
+Assert-Installation
+$launcher = $null
+for ($i=0;$i -lt 35;$i++) {
+    $launcher = Get-Process -Name 'Silent-MultiProfile-Windows' -ErrorAction SilentlyContinue |
+        Where-Object { $_.Path -eq $application -and $_.MainWindowTitle -like 'Silent MultiProfile*' } | Select-Object -First 1
+    if ($launcher) { break }
+    Start-Sleep -Milliseconds 500
+}
+if (!$launcher) { throw 'No installed application window appeared.' }
+if (!$launcher.CloseMainWindow() -or !$launcher.WaitForExit(20000)) { throw 'Application did not close normally.' }
+Write-Output 'PASS install, shortcut, first launch and clean exit'
+$probe = Start-Process -FilePath $application -ArgumentList '--self-test' -Wait -PassThru -WindowStyle Hidden
+if ($probe.ExitCode -ne 0) { throw 'Installed launcher failed offline checks' }
+$keep = Join-Path $folder 'independent-file.txt'
+Set-Content -LiteralPath $keep -Value 'preserve'
+Invoke-SetupCycle 'Repair or update' 'Done'
+Assert-Installation
+Write-Output 'PASS repair and installed application tests'
+$uninstall = Start-Process -FilePath "$env:WINDIR\System32\msiexec.exe" -ArgumentList @('/x',$product,'/qn','/norestart') -WindowStyle Hidden -PassThru -Wait
+if ($uninstall.ExitCode -ne 0 -or (Test-Path -LiteralPath $application) -or (Test-Path -LiteralPath $link) -or (Test-Path -LiteralPath $key)) { throw "Uninstall error $($uninstall.ExitCode)" }
+if ((Get-Content -LiteralPath $keep) -ne 'preserve') { throw 'User file lost during repair or uninstall' }
+Write-Output 'PASS uninstall preserved unrelated data'

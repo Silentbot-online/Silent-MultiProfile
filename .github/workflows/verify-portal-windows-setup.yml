@@ -1,0 +1,69 @@
+name: Verify Silent MultiProfile setup and portal
+on:
+  push:
+    branches: ['release/portal-devices-1.1.0']
+    paths: ['portal/**', '.github/workflows/verify-portal-windows-setup.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+defaults:
+  run:
+    working-directory: portal
+jobs:
+  portal:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22.24.0
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Clean installation, build and regression tests
+        run: |
+          npm ci --ignore-scripts --no-fund
+          npm run check:deps
+          npm run check
+          node release-tools/check-views.mjs
+          python3 release-tools/package.py
+      - name: Test account, recovery, layout and download flows in Chrome
+        env:
+          PORTAL_RUNNER_TYPE: ${{ runner.environment }}
+          SMP_BROWSER_MYSQL: '1'
+        run: |
+          python3 -m pip install playwright==1.59.0
+          sudo systemctl start mysql.service
+          node release-tools/browser-ci.mjs
+      - name: Audit runtime packages
+        run: npm audit --omit=dev --audit-level=high
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Check all published downloads against the manifest
+        shell: powershell
+        run: |
+          $manifest = Get-Content -Raw -LiteralPath downloads/manifest.json | ConvertFrom-Json
+          if ($manifest.files.Count -ne 3) { throw 'Expected three download files' }
+          foreach ($release in $manifest.files) {
+            $file = Join-Path downloads $release.file
+            if ((Get-Item -LiteralPath $file).Length -ne $release.bytes -or (Get-FileHash -LiteralPath $file).Hash -ne $release.sha256) { throw 'Download hash mismatch' }
+          }
+      - name: Install, test, repair and uninstall the actual release
+        shell: powershell
+        run: |
+          $installer = (Resolve-Path './downloads/Silent-MultiProfile-Setup-1.1.0.exe').Path
+          & ./windows/setup/ci-install.ps1 -Installer $installer
+      - name: Independently compile and test the launcher and installer
+        shell: pwsh
+        run: |
+          & ./windows/build.ps1
+          $launcher = (Resolve-Path './windows/dist/Silent-MultiProfile-Windows.exe').Path
+          & ./windows/setup/build.ps1 -LauncherPath $launcher -OutputDirectory (Join-Path $PWD 'windows/dist')

@@ -1,0 +1,41 @@
+# Integration checks for an ephemeral GitHub hosted Windows runner only.
+param([switch]$Staging)
+$ErrorActionPreference = 'Stop'
+$base = if ($Staging) { 'https://flowing-mediumblue-deer-51.hostingersite.com' } else { 'https://multiprofile.silentbot.online' }
+if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:RUNNER_OS -ne 'Windows' -or $env:GITHUB_ACTIONS -ne 'true') {
+    throw 'Requires a disposable Windows runner.'
+}
+Set-Location -LiteralPath (Split-Path -Parent $PSScriptRoot)
+$package = Get-Content -LiteralPath 'downloads\manifest.json' -Raw | ConvertFrom-Json
+$preview = $package.files | Where-Object { $_.file -eq 'portal-windows-preview-1.1.0.zip' }
+$source = $package.files | Where-Object { $_.file -eq 'portal-windows-source-1.1.0.zip' }
+foreach ($item in @($preview, $source)) {
+    $path = Join-Path 'downloads' $item.file
+    if ((Get-FileHash -LiteralPath $path).Hash -ne $item.sha256) { throw 'Package digest mismatch' }
+    $dir = Join-Path $env:RUNNER_TEMP $item.file.Replace('.zip', '')
+    Expand-Archive -LiteralPath $path -DestinationPath $dir
+    if ($item -eq $source) {
+        foreach ($entry in Get-ChildItem -LiteralPath $dir -File) {
+            if ((Get-FileHash -LiteralPath $entry.FullName).Hash -ne (Get-FileHash -LiteralPath (Join-Path 'windows' $entry.Name)).Hash) {
+                throw 'Source archive mismatch'
+            }
+        }
+    } else {
+        $exe = Join-Path $dir 'Silent-MultiProfile-Windows.exe'
+    }
+    $live = Invoke-WebRequest -UseBasicParsing -Uri ($base + '/downloads/' + $item.file) -OutFile ($dir + '.zip') -PassThru
+    if ($live.StatusCode -ne 200 -or (Get-FileHash -LiteralPath ($dir + '.zip')).Hash -ne $item.sha256) { throw 'Release ZIP mismatch' }
+    Write-Output ('PASS target ZIP ' + $item.file)
+}
+if ((Get-FileHash -LiteralPath $exe).Hash -ne '6613EDDC563E7F6F52992A84ED653A43E76E27887535E0291DC87480A8CF5E91') { throw 'Preview executable mismatch' }
+foreach ($check in @('--self-test', '--check-live', '--list-browsers')) {
+    $proc = Start-Process -FilePath $exe -ArgumentList $check -WindowStyle Hidden -Wait -PassThru
+    if ($proc.ExitCode -ne 0) { throw "Launcher failed $check" }
+    Write-Output "PASS preview $check"
+}
+& .\windows\build.ps1
+if ($LASTEXITCODE -ne 0) { throw 'Source build failed' }
+node windows/SamplePage.mjs --self-test
+if ($LASTEXITCODE -ne 0) { throw 'Sample page failed' }
+node release-tools/windows-storage.mjs $exe
+if ($LASTEXITCODE -ne 0) { throw 'Local browser storage verification failed' }

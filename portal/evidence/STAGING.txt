@@ -1,0 +1,12 @@
+2026-12-21T23:28:16.421Z Silent MultiProfile web portal started
+2026-12-21T23:28:16.607Z Stage result QA PASS runner
+2026-12-21T23:28:16.728Z Stage result QA PASS isolated schema
+2026-12-21T23:28:22.233Z Stage result QA PASS runner
+2026-12-21T23:28:22.233Z Stage result QA PASS routes and degraded SMTP
+2026-12-21T23:28:22.233Z Stage result QA PASS terms registration duplicate verification resend login member roles
+2026-12-21T23:28:22.234Z Stage result QA PASS profiles edit isolation persistence CSRF archive restore selection
+2026-12-21T23:28:22.234Z Stage result QA PASS device names phone detection single and bulk revocation
+2026-12-21T23:28:22.234Z Stage result QA PASS session expiry
+2026-12-21T23:28:22.234Z Stage result QA PASS account activity password change recovery logout
+2026-12-21T23:28:22.234Z Stage result QA PASS complete
+2026-12-21T23:28:22.244Z QA exit 0
