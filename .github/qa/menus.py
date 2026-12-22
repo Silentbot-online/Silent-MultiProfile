@@ -431,7 +431,8 @@ def collaboration_test(browser):
         for key in ('password','confirmation'):
             passwd.locator('[name='+key+']').fill(fresh)
         passwd.locator('button').click()
-        expect(p).to_have_url(base+'/login?changed=1',timeout=15000)
+        expect(p).to_have_url(base+'/login',timeout=15000)
+        expect(p.locator('body')).to_contain_text('Password changed. Sign in again on each device.')
         assert p.context.request.get(base+'/api/me').status == 401
         p.locator('#auth-form [name=email]').fill('user@stage.invalid')
         p.locator('#auth-form [name=password]').fill(fresh)
