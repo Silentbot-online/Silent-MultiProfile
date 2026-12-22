@@ -1,7 +1,7 @@
 name: Test Silent MultiProfile Android preview
 on:
   push:
-    branches: ['release/portal-devices-1.1.0']
+    branches: ['release/portal-devices-1.1.0','ci/android-portal-1.1.0']
     paths: ['portal/android/**', '.github/workflows/multiprofile-android.yml']
   workflow_dispatch:
 permissions:
@@ -34,20 +34,32 @@ jobs:
           set -euo pipefail
           export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
           image='system-images;android-35;google_apis;x86_64'
-          sdkmanager "$image" 'emulator' >/dev/null
-          echo no | avdmanager create avd -n smpqa -k "$image" -d pixel_6
+          sdkmanager --install "$image" 'emulator' > "$RUNNER_TEMP/sdk.log" || { tail -c 500 "$RUNNER_TEMP/sdk.log"; exit 1; }
+          test -s "$ANDROID_HOME/system-images/android-35/google_apis/x86_64/system.img"
+          echo no | avdmanager create avd --force -n smpqa -k "$image" -d pixel_6
           sudo chown "$(id -un)" /dev/kvm
-          emulator -avd smpqa -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 3072 > "$RUNNER_TEMP/emulator.log" 2>&1 &
-          trap 'adb emu kill || true' EXIT
-          timeout 140 adb wait-for-device
-          timeout 200 bash -c 'until adb shell getprop sys.boot_completed | grep -q 1; do sleep 3; done'
+          emulator -version
+          emulator -accel-check
+          emulator -list-avds
+          adb start-server
+          emulator -avd smpqa -port 5554 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader -memory 3072 -no-metrics -feature -Vulkan > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          pid=$!
+          trap 'tail -55 "$RUNNER_TEMP/emulator.log"; adb emu kill || true' EXIT
+          for i in {1..105}; do
+            kill -0 "$pid" || exit 1
+            if timeout 6 adb -e shell getprop sys.boot_completed 2>/dev/null | grep -q 1; then break; fi
+            sleep 3
+          done
+          adb devices
+          adb -e shell getprop sys.boot_completed | grep -q 1
           adb shell wm dismiss-keyguard
           adb install "$RUNNER_TEMP/release.apk"
           app=online.silentbot.multiprofile
+          adb shell input keyevent KEYCODE_WAKEUP
           adb shell am start -W -n "$app/.MainActivity"
           for attempt in {1..15}; do
             sleep 3
-            adb shell uiautomator dump /sdcard/smp.xml >/dev/null || continue
+            timeout 16 adb shell uiautomator dump /sdcard/smp.xml >/dev/null || continue
             adb exec-out cat /sdcard/smp.xml > "$RUNNER_TEMP/smp.xml"
             if grep -iq 'Welcome back' "$RUNNER_TEMP/smp.xml" && grep -iq 'Email address' "$RUNNER_TEMP/smp.xml"; then
               echo 'PASS Android 15 signed install, WebView startup and live login form'
