@@ -29,6 +29,14 @@ Visit [Downloads](https://multiprofile.silentbot.online/downloads). The **unsign
 
 In-app profiles use Edge WebView2 with separate local folders by account and profile. Browser preferences organize profiles. They do not swap the embedded engine, run a mobile OS, add browser extensions or copy existing sign-ins into the app.
 
+## Presets, pins and optional add-ons
+
+1. In [Profiles](https://multiprofile.silentbot.online/dashboard/profiles), choose **My presets**. Give your preset a name and select a device, platform and browser. Saving enables Quick with that preset for the current view. The named configuration stays in your account. Settings still controls the built-in preset selected on a fresh visit.
+2. Choose **New profile** or **Multiple** to use the preset. In the editor, type a tag and choose **Add tag** or press Enter. Select a tag chip to remove it. **Reset** restores the form. Save to apply changes. Editing or removing a preset never rewrites existing profiles.
+3. **Pin** keeps a favorite first on your signed-in devices. Check **Pinned only** to hide the rest. **Select** assigns a profile to this sign-in. Checkboxes select rows for bulk changes. The account accepts up to 20 pins and 20 custom presets. Archived profiles stay hidden. Refresh before retrying if another session changed your list.
+4. Under [Settings → Optional add-ons](https://multiprofile.silentbot.online/dashboard/settings#tool-catalog), choose **Install** or **Remove**. These controls change account access to bundled tools immediately. No external script, browser extension or system service is installed. Use Tag shortcuts to filter by the eight most frequent tags. Layout check reports the current window dimensions and orientation under Devices without transmitting the measurements.
+5. On Windows, open one profile in the updated app. Select **Full width**, **Phone** or **Tablet** in Preview. **Rotate** switches between narrow and wide layouts where space permits. **Reset width** returns to full size. The real WebView2 page stays loaded. Sizes fit the available space, and browser zoom affects CSS width. A layout preview does not emulate a phone OS, hardware, user agent, location or network.
+
 ## Configure your workspace
 
 Sign in and choose [Settings](https://multiprofile.silentbot.online/dashboard/settings) in the workspace. Use **Save settings** after making changes. **Revert** discards your edits. **Restore defaults** previews the original choices and takes effect only after saving.
