@@ -37,6 +37,18 @@ Each homepage workflow has a direct link. Open [Authentication](https://multipro
 
 [About](https://multiprofile.silentbot.online/about) and [Contact](https://multiprofile.silentbot.online/contact) include public page metadata and Markdown alternatives listed in the [public index](https://multiprofile.silentbot.online/llms.txt). The address, phone, operating hours and response goal are supplied by the publisher. Search engines independently determine indexing and ranking.
 
+## Create, organize and remove profiles
+
+1. In [Profiles](https://multiprofile.silentbot.online/dashboard/profiles), select **New profile**, choose a preset or choose the device type, platform and browser manually. **Quick** starts with your saved preset.
+2. For the optional **Expected IP**, enter an approved address or choose **Check my IP**. If the portal reports a usable address, choose **Use checked IP** to copy it. Saving a new profile and its address is one transaction. Use **Check IP** beside an existing profile to change its reference under Devices.
+3. For several profiles, choose **Multiple** and select a CSV or JSON file with up to 20 records. Review any indicated lines, choose the rows to keep and check the count before saving. Organize work by project with tags and pins. Import only non-sensitive profile descriptions.
+4. Select **Archive** on the row and confirm to remove a profile from active use. To undo that action, choose **Archived** and **Restore**.
+5. To erase one portal record, open **Archived**, choose **Delete** and check the name. Type its complete ID, including P- and any leading zeroes. **Cancel** and Escape keep the record. **Delete permanently** removes the record, assignments, pins and saved address. It cannot be undone. Activity history and local browser files remain. Only the owner can confirm this action.
+
+### Returning to your work
+
+On Windows, **Back** and **Forward** in the workspace sidebar use portal history. The shortcuts are Alt+Left and Alt+Right. A profile view has separate navigation. On Android build 10101, **Menu** is available on dashboard pages. Save any draft before switching sections. Choose **Stay here** to keep editing.
+
 ## Workspace guide
 
 The [six illustrated workflows](https://multiprofile.silentbot.online/#features) use sample data. Each one has a direct action and a **How it works** disclosure. For an account-specific view, open the [dashboard](https://multiprofile.silentbot.online/dashboard).
