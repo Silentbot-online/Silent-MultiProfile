@@ -1,0 +1,25 @@
+name: MultiProfile Windows SDK preflight
+on:
+  push:
+    branches: ['release/portal-devices-1.1.0']
+    paths: ['.github/workflows/windows-sdk-preflight.yml']
+permissions:
+  contents: read
+jobs:
+  publisher:
+    runs-on: windows-latest
+    steps:
+      - name: Inspect official WebView2 SDK package and runner prerequisites
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $pkg=Join-Path $env:RUNNER_TEMP 'microsoft.web.webview2.1.0.4402.50.nupkg'
+          Invoke-WebRequest -Uri 'https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/1.0.4402.50/microsoft.web.webview2.1.0.4402.50.nupkg' -OutFile $pkg
+          Write-Host "RECORD SHA $((Get-FileHash -LiteralPath $pkg).Hash)"
+          $zip=[IO.Compression.ZipFile]::OpenRead($pkg)
+          try { foreach($entry in $zip.Entries){if($entry.FullName -match '(?i)(winforms.dll|core.dll|webview2loader.dll|license|notice|thirdparty|\.nuspec$)'){Write-Host "RECORD $($entry.FullName) $($entry.Length)"}} } finally { $zip.Dispose() }
+          dotnet nuget verify --all $pkg
+          if ($LASTEXITCODE -ne 0){ throw 'NuGet verification failed' }
+          $winget=Get-Command winget.exe -ErrorAction SilentlyContinue
+          if ($winget) {Write-Host "RECORD WinGet $($winget.Source)"; winget --version } else {Write-Host "RECORD No WinGet on runner"}
+          Write-Host "RECORD Runtime $([bool](Get-ChildItem 'C:\Program Files (x86)\Microsoft\EdgeWebView\Application\*\msedgewebview2.exe' -ErrorAction SilentlyContinue))"
