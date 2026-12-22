@@ -3,12 +3,12 @@ on:
   push:
     branches: ['release/portal-devices-1.1.0']
     paths:
-      - 'Silent-MultiProfile-Browsers-Source.zip'
+      - 'Silent-MultiProfile-Profiles-Source.zip'
       - 'BROWSER-SETUP.md'
 permissions:
   contents: read
 env:
-  SOURCE_SHA: 07717e3b4693f90fdc9862a3ac3de1c913f8099ec196b181c8ad1a701a86cfb3
+  SOURCE_SHA: 6c776e44c3e28605916aae76ccc51c964a88f786426d0a781055e81de266fc96
 jobs:
   web:
     runs-on: ubuntu-latest
@@ -22,8 +22,8 @@ jobs:
           node-version: 22.24.0
       - name: Verify and extract source
         run: |
-          echo "$SOURCE_SHA  Silent-MultiProfile-Browsers-Source.zip" | sha256sum -c -
-          unzip -q Silent-MultiProfile-Browsers-Source.zip -d verification
+          echo "$SOURCE_SHA  Silent-MultiProfile-Profiles-Source.zip" | sha256sum -c -
+          unzip -q Silent-MultiProfile-Profiles-Source.zip -d verification
       - name: Install, build, test and compare deployment payload
         working-directory: verification/Silent-MultiProfile-Production
         run: |
@@ -34,7 +34,7 @@ jobs:
           python3 release-tools/package.py
           python3 - <<'PY'
           import zipfile, pathlib
-          with zipfile.ZipFile('../../Silent-MultiProfile-Browsers-Source.zip') as src, zipfile.ZipFile('../MultiProfile-1.1.0-Browser-Setup-Hostinger.zip') as web:
+          with zipfile.ZipFile('../../Silent-MultiProfile-Profiles-Source.zip') as src, zipfile.ZipFile('../MultiProfile-1.1.0-Profiles-Hostinger.zip') as web:
               for n in web.namelist():
                   assert web.read(n)==src.read('Silent-MultiProfile-Production/'+n), n
               print('All web package files match the release')
@@ -55,7 +55,7 @@ jobs:
           STAGING: ${{ startsWith(github.event.head_commit.message, 'Check staged') }}
         shell: powershell
         run: |
-          $src = 'Silent-MultiProfile-Browsers-Source.zip'
+          $src = 'Silent-MultiProfile-Profiles-Source.zip'
           if ((Get-FileHash -LiteralPath $src).Hash -ne $env:SOURCE_SHA) { throw 'Source checksum mismatch' }
           Expand-Archive -LiteralPath $src -DestinationPath verification
           Set-Location -LiteralPath 'verification\Silent-MultiProfile-Production'
