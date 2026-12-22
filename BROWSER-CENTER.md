@@ -1,4 +1,4 @@
-# Silent MultiProfile 1.1.0 • Windows workspace
+# Silent MultiProfile 1.1.0 • Selected Windows browser
 
 Use the files from one release commit. Compare SHA-256 with [BROWSER-CENTER-SHA256SUMS.txt](BROWSER-CENTER-SHA256SUMS.txt). Windows packages are **unsigned previews**. If Windows or your organization blocks unsigned apps, keep the protection in place.
 
@@ -19,15 +19,16 @@ Visit [Downloads](https://multiprofile.silentbot.online/downloads). The **unsign
 - To run from D, extract the verified portable ZIP into a new folder there. Start **Silent-MultiProfile-Windows.exe**. Profile and runtime data still use local application data for your Windows account.
 - Retain the previous setup while testing. See the [build instructions](portal/windows/README.md) and [recovery guide](portal/DEPLOYMENT.md).
 
-## Use a profile
+## Open a profile in its saved browser
 
-1. Choose **Workspace**. Sign in or register. Check your mailbox for verification and recovery. If you enabled two-step sign-in, use your authenticator or a recovery code.
-2. Under **Profiles**, choose **New profile**. Enter a name and select a platform and browser. A homepage is optional in the desktop app. Assign a device if needed. Choose **Save** or **Save & open in app**.
-3. For an existing entry choose **Open in app**. The top bar shows the current site. Enter an address in the bottom bar and choose **Go**. Use **Back** and **Reload** inside the view.
-4. Choose **Workspace** to return, or **Profile view** to resume when close-on-return is off. Opening another profile replaces the current view. Use **Close profile** and sign out before leaving a shared PC.
-5. **Settings** adjusts reading size and offers private browsing for the next profile. Check services, reload the workspace, review the runtime and open the downloads page there. Save edits before reloading or navigating away.
+1. Under **Workspace**, sign in and finish two-step verification if prompted.
+2. Go to **Profiles → New profile**. Enter a name, optional homepage and browser. Use **Save & open** to launch it. For existing profiles, press the play button beside the saved name.
+3. Chrome, Edge, Firefox, Brave and Opera each use their own installed Windows application and a separate local folder per account and profile. Even with a mobile preset, the installed browser runs on this Windows PC.
+4. If the app cannot verify the selected browser, it opens **Browser setup**. Install the browser or choose **Rescan PC**, then retry. Close an open Firefox window for the same profile before relaunching it.
+5. To stay inside the workspace, choose **Setup → Open in app** on the profile row. This opens a separate Edge WebView2 view. Use **Workspace** to return, **Profile view** to resume or **Close profile** to end the view.
+6. Close installed browser windows separately before leaving a shared computer. They remain open after you sign out of the portal. While a private browsing setting is enabled, the launcher blocks external launches. Choose **Open in app** for a private session.
 
-In-app profiles use Edge WebView2 with separate local folders by account and profile. Browser preferences organize profiles. They do not swap the embedded engine, run a mobile OS, add browser extensions or copy existing sign-ins into the app.
+The website alone uses the current browser. The Windows app verifies the selected installed browser again at launch. If you see only **Open in app** for a Chrome profile, check the installer checksum and run **Repair or update**.
 
 ## Presets, pins and optional add-ons
 
@@ -35,7 +36,7 @@ In-app profiles use Edge WebView2 with separate local folders by account and pro
 2. Choose **New profile** or **Multiple** to use the preset. In the editor, type a tag and choose **Add tag** or press Enter. Select a tag chip to remove it. **Reset** restores the form. Save to apply changes. Editing or removing a preset never rewrites existing profiles.
 3. **Pin** keeps a favorite first on your signed-in devices. Check **Pinned only** to hide the rest. **Select** assigns a profile to this sign-in. Checkboxes select rows for bulk changes. The account accepts up to 20 pins and 20 custom presets. Archived profiles stay hidden. Refresh before retrying if another session changed your list.
 4. Under [Settings → Optional add-ons](https://multiprofile.silentbot.online/dashboard/settings#tool-catalog), choose **Install** or **Remove**. These controls change account access to bundled tools immediately. No external script, browser extension or system service is installed. Use Tag shortcuts to filter by the eight most frequent tags. Layout check reports the current window dimensions and orientation under Devices without transmitting the measurements.
-5. On Windows, open one profile in the updated app. Select **Full width**, **Phone** or **Tablet** in Preview. **Rotate** switches between narrow and wide layouts where space permits. **Reset width** returns to full size. The real WebView2 page stays loaded. Sizes fit the available space, and browser zoom affects CSS width. A layout preview does not emulate a phone OS, hardware, user agent, location or network.
+5. On Windows, choose **Setup → Open in app** for a saved profile. Select **Full width**, **Phone** or **Tablet** in Preview. **Rotate** switches between narrow and wide layouts where space permits. **Reset width** returns to full size. The real WebView2 page stays loaded. Sizes fit the available space, and browser zoom affects CSS width. A layout preview does not emulate a phone OS, hardware, user agent, location or network.
 
 ## Configure your workspace
 

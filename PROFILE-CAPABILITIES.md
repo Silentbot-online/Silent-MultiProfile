@@ -1,6 +1,6 @@
 # Silent MultiProfile 1.1.0 · Capability and test record
 
-[Live site](https://multiprofile.silentbot.online/) · [Downloads](https://multiprofile.silentbot.online/downloads) · [Release files](https://github.com/Silentbot-online/Silent-MultiProfile/tree/98870c08abe7400780a04e4cd6a7184b8942de18) · [Installation guide](BROWSER-CENTER.md)
+[Live site](https://multiprofile.silentbot.online/) · [Downloads](https://multiprofile.silentbot.online/downloads) · [Release files](https://github.com/Silentbot-online/Silent-MultiProfile/tree/eafbd133f3ada20c65bbb6fa279fcc59ec811a21) · [Installation guide](BROWSER-CENTER.md)
 
 ## What is available
 
@@ -10,7 +10,7 @@
 | Bulk changes | Apply one tag to 1–20 active profiles in one transaction. Import up to 20 CSV or JSON records. Export checked rows or the filtered list to CSV. | Choose the sample CSV under Multiple. Preview the records before creating them. Check the selection count before exporting. Keep exported notes and homepages private. |
 | Account and device management | Verified email, password reset, authenticator codes, one-use backup codes, activity history and session revocation. | Under Account, store recovery codes privately before enabling the authenticator. Under Devices, inspect the session list and revoke obsolete sign-ins. |
 | Sync | A signed-in account retrieves its saved records and assignments from MySQL. Each browser's data stays on the PC. | On a second signed-in device, refresh and check the profile assignment. Sign in to third-party services independently. |
-| Windows workspace | The unsigned x64 preview opens the portal and one Edge WebView2 profile in the same window. Profile folders are local to the Windows user and separated by portal account and profile. | Sign in, choose a saved profile, then choose **Open in app**. Return with **Workspace**, resume with **Profile view**, or choose **Close profile**. |
+| Windows workspace | The unsigned Windows x64 launcher starts the saved browser in its own window. The local data folder belongs to the Windows user, portal account, profile and browser. | Press Play for an installed browser. Choose Setup → Open in app for the separate Edge WebView2 view. |
 | Browser setup | Scan installed versions and request WinGet installation or updates for Chrome, Edge, Brave, Opera, Firefox and the WebView2 runtime. | Choose **Browser setup**, select a package, check its version and review any prompts before installation. Use **Rescan PC** to confirm the installed version. |
 | Mobile and other platforms | Six platform filters and seven browser entries. The web directory links to publishers. The desktop app shows platform-specific instructions. Safari and Samsung Browser require manual setup. | Use the phone or tablet itself to install, update and open its browser. A smaller desktop window only changes layout. |
 | Workspace settings | Account-level starting page, quick profile preset, sorting, density, motion, shortcut and export preferences. | Open **Settings**, save a change, then open a new workspace page on another signed-in device. |
@@ -25,39 +25,43 @@
 
 ## Release evidence
 
-[Build and test run](https://github.com/Silentbot-online/Silent-MultiProfile/actions/runs/50993873853) · [Checksums](https://github.com/Silentbot-online/Silent-MultiProfile/blob/98870c08abe7400780a04e4cd6a7184b8942de18/BROWSER-CENTER-SHA256SUMS.txt) · [Roadmap](portal/ROADMAP.md)
+[Build and test run](https://github.com/Silentbot-online/Silent-MultiProfile/actions/runs/51053366959) · [Checksums](https://github.com/Silentbot-online/Silent-MultiProfile/blob/eafbd133f3ada20c65bbb6fa279fcc59ec811a21/BROWSER-CENTER-SHA256SUMS.txt) · [Windows setup guide](portal/windows/README.md)
 
-Build 1eeebfac17bc0fe3fe8467a8b68833dbf0319507 produced the artifacts at 98870c08abe7400780a04e4cd6a7184b8942de18. The version stays at 1.1.0. Identify the release by its checksum.
+Source commit `e89685af93e874caae7ff193bee0b03fcd098951` produced the release at `eafbd133f3ada20c65bbb6fa279fcc59ec811a21`. Both the launcher and installer retain version 1.1.0. Compare the SHA-256 checksum before installing.
 
-| Check | Result |
-| --- | --- |
-| Portal build | All 76 Node tests passed. The workflow validated the 154-file source archive. Each of the 105 files in the Hostinger ZIP matched its source archive counterpart byte for byte. |
-| Chrome | Layout checks passed at four viewport sizes. Desktop and phone workflows exercised signup, verification with captured mail, MFA, recovery, device assignment, tags, private export, add-on installation and removal, profile creation from an edited preset, pinning, reload and preset removal. |
-| Windows | Native checks covered both embedded icons, clean setup, same-version upgrade, repair, uninstall and WinGet queries. The WebView2 view switched between phone, tablet and full width without navigation. Chrome, Edge, Brave, Firefox and Opera passed separate reopen tests on CI runners. |
-| Isolated Hostinger staging | Deployment `01a29d8e-3cab-76ed-9b45-f47a516af10d` passed HTTPS and the isolated MySQL and mail-capture suite with exit code 0. Tests covered ownership, revision conflicts, CSRF, rejection of archived IDs, network references and tags. |
-| Live Hostinger | Deployment `01a29d8f-922e-71a1-87eb-ea4555219adb` passed schema, SMTP, download package and public HTTPS checks with bundle `18d2f075278b`. Production readiness checks do not verify delivery to a recipient’s inbox. |
+### Browser checks on GitHub-hosted Windows workers
 
-## After publication
+| Browser | Installed executable version | First opens | Reopens |
+| --- | --- | --- | --- |
+| Brave | 159.1.101.67 | 3/3 | 3/3 |
+| Opera | 142.0.6098.45 | 3/3 | 3/3 |
+| Edge | 159.0.4402.55 | 3/3 | 3/3 |
+| Chrome | 159.0.8154.59 | 3/3 | 3/3 |
+| Firefox | 162.0.0.3 | 3/3 | 3/3 |
 
-[Independent release checks](https://github.com/Silentbot-online/Silent-MultiProfile/actions/runs/51048773066) passed in all five jobs.
+Each worker used the packaged launcher's selection parser and launch method. The local test page checked a different cookie and local storage value for each of three test profiles across two synthetic accounts. All 30 page checks passed. The Firefox test closed the window before reopening. Other browsers could reuse running processes. These checks use disposable profiles and do not inspect personal browsing data.
 
-- All 30 production responses matched expectations. The signed-out profile tools API returned 401. The Devices page and health endpoint returned 200. JavaScript and CSS matched the release, including references from five live pages.
-- The live connection report came from a hosting relay. It may identify a gateway rather than the device.
-- All three Windows files matched their checksums. The published portable app loaded the live portal, tested setup and profile navigation, switched WebView2 between phone, tablet and full widths without leaving the page, and queried six packages.
-- WinGet downloaded Chrome, Edge, Firefox, Brave, Opera and WebView2. The signed publisher and signature checks passed for all six downloads. That test did not install or upgrade them. The Silent MultiProfile releases themselves are unsigned previews.
-- Firefox and WebKit passed the archived app’s account layout, navigation, browser directory and download tests at four viewport sizes each. These checks do not establish physical iPhone or Android compatibility.
+Separate tests covered the web controls, profile refresh, stale selections, unauthenticated requests and the WebView2 message bridge for all five browser choices. The shell diagnostic verified sign-out and private mode blocking. The signed-in portal tests ran with a test database and captured mail. No customer account was used for an end-to-end launch.
+
+### Build and deployment
+
+- All 78 Node tests passed with none skipped. Chrome exercised four sizes and signed-in account and profile workflows on desktop and phone layouts.
+- Windows tests verified the original icon, installer cancellation, clean install, same-version upgrade, first launch, repair, uninstall and preservation of an unrelated file.
+- The 154-file source archive contains byte-identical copies of all 105 deployment files. All 18 Windows source entries matched the source archive.
+- Hostinger staging build `01a29daf-18ce-77be-82aa-c84b7d2013ad` passed readiness, HTTPS and isolated database and captured-mail tests with exit code 0.
+- Production build `01a29db0-ec56-7af9-856d-1aeff28024d5` passed schema, SMTP, package and HTTPS checks with JavaScript bundle `ccf283b39e52`. SMTP readiness does not establish delivery to a recipient. No production database restore or migration was performed.
 
 ## File integrity
 
 | File | SHA-256 |
 | --- | --- |
-| Silent-MultiProfile-Browser-Center-Source.zip | `fad6835acfb4edab221cb3a217404e6f4462538a3e6a941b2fc733e7ff044e1b` |
-| MultiProfile-1.1.0-Browser-Center-Hostinger.zip | `c9f0e24a975cf3c7accf4aac99e574e77d86c9f67c65c742593f39ae20957927` |
-| portal-windows-source-1.1.0.zip | `44aeb9cebdc9217bdf6fde6bbf67c26268171ebce6f7aed4edf0e99645644dd5` |
-| portal-windows-preview-1.1.0.zip | `5b9e89dbb5a531ca9dbe8e2302a0e285c3921364836cead5e0af3bdb8617da7d` |
-| Silent-MultiProfile-Setup-1.1.0.exe | `a8a0e5ab368120a4c2738727432fa71dff59f8dda7eb83e6559b0af3fd9c43b4` |
+| Silent-MultiProfile-Browser-Center-Source.zip | `f870701e9fffa61bcb865fe13b368b12e507a52d47e76927005cf6c94a41d522` |
+| MultiProfile-1.1.0-Browser-Center-Hostinger.zip | `f7a68a5b962eef89d914ecb45fca5624dc2d29cda56d3a2741071bbc28945cdc` |
+| portal-windows-source-1.1.0.zip | `191ae9a3cbb092b0b473b2575f9f245327652843945d6c26c2633fa20b7c4ef8` |
+| portal-windows-preview-1.1.0.zip | `49741931107ff08662e3476e65db05338c6bf71f8f43b9390b8f5b2158f400a3` |
+| Silent-MultiProfile-Setup-1.1.0.exe | `a9a54199630a7a0410b29bdae2a5ab4098ef9c005a76fc88917c87021a694816` |
 
-Expected addresses are optional account data. The connection check reports what the portal observes for the current request. A relay may show a gateway. An address comparison cannot establish device identity or change a route. Account tools create their storage table on first save. No production database restore was performed.
+The portable launcher and setup payload have SHA-256 `9608b2e4437c2929f06802f9091bd489065b8f48c1917518ace60d3b67f530a0`.
 
 ## Remaining work
 
