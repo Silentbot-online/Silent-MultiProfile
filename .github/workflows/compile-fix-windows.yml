@@ -12,7 +12,9 @@ jobs:
       - uses: actions/checkout@v4
       - shell: pwsh
         working-directory: windows-live
-        run: ./windows/build.ps1
+        run: |
+          try { $o = & ./build.ps1 *>&1 | Out-String; Write-Host $o; if ($LASTEXITCODE) { throw $o } }
+          catch { $m = "$o $_"; $m = $m.Substring([Math]::Max(0,$m.Length-800)) -replace '\r?\n',' | '; Write-Host "::error::$m"; exit 1 }
       - uses: actions/upload-artifact@v4
         with:
           name: windows-fix-build
