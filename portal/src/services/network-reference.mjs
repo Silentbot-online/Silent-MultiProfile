@@ -38,7 +38,7 @@ export function validReference(body){
     Array.from(ids).every(id=>Number.isSafeInteger(id)&&id>0)&&(address===null||!!canonicalAddress(address));
 }
 let verified=false;
-async function storage(query=sql){
+export async function referenceStorage(query=sql){
   if(verified)return true;
   const [table]=await query("SELECT ENGINE AS engine FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='smp_portal_network_refs_v1'");
   if(!table)return false;
@@ -47,13 +47,23 @@ async function storage(query=sql){
   verified=true;
   return true;
 }
+// Migration 004 is lazy. Never run its DDL inside a profile transaction.
+export async function prepareReferenceStorage(){
+  if(await referenceStorage())return;
+  const ddl=await readFile(new URL('../../database/migrations/004-network-reference.sql',import.meta.url),'utf8');
+  await (await getPool()).query(ddl);
+  if(!await referenceStorage())throw Error('Reference storage unavailable');
+}
+export async function insertReferences(tx,owner,ids,address){
+  await tx.sql('INSERT INTO smp_portal_network_refs_v1(owner_id,owner_uuid,profile_id,address) VALUES '+ids.map(()=>'(?,?,?,?)').join(','),ids.flatMap(id=>[...owner,id,address]));
+}
 export async function handleNetworkReference({user,method,req,res,url,readJson,response}){
   const send=(code,error)=>response(res,code,{error});
   if(!user?.user_id||!user.uuid||!user.id)return send(401,'Sign in again.');
   if(url.search)return send(400,'Query parameters are not accepted.');
   const owner=[user.user_id,user.uuid];
   if(method==='GET'){
-    const references=await storage()?await sql(
+    const references=await referenceStorage()?await sql(
       'SELECT p.id,r.address FROM smp_portal_network_refs_v1 r JOIN profiles p ON p.id=r.profile_id AND p.user_id=r.owner_id WHERE r.owner_id=? AND r.owner_uuid=? AND COALESCE(p.is_archived,0)=0 ORDER BY p.id',owner):[];
     return response(res,200,{references});
   }
@@ -66,11 +76,9 @@ export async function handleNetworkReference({user,method,req,res,url,readJson,r
   const selected='SELECT id FROM profiles WHERE user_id=? AND COALESCE(is_archived,0)=0 AND id IN ('+marks+') ORDER BY id';
   const unavailable='One or more profiles are unavailable.';
   // DDL commits implicitly. Confirm ownership before creation and again under lock.
-  if(address!==null&&!await storage()){
+  if(address!==null&&!await referenceStorage()){
     if((await sql(selected,[owner[0],...ids])).length!==ids.length)return send(404,unavailable);
-    const ddl=await readFile(new URL('../../database/migrations/004-network-reference.sql',import.meta.url),'utf8');
-    await (await getPool()).query(ddl);
-    if(!await storage())throw Error('Reference storage unavailable');
+    await prepareReferenceStorage();
   }
   const status=await transaction(async tx=>{
     const [active]=await tx.sql("SELECT id FROM users WHERE id=? AND uuid=? AND status='active' AND COALESCE(two_factor_enabled,0)=? FOR UPDATE",[...owner,Number(!!user.two_factor_enabled)]);
@@ -78,10 +86,10 @@ export async function handleNetworkReference({user,method,req,res,url,readJson,r
     const [session]=await tx.sql('SELECT id FROM sessions WHERE id=? AND user_id=? AND expires_at>UTC_TIMESTAMP() FOR UPDATE',[user.id,user.user_id]);
     if(!session)return 401;
     if((await tx.sql(selected+' FOR UPDATE',[owner[0],...ids])).length!==ids.length)return 404;
-    if(address===null&&!await storage(tx.sql))return 200;
+    if(address===null&&!await referenceStorage(tx.sql))return 200;
     const removed=await tx.sql('DELETE FROM smp_portal_network_refs_v1 WHERE owner_id=? AND owner_uuid=? AND profile_id IN ('+marks+')',[...owner,...ids]);
     if(address===null&&!removed.affectedRows)return 200;
-    if(address!==null)await tx.sql('INSERT INTO smp_portal_network_refs_v1(owner_id,owner_uuid,profile_id,address) VALUES '+ids.map(()=>'(?,?,?,?)').join(','),ids.flatMap(id=>[...owner,id,address]));
+    if(address!==null)await insertReferences(tx,owner,ids,address);
     await tx.sql("INSERT INTO audit_logs(user_id,event,action) VALUES (?,'portal','account.network_reference_changed')",[user.user_id]);
     return 200;
   });

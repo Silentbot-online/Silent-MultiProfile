@@ -19,6 +19,15 @@ function profileEditorMarkup(profile,here,selector){
         <div class="choices">${selector('Device type','device_type',deviceTypes,here?.kind==='Phone'?'phone':here?.kind==='Tablet'?'tablet':'desktop')}${selector('Platform','os',platforms,here?.system==='macOS'?'MacOS':here?.system)}${selector('Browser','browser',browsers,here?.browser)}</div>
         <div class="profile-recommend" id="recommend" aria-live="polite"></div>
       </section>
+      ${profile?'':`<section class="mp-edit-card mp-edit-pair mp-network" aria-labelledby="profile-network-title">
+        <h3 class="mp-title" id="profile-network-title">${svg('browsers')} Connection check</h3>
+        <div><label for="create-ip">Expected IP (optional)</label>
+        <input type="text" class="field" id="create-ip" name="expectedIp" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="45" aria-describedby="create-help" placeholder="IPv4 or IPv6 address">
+        <p class="form-help" id="create-help">Save an approved address for comparison in Devices. Your connection stays the same.</p></div>
+        <div class="create-report"><div><button type="button" id="create-check">Check my IP</button>
+          <button type="button" id="create-use" hidden>Use checked IP</button></div>
+          <p id="create-result" role="status">Check what the portal sees on this device. Only the address you choose is saved.</p></div>
+      </section>`}
       <section class="mp-edit-card mp-edit-pair" aria-labelledby="profile-organization">
         <h3 class="mp-title" id="profile-organization">${svg('settings')} Assignment and tags</h3>
         <div><label>Assign on save<select class="field" name="assignTo"><option value="">${profile?'Keep current assignments':'Save without assigning'}</option>${deviceChoices()}</select></label>
@@ -63,7 +72,37 @@ function configRows(items,term='',platform='',source='',brand=''){
   }).join('');
   return rows||'<p>No matching configuration. Clear the filters to see all options.</p>';
 }
+function bindCreateConnection(form){
+  const field=form.elements.expectedIp;
+  if(!field)return;
+  const check=form.querySelector('#create-check'),use=form.querySelector('#create-use');
+  const result=form.querySelector('#create-result'),initial=result.textContent;
+  let observed='',generation=0;
+  form.addEventListener('reset',()=>{
+    generation++;observed='';result.textContent=initial;use.hidden=true;check.disabled=false;
+  });
+  check.onclick=async()=>{
+    const current=++generation;
+    observed='';check.disabled=true;use.hidden=true;result.textContent='Checking this device…';
+    try{
+      const data=await api('/api/connection');
+      if(!form.isConnected||current!==generation)return;
+      if(!['peer','relay'].includes(data.source)||!data.address){
+        result.textContent='A public IP is unavailable here. You can still enter an approved address.';return;
+      }
+      observed=data.address;use.hidden=false;
+      result.textContent=observed+(data.source==='relay'?' · A relay may report the gateway address.':' · Observed by the portal.');
+    }catch(e){
+      if(!me)return flash(e.message,true);
+      if(current===generation)result.textContent=e.message;
+    }finally{
+      if(current===generation&&!form.querySelector('[type=submit]').disabled)check.disabled=false;
+    }
+  };
+  use.onclick=()=>{if(observed){field.value=observed;field.focus();}};
+}
 function bindProfileEditor(bg,form,profile,syncBrowsers,update){
+  bindCreateConnection(form);
   const pool=bg.querySelector('#config-pool'),toggle=bg.querySelector('#config-toggle');
   const {browser,device_type,os}=form.elements;
   const items=availableConfigurations();

@@ -298,6 +298,7 @@ async function handleApi(req,res,url){
   }
   if(p==='/api/logout')return handleDevice({...ctx,p:'/api/devices/'+user.id,method:'DELETE'});
   if(isDeviceRoute(p,method))return handleDevice(ctx);
+  if(method==='POST'&&p.startsWith('/api/profiles/')&&p.endsWith('/delete')&&!throttle(req,res,'delete-profile:'+user.user_id))return;
   if((p==='/api/profiles/batch'||p==='/api/profiles/tags')&&!throttle(req,res,p+':'+user.user_id))return;
   if(isProfileRoute(p,method))return handleProfile(ctx);
   if(p==='/api/admin/stats'&&method==='GET'){

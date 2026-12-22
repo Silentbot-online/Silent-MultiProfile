@@ -35,50 +35,58 @@ function downloadProfilesCsv(rows){
     flash(err.message||'Could not save the profile CSV.',true);
   }
 }
-function mpImportCSV(source){
+function mpImportCSV(source,lines){
   const records=[];
-  let record=[],field='',quoted=false,closed=false;
+  let record=[],field='',quoted=false,closed=false,line=1,start=1;
+  function malformed(message){throw Error('CSV line '+start+' — '+message);}
   function finishField(){
-    if(record.length>=mpImportKeys.length)throw Error('Use only the six supported columns.');
+    if(record.length>=mpImportKeys.length)malformed('Use only the six supported columns.');
     record.push(field);field='';closed=false;
   }
   function finishRow(){
     finishField();
-    if(record.length>1||record[0].trim())records.push(record);
+    if(record.length>1||record[0].trim())records.push({record,start});
     if(records.length>21)throw Error('Import at most 20 profiles at a time.');
     record=[];
   }
   for(let i=0;i<source.length;i++){
     const ch=source[i];
     if(quoted){
+      // Report the file's physical line numbers even with multiline notes.
+      if(ch==='\r'||(ch==='\n'&&source[i-1]!=='\r'))line++;
       if(ch!=='"')field+=ch;
       else if(source[i+1]==='"'){field+='"';i++;}
       else{quoted=false;closed=true;}
     }else if(ch===',')finishField();
     else if(ch==='\n'||ch==='\r'){
       if(ch==='\r'&&source[i+1]==='\n')i++;
-      finishRow();
+      finishRow();start=++line;
     }else if(ch==='"'&&!field&&!closed)quoted=true;
-    else if(closed||ch==='"')throw Error('Check the quotation marks in the CSV file.');
+    else if(closed||ch==='"')malformed('Check the quotation marks in this record.');
     else field+=ch;
   }
-  if(quoted)throw Error('Close the last quoted CSV field.');
+  if(quoted)malformed('Close the last quoted CSV field.');
   finishRow();
-  const columns=(records.shift()||[]).map(c=>c.trim().toLowerCase());
+  const columns=(records.shift()?.record||[]).map(c=>c.trim().toLowerCase());
   if(!columns.includes('name')||new Set(columns).size!==columns.length||columns.some(key=>!mpImportKeys.includes(key))){
     throw Error('Use the sample CSV headers, including name. Remove extra or duplicate columns.');
   }
-  return records.map((cells,i)=>{
-    if(cells.length!==columns.length)throw Error('Profile '+(i+1)+' has a different number of columns from the header.');
-    return Object.fromEntries(columns.map((key,j)=>[key,cells[j]]));
+  const errors=[];
+  const rows=records.map(({record,start},i)=>{
+    if(lines)lines.push(start);
+    if(record.length!==columns.length)errors.push('CSV line '+start+' — Expected '+columns.length+' columns and found '+record.length+'.');
+    return Object.fromEntries(columns.map((key,j)=>[key,record[j]]));
   });
+  if(errors.length)throw Error(errors.join('\n'));
+  return rows;
 }
 
-function mpImportRows(data){
+function mpImportRows(data,lines=[]){
   if(!Array.isArray(data)||!data.length||data.length>20)throw Error('Choose between 1 and 20 profiles.');
-  const seen=new Set();
-  const rows=data.map((row,i)=>{
-    const invalid=message=>{throw Error('Profile '+(i+1)+' — '+message);};
+  const seen=new Map(),errors=[];
+  const locationOf=i=>lines[i]?'CSV line '+lines[i]:'Profile '+(i+1);
+  function validate(row,i){
+    const invalid=message=>{throw Error(locationOf(i)+' — '+message);};
     if(!row||Array.isArray(row)||typeof row!=='object'||Object.keys(row).some(key=>!mpImportKeys.includes(key)))invalid('Use only the six fields in the sample.');
     if(Object.values(row).some(value=>typeof value!=='string'||/[\uD800-\uDFFF]/u.test(value)))invalid('All fields must contain valid text.');
     const read=key=>Object.hasOwn(row,key)?row[key].trim():'';
@@ -87,8 +95,8 @@ function mpImportRows(data){
     if(notes.length>2000||notes.includes('\0'))invalid('Use up to 2,000 characters for notes.');
     if(/\b(?:password|passwd|cookies?|token|access_token|secret|authorization|api[_ -]?key|session[_ -]?id)\s*[:=]/i.test(name+' '+notes))invalid('Remove credentials and session information.');
     const key=name.normalize('NFC').toLowerCase();
-    if(seen.has(key))invalid('Use a different name for each profile in this batch.');
-    seen.add(key);
+    if(seen.has(key))invalid('Name already used in '+locationOf(seen.get(key))+'. Use a different name.');
+    seen.set(key,i);
     const homepage=url?safeHome(url):'';
     if(url&&(!homepage||url.length>500||homepage.length>500))invalid('Use a public HTTP or HTTPS homepage without credentials.');
     if(homepage){
@@ -113,7 +121,14 @@ function mpImportRows(data){
     if(isMobile!==mobile(device_type))invalid('Choose a device type matching the platform.');
     if(!browserSource(browser,os))invalid('Choose a browser available on that platform.');
     return {name,homepage,device_type,os,browser,notes};
+  }
+  // Never preview a partial import. Include one actionable problem per invalid
+  // record, without displaying file contents such as private URLs or tokens.
+  const rows=data.map((row,i)=>{
+    try{return validate(row,i);}
+    catch(err){errors.push(err.message);}
   });
+  if(errors.length)throw Error(errors.join('\n'));
   if(new TextEncoder().encode(JSON.stringify({profiles:rows})).byteLength>384000)throw Error('This batch is too large. Split it into smaller files.');
   return rows;
 }
@@ -124,7 +139,10 @@ async function mpImportRead(file){
   let text;
   try{text=new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer());}
   catch{throw Error('Unable to read the file. Save it as UTF-8 and try again.');}
-  if(/\.csv$/i.test(file.name))return mpImportRows(mpImportCSV(text));
+  if(/\.csv$/i.test(file.name)){
+    const lines=[];
+    return mpImportRows(mpImportCSV(text,lines),lines);
+  }
   let parsed;
   try{parsed=JSON.parse(text);}catch{throw Error('Check the JSON syntax. Use an array of profile objects.');}
   if(parsed&&Object.keys(parsed).length===1&&Array.isArray(parsed.profiles))parsed=parsed.profiles;
@@ -143,13 +161,13 @@ function mpImportGenerate(prefix,count,preset){
 function showProfileImport(){
   const slot=document.getElementById('editor');
   if(!slot||!me||pending)return;
-  const previous=document.activeElement;
+  const previous=document.activeElement,owner=me.id;
   const panel=document.createElement('section');
   panel.className='card profile-editor mp-import-panel';
   panel.setAttribute('aria-labelledby','mp-import-heading');
   panel.innerHTML=`<h2 id="mp-import-heading" tabindex="-1">Add profiles in bulk</h2>
-    <p class="hint">Create up to 20 profiles in one batch. Review the preview before saving.</p>
-    <form class="form">
+    <p class="hint">Review up to 20 profiles, then choose which ones to save.</p>
+    <form id="mp-import-form" class="form">
       <fieldset class="mp-import-fields">
         <div class="mp-import-modes" role="group" aria-label="Profile source">
           <button type="button" data-mode="file" aria-pressed="true">Import a file</button>
@@ -163,20 +181,23 @@ function showProfileImport(){
             <span>UTF-8 · 384 KB maximum</span>
           </div>
           <button type="button" class="mp-import-sample">Download sample CSV</button>
-          <p class="form-help">Use CSV headers or a JSON array with <code>name, homepage, device_type, os, browser, notes</code>. Only name is required. Omit passwords, cookies, session codes and private links.</p>
+          <p class="form-help">Use CSV headers or a JSON array with <code>name, homepage, device_type, os, browser, notes</code>. Only name is required. Add a tag like <code>#Design</code> in notes to group projects. Omit passwords, cookies, session codes and private links.</p>
         </section>
-        <section class="mp-import-manual" hidden>
+        <fieldset class="mp-import-fields mp-import-manual" hidden disabled>
           <div class="mp-import-settings">
             <label>Name prefix<input class="field" name="prefix" maxlength="137" placeholder="Project" autocomplete="off"></label>
             <label>Count<input class="field" name="quantity" type="number" min="1" max="20" step="1" value="3" inputmode="numeric"></label>
             <label>Device and browser<select class="field" name="preset">${profilePresets().map(([title,,,brand],i)=>`<option value="${i}">${esc(title)} · ${esc(brand)}</option>`).join('')}</select></label>
           </div>
           <p class="form-help">Each name gets a number, starting at 01. You can edit each profile after saving.</p>
-        </section>
+        </fieldset>
       </fieldset>
       <div role="alert" class="mp-import-error"></div>
-      <div class="mp-import-count" role="status"></div>
-      <ol class="mp-import-preview" aria-label="Profiles to create" hidden></ol>
+      <div class="mp-import-summary">
+        <label hidden><input type="checkbox" id="mp-import-all" aria-controls="mp-import-review"> Select all</label>
+        <div class="mp-import-count" role="status" aria-atomic="true"></div>
+      </div>
+      <ol id="mp-import-review" class="mp-import-preview" aria-label="Choose profiles to save" hidden></ol>
       <div class="actions">
         <button type="submit" class="btn" disabled>Create profiles</button>
         <button type="button" class="btn ghost mp-import-cancel">Cancel</button>
@@ -187,19 +208,36 @@ function showProfileImport(){
   const form=get('form'),fields=get('fieldset'),fileInput=get('[type=file]'),drop=get('.mp-import-drop');
   const upload=get('.mp-import-file'),manual=get('.mp-import-manual');
   const preview=get('ol'),count=get('[role=status]'),errorBox=get('[role=alert]');
+  const all=get('#mp-import-all');
   const submit=get('[type=submit]'),cancel=get('.mp-import-cancel');
-  let batch=[],serial=0,busy=false;
-  function display(rows=[],issue='',note=''){
-    batch=rows;
-    preview.hidden=!batch.length;
-    errorBox.textContent=issue;
-    count.textContent=batch.length?batch.length+' new '+(batch.length===1?'profile':'profiles')+' ready to review':note;
-    preview.innerHTML=batch.map(row=>`<li><strong>${esc(row.name)}</strong>
-      <span>${esc([row.device_type,row.os,row.browser].join(' · '))}</span>
-      ${row.homepage?'<span>'+esc(row.homepage)+'</span>':''}
-      ${row.notes?'<small>'+esc(row.notes)+'</small>':''}</li>`).join('');
+  let rowsInView=[],batch=[],serial=0,busy=false;
+  function updateSelection(){
+    const controls=preview.querySelectorAll('[data-mp-row]');
+    batch=rowsInView.filter((row,index)=>controls[index].checked);
+    all.checked=batch.length===rowsInView.length&&batch.length>0;
+    all.indeterminate=batch.length>0&&!all.checked;
+    count.textContent=rowsInView.length?batch.length+' of '+rowsInView.length+' selected':'';
     submit.disabled=busy||!batch.length;
     submit.textContent=batch.length?'Create '+batch.length+' '+(batch.length===1?'profile':'profiles'):'Create profiles';
+  }
+  all.onchange=()=>{
+    for(const item of preview.querySelectorAll('[data-mp-row]'))item.checked=all.checked;
+    updateSelection();
+  };
+  preview.onchange=updateSelection;
+  function display(rows=[],issue='',note=''){
+    rowsInView=rows;
+    preview.hidden=all.parentElement.hidden=!rows.length;
+    errorBox.textContent=issue;
+    preview.innerHTML=rows.map((row,i)=>`<li><label>
+      <input type="checkbox" checked data-mp-row aria-label="Include profile ${i+1}, ${esc(row.name)}">
+      <span class="mp-import-entry"><strong>${esc(row.name)}</strong>
+      <span>${esc([row.device_type,row.os,row.browser].join(' · '))}</span>
+      ${row.homepage?'<span>'+esc(row.homepage)+'</span>':''}
+      ${row.notes?'<small>'+esc(row.notes)+'</small>':''}</span></label></li>`).join('');
+    preview.scrollTop=0;
+    updateSelection();
+    if(note)count.textContent=note;
   }
   function generate(){
     const {prefix,quantity,preset}=form.elements;
@@ -218,7 +256,7 @@ function showProfileImport(){
   for(const btn of modes)btn.onclick=()=>{
     if(busy||btn.getAttribute('aria-pressed')==='true')return;
     serial++;display();fileInput.value='';
-    upload.hidden=btn.dataset.mode!=='file';manual.hidden=!upload.hidden;
+    upload.hidden=btn.dataset.mode!=='file';manual.disabled=manual.hidden=!upload.hidden;
     for(const item of modes)item.setAttribute('aria-pressed',String(item===btn));
     if(!manual.hidden){
       form.elements.prefix.focus();
@@ -250,20 +288,25 @@ function showProfileImport(){
   };
   form.onsubmit=async event=>{
     event.preventDefault();
-    if(!batch.length||busy||pending||!me||!panel.isConnected)return;
-    busy=pending=fields.disabled=submit.disabled=cancel.disabled=true;
+    if(!batch.length||busy||pending||me?.id!==owner||!panel.isConnected)return;
+    busy=pending=fields.disabled=submit.disabled=cancel.disabled=all.disabled=true;
+    for(const item of preview.querySelectorAll('[data-mp-row]'))item.disabled=true;
     errorBox.textContent='';
     submit.textContent='Creating profiles…';
     try{
       const result=await api('/api/profiles/batch',{method:'POST',body:{profiles:batch}});
       if(!result?.ok||result.count!==batch.length||!Array.isArray(result.ids)||result.ids.length!==batch.length)throw Error('Save was not confirmed. Refresh your profiles before retrying.');
-      panel.remove();archiveMode=false;deviceFilter=queryText='';
-      profileTableState.tag=profileTableState.os='';profileTableState.checked.clear();profileTableState.confirm=false;
+      if(me?.id!==owner||!panel.isConnected)return;
+      panel.remove();archiveMode=onlyPinned=false;deviceFilter=queryText=confirmAction='';
+      profileTableState.tag=profileTableState.os=profileTableState.browser='';profileTableState.checked.clear();profileTableState.confirm=false;
       await loadView(batch.length+(batch.length===1?' profile created.':' profiles created.'));
     }catch(err){
       if(!me){panel.remove();return flash(err.message,true);}
-      busy=fields.disabled=cancel.disabled=false;
-      display(batch,err.status?err.message:'Save could not be confirmed. Check your profile list before retrying.');
+      if(me.id!==owner||!panel.isConnected)return;
+      busy=fields.disabled=cancel.disabled=all.disabled=false;
+      for(const item of preview.querySelectorAll('[data-mp-row]'))item.disabled=false;
+      errorBox.textContent=err.status?err.message:'Save could not be confirmed. Check your profile list before retrying.';
+      updateSelection();
     }finally{pending=false;}
   };
   get('h2').focus();

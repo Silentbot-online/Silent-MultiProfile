@@ -10,6 +10,16 @@ function networkPanel(){
       <label>Profile IDs<input class="field" id="net-ids" type="text" maxlength="320" placeholder="P-0001, P-0002" autocomplete="off" spellcheck="false"></label>
       <div class="net-actions"><button type="button" class="btn ghost" id="net-select">Select IDs</button>
         <button type="button" class="btn ghost" id="net-none">Deselect all</button><span id="net-count" aria-live="polite"></span></div>
+      <div class="net-lookup">
+        <label>Find profiles<input class="field" id="net-find" type="text" autocomplete="off" placeholder="Name, ID, browser or platform" maxlength="140"></label>
+        <label>Show<select class="field" id="net-filter">
+          <option value="all">All profiles</option><option value="chosen">Selected</option>
+          <option value="saved">With an expected IP</option><option value="empty">No saved IP</option>
+          <option value="different">Different address</option><option value="same">Matches this request</option>
+        </select></label>
+        <button class="btn ghost" id="net-reset" type="button">Clear filters</button>
+      </div>
+      <div id="net-visible" role="status"></div>
       <div class="net-list">${profiles.map(p=>`<label class="net-item"><input type="checkbox" value="${Number(p.id)}" data-network-pick>
         <span><strong>${esc(p.name)}</strong><small>${profileID(p.id)} · ${esc(p.browser)} · ${esc(prettyOS(p.os))}</small></span>
         <span><code data-ip></code><small data-comparison></small></span></label>`).join('')}</div>
@@ -22,6 +32,15 @@ function networkPanel(){
     </fieldset><div id="net-status" role="status">Loading saved references…</div><div id="net-open" class="net-actions"></div>`:
     '<a class="btn ghost" href="/dashboard/profiles">Create a profile</a>'}
   </section>`;
+}
+function networkMatch(row,term,mode,selected,saved,observed){
+  const q=term.trim().toLowerCase();
+  if(q&&![profileID(row.id),row.name,row.browser,prettyOS(row.os),row.device_type].some(v=>String(v||'').toLowerCase().includes(q)))return false;
+  if(mode==='chosen')return selected;
+  if(mode==='saved')return !!saved;
+  if(mode==='empty')return !saved;
+  if(mode==='different'||mode==='same')return !!saved&&!!observed&&((saved===observed)===(mode==='same'));
+  return mode==='all';
 }
 function parseNetworkIDs(raw,rows){
   const parts=raw.trim().split(/[\s,]+/);
@@ -38,6 +57,20 @@ async function bindNetworkPanel(){
   const inputs=Array.from(panel.querySelectorAll('[data-network-pick]'));
   const selected=()=>inputs.filter(x=>x.checked).map(x=>Number(x.value));
   let observed='',refs=new Map(),plan=null;
+  const byId=new Map(profiles.map(p=>[Number(p.id),p]));
+  const filterRows=()=>{
+    const mode=find('filter').value,term=find('find').value;
+    let shown=0,hiddenCount=0;
+    for(const box of inputs){
+      const id=Number(box.value);
+      const match=networkMatch(byId.get(id),term,mode,box.checked,refs.get(id),observed);
+      box.closest('label').hidden=!match;
+      if(match)shown++;else if(box.checked)hiddenCount++;
+    }
+    const needCheck=!observed&&['different','same'].includes(mode);
+    find('visible').textContent=(needCheck?'Check my IP to compare addresses.':shown?shown+' of '+inputs.length+' shown':'No profiles match these filters.')+
+      (hiddenCount?' '+hiddenCount+' selected outside this view. Review the IDs before saving.':'');
+  };
   const status=(text,issue=false)=>{
     find('status').textContent=text;find('status').dataset.result=issue?'warning':'success';
   };
@@ -50,6 +83,7 @@ async function bindNetworkPanel(){
       state.textContent=!ip?'':!observed?'Awaiting check':ip===observed?'Matches this request':'Different address';
       state.dataset.result=ip&&observed?(ip===observed?'success':'warning'):'';
     }
+    filterRows();
     const ids=selected();
     find('count').textContent=ids.length+' / 20 selected';
     find('use').disabled=!observed||!ids.length;
@@ -69,6 +103,7 @@ async function bindNetworkPanel(){
   if(location.hash==='#network')panel.scrollIntoView();
   find('check').onclick=async()=>{
     find('check').disabled=true;
+    if(fields)dismiss();
     observed='';paint();
     find('address').textContent='Checking…';
     find('detail').textContent='Requesting a new reading from the portal.';
@@ -90,6 +125,8 @@ async function bindNetworkPanel(){
   }catch(e){if(!me)return flash(e.message,true);status('Could not load saved addresses. Refresh Devices to try again.',true);return;}
   if(!panel.isConnected)return;
   fields.disabled=false;
+  find('find').oninput=find('filter').onchange=()=>{dismiss();filterRows();};
+  find('reset').onclick=()=>{dismiss();find('filter').value='all';find('find').value='';filterRows();find('find').focus();};
   const selectIds=()=>{
     const ids=parseNetworkIDs(find('ids').value,profiles);
     if(!ids){status('Enter 1–20 distinct active profile IDs from this account. No selection was changed.',true);return;}
@@ -130,5 +167,8 @@ async function bindNetworkPanel(){
   };
   select();
   const requested=new URLSearchParams(location.search).get('profiles');
-  if(requested){find('ids').value=requested;selectIds();}
+  if(requested){
+    find('ids').value=requested;selectIds();
+    if(selected().length){find('filter').value='chosen';filterRows();}
+  }
 }

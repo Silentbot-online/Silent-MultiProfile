@@ -25,6 +25,7 @@ function workspacePath(focus){
 }
 function overview(){
   const focus=profileFor(sessionHere());
+  const connection=route('devices')+(focus?'?profiles='+Number(focus.id):'')+'#network';
   const address=focus?.homepage&&safeHome(focus.homepage);
   const intro=focus?(focus.homepage?(address?esc(new URL(address).hostname):'Review the saved homepage'):'Default start page · Connection &amp; device'):
     profiles.length?'Assign a saved profile to this sign-in to open it from your dashboard.':'Choose a device, browser and start page for your first profile.';
@@ -32,42 +33,52 @@ function overview(){
   const action=focus?launch+button('edit','Edit profile',focus.id):profiles.length?
     `<a class="btn primary" href="${route('devices')}" data-nav="devices">Assign a profile ${svg('right')}</a>`:
     button('new','Create profile '+svg('right'),'','primary');
-  return `<section class="hero"><div><p class="eyebrow">${focus?'Selected on this device':'Workspace overview'}</p><h2>${focus?esc(focus.name):'Welcome, '+esc(me.name)+'.'}</h2><p>${intro}</p></div>
-    <div class="actions">${action}</div></section>
+  return `<section class="hero"><div class="db-intro">
+    <p class="eyebrow">${focus?'Selected on this device':'Workspace overview'}</p>
+    <h2>${focus?esc(focus.name):'Welcome, '+esc(me.name)+'.'}</h2>
+    ${focus?`<p class="db-pref">${profileID(focus.id)} · ${esc(focus.browser||'Browser not set')} · ${esc(prettyOS(focus.os)||'Platform not set')}</p>`:''}
+    <p>${intro}</p></div>
+    <div class="db-options"><div class="actions">${action}</div>
+      <a class="db-network" href="${connection}">${svg('connection')}Check connection${svg('right')}</a>
+    </div></section>
     ${workspacePath(focus)}${toolsOverview()}${profileList()}`;
 }
 
 function deviceList(){
-  return `<div class="section"><h2>Signed-in browsers (${devices.length})</h2>${button('refresh',svg('refresh')+' Refresh')}</div>
-    <p class="hint">Assign a profile to any of your active sessions. The short ID identifies a sign-in and changes when you sign in again. Each row represents one sign-in. Browser and platform labels are estimates. Last active updates about every two minutes while you use the portal.</p>
+  return `<div class="section db-sessions" id="device-sessions" tabindex="-1"><h2>Signed-in browsers (${devices.length})</h2>${button('refresh',svg('refresh')+' Refresh')}</div>
+    <p class="hint">Choose a profile for each sign-in and save the assignment. Refresh the portal on that device to see the change.</p>
     <div class="table">${devices.map(d=>{
       const profile=profileFor(d),title=d.browser+' on '+d.system;
       return `<article class="row device ${d.current?'selected-row':''}"><div class="identity"><span class="glyph">${svg(d.kind.toLowerCase())}</span>
         <div><div class="row-title">${esc(d.label||title)} ${d.current?'<span class="tag current">This device</span>':''}</div>
-        <div class="row-sub"><span class="record-id">${deviceID(d)}</span> · ${esc(d.label?title+' · ':'')}${esc(d.kind)} · ${esc(profile?.name||'No profile selected')}</div>
-        <div class="row-sub">Signed in ${localTime(d.signedIn)} · Last active ${localTime(d.lastActive)} · Expires ${localTime(d.expires)}</div>
+        <div class="row-sub db-device-meta"><span class="record-id">${esc(deviceID(d))}</span> ${esc(d.label?title+' · ':'')}${esc(d.kind)} · ${esc(profile?.name||'No profile selected')}</div>
+        <dl class="db-times"><div><dt>Signed in</dt><dd>${localTime(d.signedIn)}</dd></div>
+          <div><dt>Last active</dt><dd>${localTime(d.lastActive)}</dd></div>
+          <div><dt>Expires</dt><dd>${localTime(d.expires)}</dd></div></dl>
         ${pinForm(d)}<details><summary>Rename device</summary><form class="actions" data-form="rename" data-id="${esc(d.id)}"><input class="field" aria-label="Device name" value="${esc(d.label)}" placeholder="Device name" name="label" maxlength="48"><button class="btn">Save name</button></form></details></div></div>
         <div class="actions">${d.current?button('logout','Sign out here'):confirmButton('revoke',d.id,'Sign out','End this session?')}</div></article>`;
     }).join('')}</div>
+    <p class="hint db-device-note">Each sign-in gets its own ID. Browser and platform names are estimates. Last active updates about every two minutes while you use the portal.</p>
     ${devices.length>1?`<div class="section">${confirmButton('others','all','Sign out other devices','Keep only this browser signed in?')}</div>`:''}
     ${typeof layoutCheck==='function'?layoutCheck():''}
     ${typeof networkPanel==='function'?networkPanel():''}
-    <section class="card install"><h2>${svg('phone')} Add to home screen</h2>
-    <p>On an iPhone or iPad, open this portal in Safari and choose Share → Add to Home Screen. In Android Chrome, open the browser menu and choose Add to Home screen or Install app if available.</p>
+    <section class="card install" id="add-device" tabindex="-1"><h2>${svg('phone')} Add to home screen</h2>
+    <div class="db-platforms"><p><strong>iPhone and iPad</strong>Open the portal in Safari. Choose Share, then Add to Home Screen.</p>
+      <p><strong>Android</strong>Open the Chrome menu. Choose Add to Home screen or Install app if available.</p></div>
     <p>Use your verified account on each device. Profiles sync through your account. Cookies and browser history stay in each browser.</p></section>`;
 }
 function account(){
-  return `<div class="account-grid"><section class="card"><h2>Account details</h2><p class="hint">Account A-${Number(me.id)} · ${esc(me.email)} · ${me.role==='admin'?'Administrator':'Member'}</p>
+  return `<div class="account-grid"><section class="card" id="account-details" tabindex="-1"><h2>Account details</h2><p class="hint">Account A-${Number(me.id)} · ${me.role==='admin'?'Administrator':'Member'}<br>${esc(me.email)}</p>
     <form class="form" data-form="account"><label>Display name<input class="field" name="name" autocomplete="name" required minlength="2" maxlength="120" value="${esc(me.name)}"></label><button class="btn">Save changes</button></form>
     <hr class="divider"><h2>Account access</h2><div class="links">${linkTo('devices','Manage devices') }${linkTo('browsers','Browser setup and downloads')}${linkTo('activity','Recent activity')}</div>${button('logout','Sign out of this session')}</section>
-    <section class="card"><h2>Change password</h2><p class="hint">Use 12 or more characters, up to 72 UTF-8 bytes. Changing your password signs you out everywhere.</p>
+    <section class="card" id="password-settings" tabindex="-1"><h2>Change password</h2><p class="hint">Use 12 or more characters, up to 72 UTF-8 bytes. Changing your password signs you out everywhere.</p>
     <form class="form" data-form="password"><input type="hidden" autocomplete="username" value="${esc(me.email)}">
     <label>Current password<input class="field" name="currentPassword" type="password" maxlength="256" autocomplete="current-password" required></label>
     <label>New password<input class="field" name="password" type="password" minlength="12" maxlength="72" autocomplete="new-password" required></label>
     <label>Confirm new password<input class="field" name="confirmation" type="password" minlength="12" maxlength="72" autocomplete="new-password" required></label>
     ${mfaPasswordField()}<button class="btn">Change password</button></form><p class="hint"><a href="/forgot-password">Forgot password?</a></p></section>${mfaSettings()}</div>`;
 }
-const eventLabels={'terms.accepted.2026-12-22':'Accepted Terms of Service and acknowledged Privacy Policy (22 Dec 2026)','account.login':'Signed in','account.logout':'Signed out','account.created':'Account created','account.verified':'Email verified','account.name_changed':'Display name changed','account.password_changed':'Password changed','account.password_reset':'Password reset','device.revoked':'Signed out a device','device.revoked_others':'Signed out other devices','device.renamed':'Device renamed','profile.created':'Profile created','profile.updated':'Profile updated','profile.archived':'Profile archived','profile.restored':'Profile restored','profile.selected':'Profile selected','profile.deselected':'Profile deselected'};
+const eventLabels={'terms.accepted.2026-12-22':'Accepted Terms of Service and acknowledged Privacy Policy (22 Dec 2026)','account.login':'Signed in','account.logout':'Signed out','account.created':'Account created','account.verified':'Email verified','account.name_changed':'Display name changed','account.password_changed':'Password changed','account.password_reset':'Password reset','device.revoked':'Signed out a device','device.revoked_others':'Signed out other devices','device.renamed':'Device renamed','profile.created':'Profile created','profile.updated':'Profile updated','profile.deleted':'Profile permanently deleted','profile.archived':'Profile archived','profile.restored':'Profile restored','profile.selected':'Profile selected','profile.deselected':'Profile deselected'};
 const quickDevices=[
   ['Windows PC','desktop','Windows','Chrome'],['Windows laptop','laptop','Windows','Edge'],
   ['MacBook','laptop','MacOS','Safari'],['Linux desktop','desktop','Linux','Firefox'],
@@ -155,10 +166,11 @@ function showModal(profile=null,initialPreset=null){
     if(slot)for(const item of bg.querySelectorAll('button'))item.disabled=true;
     const f=new FormData(e.target),body={};
     for(const key of ['name','homepage','notes','os','browser','device_type'])if(f.get(key)||key==='name')body[key]=f.get(key);
+    if(!profile&&f.get('expectedIp')?.trim())body.expectedIp=f.get('expectedIp').trim();
     try{
       const result=await api(profile?'/api/profiles/'+profile.id:'/api/profiles',{method:profile?'PUT':'POST',body});
       bg.remove();queryText=deviceFilter='';archiveMode=false;
-      onlyPinned=false;profileTableState.os=profileTableState.tag='';
+      onlyPinned=false;profileTableState.os=profileTableState.browser=profileTableState.tag='';
       profileTableState.checked.clear();profileTableState.confirm=false;
       const id=Number(result.id),target=f.get('assignTo');
       if(target){
@@ -170,7 +182,7 @@ function showModal(profile=null,initialPreset=null){
         }
       }
       if(openAfter&&!desktopPortal()){location.assign(profileHome((body.homepage||'').trim()));return;}
-      await loadView('Profile '+profileID(id)+(target?' saved and assigned.':' saved.'));
+      await loadView('Profile '+profileID(id)+(target?' saved and assigned.':' saved.')+(body.expectedIp?' Expected IP saved.':''));
       if(openAfter&&desktopPortal()&&e.isTrusted&&me&&!error)await openDesktopProfile(id,preferEmbedded());
     }catch(ex){
       if(!me){bg.remove();return flash(ex.message,true);}

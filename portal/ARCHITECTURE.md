@@ -39,12 +39,14 @@ JSON requests that change state require `Content-Type: application/json`. Use th
 | PUT | /api/account | name |
 | POST | /api/account/password | currentPassword, password. Signs out all sessions |
 | GET | /api/account/activity | Pages of 25 actions with category and cursor filters |
-| GET | /api/profiles | Active profiles. Use ?archived=1 for archived profiles |
-| POST | /api/profiles | Create an owned profile |
+| GET | /api/profiles | Active profiles. Use ?archived=1 for archived profiles and their session-bound deleteToken values |
+| POST | /api/profiles | Create an owned profile with an optional expectedIp string |
+| POST | /api/profiles/batch | Create 1–20 validated profile records in one transaction |
 | POST | /api/profiles/tags | Add or remove one hashtag from the notes of 1–20 active profiles belonging to this user |
 | PUT | /api/profiles/:id | Update an active profile |
-| DELETE | /api/profiles/:id | Archive and remove selection from active portal sessions |
+| DELETE | /api/profiles/:id | Archive an active profile and clear its portal session assignments |
 | POST | /api/profiles/:id/restore | Restore without automatically selecting |
+| POST | /api/profiles/:id/delete | Permanently delete one owned, archived profile after confirmation |
 | GET | /api/devices | Active portal sessions, current session first |
 | PUT | /api/devices/:id | label, up to 48 characters. Empty label restores the default |
 | DELETE | /api/devices/:id | End one owned session |
@@ -66,7 +68,19 @@ Registration requires agree=true or the HTML checkbox value on. Account creation
 
 The authenticated workspace at /dashboard/browsers pairs a profile with a session. PUT /api/devices/{sessionId}/profile accepts a profileId integer or null. The server validates CSRF, then checks the requesting session, active target and profile ownership under database locks. The target can be current or a session belonging to the signed-in account. The selected ID lives in the existing session payload and is loaded on refresh.
 
-GET /api/releases returns version and file metadata for /downloads. The service verifies filenames, sizes and SHA-256 against downloads/manifest.json before listing and serving the Windows setup executable, portable ZIP and Windows source ZIP. The portal never receives a workstation's list of installed applications. The Windows client reads the same profile and session API over HTTPS. Only the desktop user can initiate a browser or emulator launch.
+GET /api/releases returns version and file metadata for /downloads. The service verifies filenames, sizes and SHA-256 against downloads/manifest.json before listing and serving the Windows setup executable and Android APK. The two retired ZIP download URLs return HTTP 404. The portal never receives a workstation's list of installed applications. The Windows client reads the same profile and session API over HTTPS. Only the desktop user can initiate a browser or emulator launch.
+
+## Expected addresses
+
+For a single new profile, leave `expectedIp` blank or omit it to skip the comparison address. An IPv4 or IPv6 literal is normalized and saved with the profile in one transaction. An invalid address returns HTTP 400 before insertion. The existing migration 004 creates the optional reference table on first use, outside the write transaction. Change or clear existing addresses under Devices. The diagnostic compares the current request with the saved reference. Saving an address never changes routing or contacts that address.
+
+## Archive and permanent removal
+
+Archiving preserves the profile and its comparison address for restoration. A repeated archive request leaves the record intact. To remove a profile permanently, open the archive in the same session, confirm the displayed profile ID, then send `confirmId` as a positive integer and the corresponding `deleteToken` from the archived record to its delete endpoint. Only these two fields are accepted.
+
+The service checks the active owner, session and CSRF token. The confirmation covers one archived record and the account's latest archive or restore event. A new sign-in or a changed archive requires a fresh confirmation. A malformed confirmation returns 400, an unavailable or active profile returns 404 and a stale confirmation returns 409. Refresh before retrying.
+
+On success, the transaction removes the portal record, its saved IP comparison, its pin and any portal session assignments. A pin removal also advances the tools revision. The activity log retains a `profile.deleted` event without the profile name or address. The portal cannot remove a device's browser files. Existing backups and activity history remain subject to their own retention policies.
 
 ## Profile import
 

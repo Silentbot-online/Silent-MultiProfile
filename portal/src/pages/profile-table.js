@@ -116,6 +116,7 @@ function profileDate(value){
 function profileActionIcon(name){
   const shapes={
     edit:'M4 16 16 4l4 4L8 20H4Zm10-10 4 4',
+    trash:'M3 6h18M6 6l1 15h10l1-15M9 6V3h6v3m-5 4v7m4-7v7',
     archive:'M3 4h18v4H3z M5 8v12h14V8 M10 12h4',
     setup:'M6 4v16 M18 4v16 M3 8h6 M15 16h6 M12 4v16 M9 13h6',
     select:'M4 4h16v13H4zM8 21h8M12 17v4M8 10l3 3 5-6',
@@ -127,13 +128,61 @@ function profileActionIcon(name){
 }
 function profileRowActions(p,selected){
   const id=Number(p.id);
-  if(archiveMode)return button('restore',profileActionIcon('undo')+' Restore',id,'pt-restore');
+  if(archiveMode)return button('restore',profileActionIcon('undo')+' Restore',id,'pt-restore')+
+    (p.deleteToken?`<button type="button" class="btn pt-delete" data-op="delete" data-id="${id}" aria-label="Delete ${esc(p.name)} permanently">${profileActionIcon('trash')} Delete</button>`:'');
   if(confirmAction==='archive:'+id)return confirmButton('archive',id,'Archive','Move to archive?');
   const pin=selected?'Deselect':'Select';
   const action=(op,label,shape)=>`<button type="button" class="pt-action" data-op="${op}" data-id="${id}" title="${label}" aria-label="${label} ${esc(p.name)}" ${op==='select'?`aria-pressed="${selected}"`:''}>${profileActionIcon(shape)}<span>${label}</span></button>`;
   return pinAction(p)+action('select',pin,'select')+action('edit','Edit','edit')+
     `<a class="pt-action" href="/dashboard/browsers?profile=${id}" aria-label="Browser setup for ${esc(p.name)}" title="Browser and device setup">${profileActionIcon('setup')}<span>Setup</span></a>`+
     action('archive','Archive','archive');
+}
+function deleteProfileNotice(p){
+  const label=profileID(Number(p.id));
+  return `<td class="pt-delete-cell" colspan="5"><form class="pt-delete-form" aria-labelledby="delete-title">
+    <div><h3 id="delete-title">Permanently delete ${esc(p.name)}?</h3>
+    <p id="delete-warning">This removes ${label}, its notes, assignments and saved IP from your account. You can’t undo this. Activity records and local browser files remain.</p></div>
+    <div><label for="delete-id">Type <strong>${label}</strong> to confirm</label>
+    <input id="delete-id" aria-describedby="delete-warning delete-error" required maxlength="24" autocomplete="off" spellcheck="false" autocapitalize="characters" placeholder="Profile ID">
+    <div id="delete-error" role="alert"></div>
+    <div class="pt-delete-actions"><button type="button" class="btn" data-keep>Cancel</button>
+      <button type="submit" class="btn danger" disabled>Delete permanently</button></div></div>
+  </form></td>`;
+}
+function requestProfileDeletion(btn,id){
+  const item=archived.find(p=>Number(p.id)===id);
+  if(!archiveMode||!item?.deleteToken||pending||!btn.closest('.pt-table'))return;
+  // Rebuilding the rows also dismisses any earlier confirmation without submitting it.
+  profileTableState.checked.clear();profileTableState.confirm=false;
+  refreshRows();
+  const panel=document.getElementById('profile-table-panel');
+  const action=()=>panel.querySelector('[data-op="delete"][data-id="'+id+'"]');
+  const row=action()?.closest('tr');
+  if(!row)return;
+  row.innerHTML=deleteProfileNotice(item);
+  const form=row.querySelector('form'),input=form.querySelector('#delete-id');
+  const submit=form.querySelector('[type=submit]'),cancel=form.querySelector('[data-keep]');
+  const feedback=form.querySelector('#delete-error');
+  const matches=()=>input.value.trim().toUpperCase()===profileID(id);
+  cancel.onclick=()=>{if(!pending){refreshRows();action()?.focus();}};
+  input.oninput=()=>{submit.disabled=!matches();feedback.textContent='';};
+  form.onkeydown=e=>{if(e.key==='Escape'){e.preventDefault();cancel.click();}};
+  form.onsubmit=async event=>{
+    event.preventDefault();
+    if(pending||!archiveMode||!matches()||!form.isConnected||!archived.includes(item))return;
+    pending=true;panel.inert=true;submit.disabled=true;
+    try{
+      await api('/api/profiles/'+id+'/delete',{method:'POST',body:{confirmId:id,deleteToken:item.deleteToken}});
+      archived=archived.filter(p=>Number(p.id)!==id);
+      await loadView('Profile '+profileID(id)+' permanently deleted.');
+      root.querySelector('[data-op="archive-mode"]')?.focus({preventScroll:true});
+    }catch(e){
+      if(!me)return flash(e.message,true);
+      feedback.textContent=e.message+' Refresh Archived to check the current profile before trying again.';
+      input.value='';
+    }finally{pending=false;panel.inert=false;}
+  };
+  input.focus();
 }
 function profileRecord(p){
   const id=Number(p.id);
@@ -146,7 +195,8 @@ function profileRecord(p){
     <td class="pt-mark"><input type="checkbox" value="${id}" data-pt-pick aria-label="Include ${esc(p.name)} in bulk actions" ${profileTableState.checked.has(id)?'checked':''}></td>
     <td class="pt-name"><div>${launch}<div><strong>${esc(p.name)}</strong>${selected?'<span class="pt-current">Selected here</span>':''}
       <div class="pt-meta"><span>${profileID(id)}</span>${href==='/start'?' · Connection &amp; device':href?' · '+esc(new URL(href).host):''}</div>
-      ${profileChips(p.notes)}
+      ${!archiveMode?`<a class="pt-check-link" aria-label="Check connection for ${esc(p.name)}" href="/dashboard/devices?profiles=${id}#network">Check IP</a>`:''}
+      ${profileChips(p.notes)} 
       ${p.notes?`<details class="pt-notes"><summary>Notes</summary><p>${esc(p.notes)}</p></details>`:''}</div></div></td>
     <td class="pt-config"><div>${svg(deviceTypes.includes(p.device_type)?p.device_type:'computer')}<div><strong>${esc(p.browser||'Unspecified browser')}</strong><div class="pt-meta">${esc([prettyOS(p.os),p.device_type].filter(Boolean).join(' · '))}</div></div></div></td>
     <td class="pt-dates"><div><span>Created</span>${profileDate(p.created_at)}</div><div><span>Modified</span>${profileDate(p.updated_at)}</div></td>
@@ -157,7 +207,7 @@ function emptyProfileList(state){
   const filtered=queryText.trim()||deviceFilter||state.os||state.browser||state.tag||(!archiveMode&&onlyPinned);
   const title=filtered?'No matching profiles':archiveMode?'No archived profiles':'No profiles yet';
   const help=filtered?'Clear the filters or try a different search.':archiveMode?
-    'Archived profiles appear here until you restore them.':'Choose New profile or create several with Multiple.';
+    'Archive a profile to restore or permanently delete it here.':'Choose New profile or create several with Multiple.';
   return `<div class="pt-blank">
     <svg class="pt-blank-art" viewBox="0 0 212 116" fill="none" aria-hidden="true">
       <ellipse cx="106" cy="106" rx="93" ry="7" fill="#edf0fd"/>
@@ -192,7 +242,7 @@ function profileRows(){
     ${count?`<button type="button" data-pt-bulk="${state.confirm?'apply':'ask'}">${state.confirm?'Confirm':verb+' selected'}</button>
     <button type="button" data-pt-bulk="clear">${state.confirm?'Cancel':'Clear selection'}</button>`:''}</div>`;
   if(!list.length)return batch+emptyProfileList(state);
-  return batch+profileTagTools(count)+`<table class="pt-table" aria-label="${archiveMode?'Archived':'Saved'} profiles">
+  return batch+profileTagTools(count)+(archiveMode?'<p class="pt-archive-note">Restore profiles to use them again. Permanent deletion requires the profile ID and applies to one profile at a time.</p>':'')+`<table class="pt-table" aria-label="${archiveMode?'Archived':'Saved'} profiles">
     <thead><tr><th class="pt-mark" scope="col"><input type="checkbox" aria-label="Select all filtered profiles" data-pt-all ${count===list.length?'checked':''}></th>
     <th scope="col">Name <span class="pt-count">${list.length}</span></th><th scope="col">Browser &amp; device</th><th scope="col">Dates</th><th scope="col">Actions</th></tr></thead>
     <tbody>${list.map(profileRecord).join('')}</tbody></table>`;

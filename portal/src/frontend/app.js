@@ -121,11 +121,11 @@ function publicInfo(path){
     "Privacy Policy",
     `<p class="effective">Updated 22 December 2026</p>
     <h2>1. Overview &amp; Data Ownership</h2>
-    <p>SilentBot operates Silent MultiProfile. You control the profile records you save in your account. You can edit, archive or restore them and choose a profile for each signed-in browser.</p>
+    <p>SilentBot operates Silent MultiProfile. You control the profile records you save in your account. You can edit, archive or restore them and choose a profile for each signed-in browser. In Archived, you can permanently delete a profile by confirming its ID. This removes the portal record and its saved address. Audit history and files stored by local browsers remain.</p>
     <h2>2. Information Stored</h2>
     <ul><li><strong>Account data.</strong> Your name, email address, verification status, role and a bcrypt password hash. If you enable two-factor authentication, we store a password-encrypted authenticator key and hashes of your backup codes. We record when you accept the terms.</li>
     <li><strong>Sessions and security.</strong> The portal uses security cookies and stores a session identifier, hashed tokens, sign-in and expiry times, recent activity and optional device names. We use the browser user agent to estimate the browser, device type and operating system. Our hosting provider may log IP addresses and user agents.</li>
-    <li><strong>Profile settings.</strong> Profile names, notes, homepages and your preferred browser, platform and device type. The portal does not store proxy passwords or run fingerprint emulation or execution scripts. Keep credentials out of notes and URLs.</li></ul>
+    <li><strong>Profile settings.</strong> Profile names, notes, homepages and your preferred browser, platform and device type. You can save an expected IPv4 or IPv6 address and compare it with the address the portal receives. A check alone does not save the address to your profile. The portal does not store proxy passwords or run fingerprint emulation or execution scripts. Keep credentials out of notes and URLs.</li></ul>
     <h2>3. Third-Party Telemetry</h2>
     <p>We do not sell, rent or monetize your browser profile details, cookies or credentials. The portal has no third-party analytics scripts. Our hosting and email providers process requests to deliver the service. Google Fonts receives network requests when the page loads. Opening a saved homepage takes you to a separate site with its own privacy policy.</p>
     <h2>4. Transactional Communications</h2>

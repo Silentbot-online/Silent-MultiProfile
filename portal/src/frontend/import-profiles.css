@@ -27,7 +27,7 @@
 }
 .shell .mp-import-panel :is(.hint,.form-help){color:var(--mp-muted);font-size:14px;line-height:1.6;margin:0}
 .shell .mp-import-panel .hint{padding:20px var(--mp-space) 14px}
-.mp-import-panel form{padding:0 var(--mp-space) var(--mp-space);gap:16px}
+.mp-import-panel form{padding:0 var(--mp-space) var(--mp-space);gap:16px;grid-template-columns:minmax(0,1fr)}
 .mp-import-panel .mp-import-fields{min-width:0;padding:0;border:0;margin:0}
 .mp-import-modes{display:flex;gap:4px;background:#eef1fa;border-radius:12px;padding:4px;margin-bottom:18px}
 .mp-import-modes button{flex:1;padding:9px 12px;border-radius:9px;min-height:42px;border:0;background:transparent;font-weight:650;color:var(--mp-muted)}
@@ -44,12 +44,20 @@
 .mp-import-panel :is(input,select){min-width:0}
 .mp-import-panel button:disabled{cursor:not-allowed;opacity:.58}
 .mp-import-count{font-weight:650;color:var(--mp-ink);font-size:14px}
-.mp-import-error{border:1px solid #fac6cf;padding:12px 14px;background:#fff3f5;border-radius:10px;color:#981731;font-size:14px}
+.mp-import-error{border:1px solid #fac6cf;padding:12px 14px;background:#fff3f5;border-radius:10px;color:#981731;font-size:14px;line-height:1.6;white-space:pre-line;overflow-wrap:anywhere}
+.mp-import-summary{display:flex;align-items:center;justify-content:space-between;gap:4px 16px;flex-wrap:wrap}
+.mp-import-summary:has(label[hidden] + .mp-import-count:empty){display:none}
+.shell .mp-import-panel .form :is(.mp-import-preview,.mp-import-summary) label{display:flex;gap:12px;cursor:pointer;min-height:44px;align-items:center;font-size:14px}
+.shell .mp-import-panel .form input[type=checkbox]{width:18px;height:18px;flex:0 0 18px;margin:0;accent-color:var(--mp-accent);cursor:pointer;scroll-margin:16px}
 .mp-import-preview{margin:0;list-style:none;padding:0;border-radius:12px;border:1px solid var(--mp-line);max-height:270px;overflow:auto}
-.mp-import-preview li{padding:12px 14px;display:grid;gap:5px;background:#fbfcff;overflow-wrap:anywhere;color:var(--mp-ink)}
+.mp-import-preview li{overflow-wrap:anywhere;color:var(--mp-ink)}
+.mp-import-preview li label{padding:12px 14px;background:#fff}
+.mp-import-preview li label:has(input:checked){background:#f6f7ff;box-shadow:inset 3px 0 var(--mp-accent)}
+.mp-import-preview li label:focus-within,.mp-import-preview li label:hover{background:#edf0ff}
+.mp-import-entry{display:grid;min-width:0;gap:4px;font-weight:400}
 .mp-import-preview li+li{border-top:1px solid var(--mp-line)}
-.mp-import-preview strong{font-size:15px}
-.mp-import-preview :is(span,small){color:var(--mp-muted);font-size:13px;line-height:1.5;white-space:pre-wrap}
+.mp-import-preview strong{font-size:15px;color:var(--mp-ink)}
+.mp-import-entry :is(span,small){color:var(--mp-muted);font-size:13px;line-height:1.5;white-space:pre-wrap}
 .shell .mp-import-panel .form .btn{min-height:44px;margin:0;background:var(--mp-accent);border:1px solid var(--mp-accent);color:white;box-shadow:none}
 .shell .mp-import-panel .form .btn.ghost{color:#4338ca;background:#fff;border-color:#b5bce5}
 .shell .mp-import-panel .form .btn.ghost:hover{filter:none;background:#eef0ff}

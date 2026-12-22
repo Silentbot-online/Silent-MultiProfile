@@ -65,6 +65,27 @@ test('JSON normalizes only supported settings, including full Unicode batches',a
   assert.equal(profileBatchData({profiles:rows}).length,20);
 });
 
+test('CSV diagnostics identify physical lines across blanks and multiline fields without echoing private text',async()=>{
+  const rows='name,notes\r\n\r\nDesign,"Planning\r\nReview"\r\n';
+  await assert.rejects(csv(rows+'design,ok\r\nOps,token=private-value\r\n,missing\r\n'),err=>{
+    assert.match(err.message,/CSV line 5 .*CSV line 3/);
+    assert.match(err.message,/CSV line 6 .*Remove credentials/);
+    assert.match(err.message,/CSV line 7 .*Enter a name/);
+    assert.doesNotMatch(err.message,/private-value/);
+    return true;
+  });
+  await assert.rejects(csv(rows+'Delivery,"first\nsecond'),/CSV line 5 .*Close/);
+  await assert.rejects(csv(rows+'Delivery\nReview,ok,extra'),/CSV line 5 .*2 columns.*1\.\nCSV line 6 .*2 columns.*3\./);
+  const fixed=await csv(rows+'Ops,#Review\r\n');
+  assert.equal(fixed[1].notes,'#Review');
+  assert.equal(profileBatchData({profiles:fixed}).length,2);
+});
+
+test('JSON lists multiple row errors and rejects the entire batch',async()=>{
+  await assert.rejects(json([{name:'Team'},{name:'team'},{name:'QA',device_type:'phone',os:'Linux'}]),
+    /Profile 2 .*Profile 1.*\nProfile 3 .*matching/);
+});
+
 test('malformed input or unsafe records stop the whole batch, allowing a corrected file',async()=>{
   for(const text of ['name,name\nabc,abc','name\n"a','name\n"a"b','name,notes\nA','name\nDesk\ndesk',
       'name,cookies\nA,x','name,owner\nA,5','name\n','name\nA,B','notes\nA']){

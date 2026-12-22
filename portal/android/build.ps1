@@ -43,7 +43,7 @@ try {
     Invoke-AndroidBuildStep $align @('-p','4','resources.apk',$apk)
     Invoke-AndroidBuildStep $align @('-c','-p','4',$apk)
     $metadata = Invoke-AndroidBuildStep $aapt @('dump','badging',$apk)
-    if (!($metadata -match "^package: name='online.silentbot.multiprofile' versionCode='10100' versionName='1.1.0'") -or
+    if (!($metadata -match "^package: name='online.silentbot.multiprofile' versionCode='10101' versionName='1\.1\.0'") -or
         !($metadata -match "^launchable-activity: name='online.silentbot.multiprofile.MainActivity'") -or
         ($metadata -match 'application-debuggable') -or
         @($metadata -match '^uses-permission:').Count -ne 1 -or

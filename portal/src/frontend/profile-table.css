@@ -144,3 +144,19 @@
   .pt-table .pt-actions{gap:4px}
   .pt-panel .pt-action{font-size:11px}
 }
+
+.pt-panel .pt-actions .pt-delete{min-height:40px;color:#922442;border-color:#e8bbca}
+.pt-panel .pt-actions .pt-delete:hover{background:#fbe8ee;color:#87223e}
+.pt-table .pt-delete-cell{grid-column:1/-1;min-width:0}
+.pt-panel .pt-archive-note{font-size:13px;line-height:1.55;margin:16px;color:#465274}
+.pt-panel .pt-delete-form{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:20px;background:#fff5f6;border:1px solid #f1ccda;border-radius:12px;padding:20px;text-align:left;color:#45293d;font-size:14px;line-height:1.55;overflow-wrap:anywhere}
+.pt-panel .pt-delete-form h3{margin:0;color:#8c183e;font-size:17px;letter-spacing:-.02em}
+.pt-panel .pt-delete-form p{margin:6px 0 0}
+.pt-panel .pt-delete-form input{display:block;background:white;color:#362038;width:100%;min-width:0;border:1px solid #b08fa7;border-radius:8px;padding:11px;margin:8px 0;font-size:16px}
+.pt-panel .pt-delete-actions .btn{white-space:normal;padding:10px 14px;background:white;border:1px solid #dcb0c1;color:#672542;min-height:42px;box-shadow:none}
+.pt-panel .pt-delete-actions .danger{color:#fff;background:#ab2044;border-color:#ab2044}
+.pt-panel #delete-error:not(:empty){color:#8c183e;margin-bottom:10px}
+@media(max-width:800px){.pt-panel .pt-delete-form{grid-template-columns:minmax(0,1fr);padding:14px;gap:12px}}
+
+.shell .pt-name .pt-check-link{display:inline-flex;align-items:center;min-height:28px;font-size:12px;color:#373d9c;text-underline-offset:3px;font-weight:630}
+@media(max-width:800px){.shell .pt-name .pt-check-link{min-height:40px}}

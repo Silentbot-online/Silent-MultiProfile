@@ -1,7 +1,9 @@
 package online.silentbot.multiprofile;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.Intent;
+import android.content.res.ColorStateList;
 import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.Insets;
@@ -22,9 +24,10 @@ public class MainActivity extends Activity {
     private WebView web;
     private ProgressBar loading;
     private TextView hostLabel, error;
-    private Button retry;
+    private Button retry, menu;
+    private AlertDialog menuDialog;
     private String start;
-    private boolean failed;
+    private boolean failed, pageReady;
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
@@ -49,8 +52,8 @@ public class MainActivity extends Activity {
         }
         LinearLayout bar = new LinearLayout(this);
         bar.setGravity(Gravity.CENTER_VERTICAL);
-        if (preview) bar.addView(action("Close", v -> finish()));
-        else bar.addView(action("Back", v -> back()));
+        if (preview) bar.addView(headerAction("Close", v -> finish()));
+        else bar.addView(headerAction("Back", v -> back()));
         hostLabel = new TextView(this);
         hostLabel.setTextColor(Color.rgb(110,232,216));
         hostLabel.setSingleLine(true);
@@ -58,7 +61,15 @@ public class MainActivity extends Activity {
         hostLabel.setGravity(Gravity.CENTER);
         hostLabel.setText(preview ? Navigation.host(start) : "Silent MultiProfile");
         bar.addView(hostLabel, new LinearLayout.LayoutParams(0, -2, 1));
-        bar.addView(action("Reload", v -> { if (failed) open(); else web.reload(); }));
+        if (!preview) {
+            menu = headerAction("Menu", v -> showMenu());
+            menu.setContentDescription("Open dashboard menu");
+            menu.setTextColor(Color.WHITE);
+            menu.setBackgroundTintList(ColorStateList.valueOf(Color.rgb(77,65,210)));
+            menu.setVisibility(View.GONE);
+            bar.addView(menu);
+        }
+        bar.addView(headerAction("Reload", v -> { if (failed) open(); else web.reload(); }));
         root.addView(bar, -1, -2);
         loading = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
         root.addView(loading, -1, (int)(3 * getResources().getDisplayMetrics().density));
@@ -129,6 +140,65 @@ public class MainActivity extends Activity {
         return b;
     }
 
+    private Button headerAction(String title, View.OnClickListener click) {
+        Button button = action(title, click);
+        float density = getResources().getDisplayMetrics().density;
+        int touch = Math.round(48 * density), pad = Math.round(10 * density);
+        button.setMinWidth(touch);
+        button.setMinimumWidth(touch);
+        button.setMinimumHeight(touch);
+        button.setPadding(pad, 0, pad, 0);
+        return button;
+    }
+
+    private void closeMenu() {
+        if (menuDialog != null) menuDialog.dismiss();
+        menuDialog = null;
+    }
+
+    private void updateMenu() {
+        if (menu == null) return;
+        String label = pageReady && !failed ? Navigation.dashboardLabel(web.getUrl(), preview) : null;
+        menu.setVisibility(label != null ? View.VISIBLE : View.GONE);
+        hostLabel.setText(label == null ? "Silent MultiProfile" : label);
+        if (label == null) closeMenu();
+    }
+
+    private boolean canSwitch(String from, Navigation.Section target) {
+        return pageReady && !failed && !isFinishing() && !isDestroyed()
+            && Navigation.canSwitch(from, web.getUrl(), preview, target);
+    }
+
+    private void showMenu() {
+        final String from = web.getUrl();
+        String label = Navigation.dashboardLabel(from, preview);
+        if (!pageReady || failed || label == null) return;
+        Navigation.Section[] sections = Navigation.Section.values();
+        String[] names = new String[sections.length];
+        int selected = -1;
+        for (int i = 0; i < sections.length; i++) {
+            names[i] = sections[i].label;
+            if (names[i].equals(label)) selected = i;
+        }
+        closeMenu();
+        menuDialog = new AlertDialog.Builder(this)
+            .setTitle("Dashboard menu")
+            .setSingleChoiceItems(names, selected, (dialog, which) -> {
+                dialog.dismiss();
+                Navigation.Section target = sections[which];
+                if (!canSwitch(from, target)) return;
+                // No page inspection or JS bridge. Always ask before leaving a form.
+                menuDialog = new AlertDialog.Builder(this)
+                    .setTitle("Open " + target.label + "?")
+                    .setMessage("Unsaved changes on this page may be lost. Stay here to save them first.")
+                    .setNegativeButton("Stay here", null)
+                    .setPositiveButton("Open", (confirmation, button) -> {
+                        if (canSwitch(from, target)) web.loadUrl(target.url());
+                    }).show();
+            })
+            .setNegativeButton("Cancel", null).show();
+    }
+
     private void notice(String message) {
         Toast.makeText(this, message, Toast.LENGTH_SHORT).show();
     }
@@ -143,6 +213,8 @@ public class MainActivity extends Activity {
 
     private void failure(String message) {
         failed = true;
+        pageReady = false;
+        updateMenu();
         web.stopLoading();
         web.setVisibility(View.GONE);
         loading.setVisibility(View.INVISIBLE);
@@ -171,8 +243,21 @@ public class MainActivity extends Activity {
         }
 
         @Override public void onPageStarted(WebView view, String url, Bitmap icon) {
+            pageReady = false;
+            updateMenu();
             if (!Navigation.permit(url, preview)) { failure("This address cannot open here."); return; }
             if (preview) hostLabel.setText(Navigation.host(url));
+        }
+
+        @Override public void onPageFinished(WebView view, String url) {
+            if (failed || !Navigation.permit(url, preview) || !url.equals(view.getUrl())) return;
+            pageReady = true;
+            updateMenu();
+        }
+
+        @Override public void doUpdateVisitedHistory(WebView view, String url, boolean reload) {
+            // Includes history.replaceState when the portal sends an expired session to login.
+            if (pageReady) updateMenu();
         }
 
         @Override public void onReceivedError(WebView view, WebResourceRequest req, WebResourceError err) {
@@ -202,6 +287,7 @@ public class MainActivity extends Activity {
         super.onPause();
     }
     @Override protected void onDestroy() {
+        closeMenu();
         if (web != null) {
             ((LinearLayout)web.getParent()).removeView(web);
             web.stopLoading();

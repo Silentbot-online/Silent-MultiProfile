@@ -128,6 +128,8 @@ internal sealed class DesktopShell : Form
     readonly Label address = new Label { Dock = DockStyle.Fill, ForeColor = TextInk, Padding = new Padding(9,0,0,0),
         TextAlign = ContentAlignment.MiddleLeft, AutoEllipsis = true, UseMnemonic = false, AccessibleName = "Current site" };
     readonly Dictionary<string,Button> tabs = new Dictionary<string,Button>();
+    readonly Button workspaceBack, workspaceForward;
+    bool historyQueued;
     readonly List<Browser> inventory = new List<Browser>();
     readonly bool checking;
     Button install, download, discard, cancelDownload, check, scan;
@@ -191,7 +193,68 @@ internal sealed class DesktopShell : Form
         foreach (var pair in tabs) pair.Value.BackColor = pair.Key == name ? Accent : PanelInk;
         foreach (Control c in content.Controls) c.Visible = c == page;
         page.BringToFront();
+        RefreshWorkspaceHistory();
         if (page==session) SizeProfile();
+    }
+    Button HistoryButton(bool forward)
+    {
+        var button = Action(forward ? "Forward" : "Back", () => MoveWorkspace(forward));
+        button.AccessibleName = "Workspace " + button.Text;
+        button.AccessibleDescription = forward ? "Next workspace page. Alt+Right arrow." : "Previous workspace page. Alt+Left arrow.";
+        button.AutoSize = false;
+        button.MinimumSize = Size.Empty;
+        button.Size = new Size(forward ? 86 : 63, 38);
+        button.Padding = Padding.Empty;
+        button.Enabled = false;
+        return button;
+    }
+    // The workspace and the profile viewer never share a controller or history.
+    void RefreshWorkspaceHistory()
+    {
+        if (IsDisposed || Disposing) return;
+        bool back = false, forward = false;
+        try {
+            if (workspace.Visible && portal != null && !portal.IsDisposed) {
+                var core = portal.CoreWebView2;
+                if (core != null && IsPortal(core.Source)) {
+                    back = core.CanGoBack;
+                    forward = core.CanGoForward;
+                }
+            }
+        } catch (InvalidOperationException) { back = forward = false; }
+          catch (System.Runtime.InteropServices.COMException) { back = forward = false; }
+        workspaceBack.Enabled = back;
+        workspaceForward.Enabled = forward;
+    }
+    void MoveWorkspace(bool forward)
+    {
+        RefreshWorkspaceHistory();
+        if (!(forward ? workspaceForward : workspaceBack).Enabled) return;
+        if (forward) portal.GoForward();
+        else portal.GoBack();
+        portal.Focus();
+    }
+    bool QueueWorkspaceKey(Keys keys)
+    {
+        if (!workspace.Visible || IsDisposed || Disposing || !IsHandleCreated) return false;
+        Button target;
+        if (keys == (Keys.Alt | Keys.Left)) target = workspaceBack;
+        else if (keys == (Keys.Alt | Keys.Right)) target = workspaceForward;
+        else return false;
+        if (!target.Enabled) return false;
+        // Wait for the WebView2 accelerator callback to return before using COM.
+        if (!historyQueued) {
+            historyQueued = true;
+            BeginInvoke((Action)delegate {
+                historyQueued = false;
+                if (!IsDisposed && !Disposing && workspace.Visible && target.Enabled) target.PerformClick();
+            });
+        }
+        return true;
+    }
+    protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+    {
+        return QueueWorkspaceKey(keyData) || base.ProcessCmdKey(ref msg, keyData);
     }
     internal DesktopShell(bool test)
     {
@@ -211,6 +274,12 @@ internal sealed class DesktopShell : Form
         rail.Controls.Add(brand);
         rail.Controls.Add(Copy("DESKTOP   /   1.1.0", Teal));
         Tab("Workspace", ReturnHome);
+        workspaceBack = HistoryButton(false);
+        workspaceForward = HistoryButton(true);
+        var history = Row(workspaceBack, workspaceForward);
+        history.AutoSizeMode = AutoSizeMode.GrowAndShrink;
+        history.AccessibleName = "Workspace history";
+        rail.Controls.Add(history);
         Tab("Browser setup", () => ShowSetup(null));
         Tab("Android devices", () => AndroidDevices.Show(this));
         Tab("Settings", () => { Display(settings,"Settings"); Note("These controls apply to this app on this PC."); });
@@ -646,11 +715,21 @@ internal sealed class DesktopShell : Form
             if (IsDisposed || portal==null) return;
             Guard(portal,true);
             var core=portal.CoreWebView2;
+            portal.KeyDown += (sender,e) => {
+                if (QueueWorkspaceKey(e.KeyData)) e.SuppressKeyPress = e.Handled = true;
+            };
+            core.HistoryChanged += delegate { RefreshWorkspaceHistory(); };
+            core.ProcessFailed += (s,e) => {
+                if (!IsDisposed && !Disposing && (e.ProcessFailedKind==CoreWebView2ProcessFailedKind.BrowserProcessExited ||
+                    e.ProcessFailedKind==CoreWebView2ProcessFailedKind.RenderProcessExited))
+                    workspaceBack.Enabled = workspaceForward.Enabled = false;
+            };
             core.WebMessageReceived += PortalMessage;
             await core.AddScriptToExecuteOnDocumentCreatedAsync(
                 "if(window===window.top&&location.origin==='https://multiprofile.silentbot.online'){Object.defineProperties(window,{__SMP_DESKTOP__:{value:true},__SMP_NATIVE_LAUNCH__:{value:true}});}");
             if (IsDisposed || portal==null) return;
             core.NavigationCompleted += (s,e)=> {
+                RefreshWorkspaceHistory();
                 if (e.IsSuccess && IsPortal(core.Source)) Note("Workspace    /    multiprofile.silentbot.online");
                 else Note("Page unavailable. Check the connection, then use Settings to reload.",true);
             };
@@ -658,6 +737,7 @@ internal sealed class DesktopShell : Form
         } catch (Exception e) {
             if (!IsDisposed) {
                 if (portal!=null) { portal.Dispose(); portal=null; }
+                RefreshWorkspaceHistory();
                 var pane=Section();
                 pane.Controls.Add(TitleLine("Workspace could not start"));
                 pane.Controls.Add(Copy("This app needs Microsoft Edge WebView2 Runtime and a writable local profile folder. Use Browser setup to check the runtime and retry.",Grey));
@@ -789,8 +869,18 @@ internal sealed class DesktopShell : Form
             Console.WriteLine("PASS WebView2 portal startup");
             step="navigation";
             NavigatePortal("downloads");
-            await WaitForDocument(portal,"window.__SMP_DESKTOP__===true && document.querySelector('#browser-search')");
+            const string downloadsReady="location.pathname==='/downloads' && window.__SMP_DESKTOP__===true && document.querySelector('#browser-search')";
+            await WaitForDocument(portal,downloadsReady);
             if (!portal.CoreWebView2.Profile.IsInPrivateModeEnabled)throw new InvalidOperationException();
+            step="workspace back";
+            if (!workspaceBack.Enabled || workspaceForward.Enabled) throw new InvalidOperationException();
+            workspaceBack.PerformClick();
+            await WaitForDocument(portal,"location.pathname==='/login' && window.__SMP_DESKTOP__===true && document.querySelector('#auth-form')");
+            step="workspace forward";
+            if (!workspaceForward.Enabled || !QueueWorkspaceKey(Keys.Alt | Keys.Right)) throw new InvalidOperationException();
+            await WaitForDocument(portal,downloadsReady);
+            if (!workspaceBack.Enabled || workspaceForward.Enabled) throw new InvalidOperationException();
+            Console.WriteLine("PASS workspace Back to login and Forward to downloads");
             step="selected browser bridge";
             foreach (var name in new[]{"Chrome","Edge","Firefox","Brave","Opera"}) {
                 diagnosticSelection=null;
@@ -819,8 +909,9 @@ internal sealed class DesktopShell : Form
             await portal.CoreWebView2.ExecuteScriptAsync("window.chrome.webview.postMessage('setup:Firefox')");
             for(int i=0;i<80 && (working || !setup.Visible);i++) await Task.Delay(250);
             if (!setup.Visible || picker.Text!="Firefox" || working || !scanned || !check.Enabled)throw new InvalidOperationException();
+            if (workspaceBack.Enabled || workspaceForward.Enabled || QueueWorkspaceKey(Keys.Alt | Keys.Left)) throw new InvalidOperationException();
             ReturnHome();
-            if (!workspace.Visible || !portal.CoreWebView2.Source.StartsWith(Program.Portal+"downloads",StringComparison.Ordinal))throw new InvalidOperationException();
+            if (!workspace.Visible || !workspaceBack.Enabled || !portal.CoreWebView2.Source.StartsWith(Program.Portal+"downloads",StringComparison.Ordinal))throw new InvalidOperationException();
             Console.WriteLine("PASS workspace, software setup, verified scan and return");
             step="profile";
             await LoadProfile(1,1,Program.Portal+"login");
@@ -828,6 +919,7 @@ internal sealed class DesktopShell : Form
                 viewer.CoreWebView2.Environment.UserDataFolder==portal.CoreWebView2.Environment.UserDataFolder)throw new InvalidOperationException();
             await WaitForDocument(viewer,"document.querySelector('#auth-form') && window.__SMP_DESKTOP__===undefined && window.__SMP_NATIVE_LAUNCH__===undefined");
             if (!viewer.CoreWebView2.Profile.IsInPrivateModeEnabled || !session.Visible || !IsPortal(viewer.CoreWebView2.Source)) throw new InvalidOperationException();
+            if (workspaceBack.Enabled || workspaceForward.Enabled || QueueWorkspaceKey(Keys.Alt | Keys.Left)) throw new InvalidOperationException();
             step="responsive preview";
             var page=viewer.CoreWebView2;
             string before=page.Source;
@@ -922,6 +1014,8 @@ internal sealed class DesktopShell : Form
         }
         if (!DesktopPreferences.SelfTest()) return false;
         using (var shell=new DesktopShell(true)) {
+            if (shell.workspaceBack.Enabled || shell.workspaceForward.Enabled || shell.workspaceBack.Parent != shell.workspaceForward.Parent ||
+                shell.workspaceBack.Parent.Parent != shell.rail || !shell.workspaceBack.TabStop || !shell.workspaceForward.TabStop) return false;
             shell.ShowDraft(new DesktopPreferences(120,true,true));
             if (shell.ReadingZoom!=1 || shell.preferences.Private || shell.preferences.CloseOnReturn) return false;
             shell.ShowDraft(shell.preferences);

@@ -41,7 +41,7 @@ const historyActions = new Set([
   'account.profile_tools_changed', 'account.network_reference_changed', 'account.preferences_changed', 'account.name_changed', 'account.password_changed', 'account.password_reset',
   'account.mfa_enabled', 'account.mfa_disabled', 'account.mfa_recovered', 'account.mfa_setup',
   'account.backup_used', 'account.mfa_failed', 'device.renamed', 'device.revoked', 'device.revoked_others',
-  'profile.created', 'profile.updated', 'profile.archived', 'profile.restored', 'profile.selected', 'profile.deselected'
+  'profile.created', 'profile.updated', 'profile.archived', 'profile.restored', 'profile.deleted', 'profile.selected', 'profile.deselected'
 ]);
 
 export function historyParams(params = new URLSearchParams()) {
