@@ -140,7 +140,7 @@ Write-Output 'PASS setup cancellation'
 $candidate = $Installer
 if ($PreviousInstaller) {
     $Installer = (Resolve-Path -LiteralPath $PreviousInstaller).Path
-    if ((Get-FileHash -LiteralPath $Installer).Hash -ne '9ed8fa6874f4e3006ce876b17eb35d09c7fdeb8aa8f2a1aad9cad470dfe3c88e') { throw 'Wrong baseline installer' }
+    if ((Get-FileHash -LiteralPath $Installer).Hash -ne 'b4ecbcd0d410431f3e75a207882407aa5a6cd30bbab230d229f9f027ce36f286') { throw 'Wrong baseline installer' }
     Invoke-SetupCycle 'Install' 'Done'
     Assert-Installation
     $previousHash = (Get-FileHash -LiteralPath $application).Hash
