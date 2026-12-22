@@ -3,7 +3,7 @@
 .pt-panel #preset-panel [hidden],.pt-panel #preset-panel[hidden]{display:none}
 #preset-panel h3,#tool-catalog h3{margin:0 0 4px;font-weight:700;font-size:16px;letter-spacing:-.2px}
 #preset-panel small{display:block;color:var(--pt-muted);font-size:13px;overflow-wrap:anywhere}
-#preset-panel :is(.pm-top,.pm-row,.pm-actions,#preset-decision),.pt-panel .pt-shelf{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+#preset-panel :is(.pm-top,.pm-row,.pm-actions,#preset-decision):not([hidden]),.pt-panel .pt-shelf{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
 #preset-panel .pm-top>div,#preset-panel .pm-row>div{flex:1 1 175px;min-width:0;overflow-wrap:anywhere}
 #preset-panel .pm-row{border-top:1px solid var(--pt-edge);padding-block:12px}
 #preset-form{display:grid;grid-template-columns:minmax(130px,1.6fr) repeat(3,minmax(105px,1fr)) auto;align-items:end;gap:12px;padding:16px 0}
