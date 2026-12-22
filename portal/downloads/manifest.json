@@ -1,21 +1,21 @@
 {
   "version": "1.1.0",
-  "launcherSha256": "24501aabfa3e08833c59042e489dba3514fcd6d00a12e2c34afd7bf530f6a7ba",
+  "launcherSha256": "e1b1e515243bb4abeb6a9e24f6ddf64cc853a62ae0245823fb99bc9245a5163b",
   "files": [
     {
       "file": "portal-windows-source-1.1.0.zip",
-      "bytes": 60236,
-      "sha256": "a35c384ec76244e6b787d3b72020f361db3d54db510cc225109553d20a6526d4"
+      "bytes": 95391,
+      "sha256": "fb77726a3e70119f9ce902bfa99d45afb05066cf3bf611fdb98d5bf23bf3d8b9"
     },
     {
       "file": "portal-windows-preview-1.1.0.zip",
-      "bytes": 327419,
-      "sha256": "55946e43ac89bb88b4c72b8837d0d41e415cafbf2e9eaa63fe29ded9bc558f3c"
+      "bytes": 411909,
+      "sha256": "042a73b9bce7184921662d98ded2c87adb067f9c03f1655aaa94132251ab502a"
     },
     {
       "file": "Silent-MultiProfile-Setup-1.1.0.exe",
-      "bytes": 356352,
-      "sha256": "655c007d02f4d7be69206dd4a6833723a2478600156540bbb97ba0540111c020"
+      "bytes": 522752,
+      "sha256": "dc0ae0f977d66c6906b125d1e5488c86e2159631fb4f531a87c5790c0ef61331"
     }
   ]
 }
