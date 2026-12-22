@@ -37,6 +37,16 @@ Build 1eeebfac17bc0fe3fe8467a8b68833dbf0319507 produced the artifacts at 98870c0
 | Isolated Hostinger staging | Deployment `01a29d8e-3cab-76ed-9b45-f47a516af10d` passed HTTPS and the isolated MySQL and mail-capture suite with exit code 0. Tests covered ownership, revision conflicts, CSRF, rejection of archived IDs, network references and tags. |
 | Live Hostinger | Deployment `01a29d8f-922e-71a1-87eb-ea4555219adb` passed schema, SMTP, download package and public HTTPS checks with bundle `18d2f075278b`. Production readiness checks do not verify delivery to a recipient’s inbox. |
 
+## After publication
+
+[Independent release checks](https://github.com/Silentbot-online/Silent-MultiProfile/actions/runs/51048773066) passed in all five jobs.
+
+- All 30 production responses matched expectations. The signed-out profile tools API returned 401. The Devices page and health endpoint returned 200. JavaScript and CSS matched the release, including references from five live pages.
+- The live connection report came from a hosting relay. It may identify a gateway rather than the device.
+- All three Windows files matched their checksums. The published portable app loaded the live portal, tested setup and profile navigation, switched WebView2 between phone, tablet and full widths without leaving the page, and queried six packages.
+- WinGet downloaded Chrome, Edge, Firefox, Brave, Opera and WebView2. The signed publisher and signature checks passed for all six downloads. That test did not install or upgrade them. The Silent MultiProfile releases themselves are unsigned previews.
+- Firefox and WebKit passed the archived app’s account layout, navigation, browser directory and download tests at four viewport sizes each. These checks do not establish physical iPhone or Android compatibility.
+
 ## File integrity
 
 | File | SHA-256 |
