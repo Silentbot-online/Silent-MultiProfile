@@ -80,7 +80,7 @@ try {
   const env = {...process.env, PREVIEW_URL: process.env.APP_URL, INBOX_TEST: accounts ? '1' : '0'};
   for (const key of Object.keys(env)) if (/^(DB_|SMTP_|SMP_STAGE$)/.test(key)) delete env[key];
   const child = spawn('python3', ['-u', 'tests/menus.py'], {
-    cwd: base, env, timeout: 180000, stdio: ['pipe', 'pipe', 'inherit']
+    cwd: base, env, timeout: 300000, stdio: ['pipe', 'pipe', 'inherit']
   });
   // The browser test can read one captured message at a time on a private pipe.
   // No token, password or backup code should be sent to CI output or screenshots.

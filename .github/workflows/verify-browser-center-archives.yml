@@ -184,7 +184,7 @@ jobs:
                   print('PASS server-rendered page, metadata and Markdown',route)
               assert b'/contact.md' in read('/llms.txt')
               print('PASS public page index')
-              assert all(x in archive.read('dist/app.js') for x in (b'wb-help', b'wb-progress', b'pt-browser', b'config-source', b'start-target', b'pt-delete-form', b'create-check', b'net-filter', b'mp-import-all', b'db-roadmap'))
+              assert all(x in archive.read('dist/app.js') for x in (b'wb-help', b'wb-progress', b'pt-browser', b'config-source', b'start-target', b'pt-delete-form', b'create-check', b'net-filter', b'mp-import-all', b'db-roadmap', b'team-invite', b'mp-import-xlsx', b'net-select-filtered', b'pt-select-filtered'))
               assert b'.wb-guide' in archive.read('dist/style.css')
               print('PASS signed-in workspace components included in compared release')
               for name in ('app.js','style.css'):
@@ -192,9 +192,9 @@ jobs:
                   tag = hashlib.sha256(data).hexdigest()[:12]
                   url = '/' + name + '?v=' + tag
                   assert read(url) == data, name
-                  for path in ('/', '/login', '/dashboard', '/dashboard/profiles', '/dashboard/browsers', '/dashboard/devices', '/dashboard/account', '/dashboard/activity', '/dashboard/settings', '/dashboard/admin', '/downloads', '/start'):
+                  for path in ('/', '/login', '/dashboard', '/dashboard/profiles', '/dashboard/browsers', '/dashboard/devices', '/dashboard/account', '/dashboard/activity', '/dashboard/settings', '/dashboard/team', '/dashboard/admin', '/downloads', '/start'):
                       assert url.encode() in read(path), path
-                  print('PASS live asset and 12 page references', name, tag)
+                  print('PASS live asset and 13 page references', name, tag)
           PY
   live-profile-start:
     if: github.ref == 'refs/heads/release/portal-devices-1.1.0' && (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[check live]'))

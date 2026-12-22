@@ -7,7 +7,7 @@ lib = runpy.run_path('tests/browser-render.py')
 base, go, heading = (lib[k] for k in ('base', 'go', 'heading'))
 sections = {
     'profiles': 'Profile management', 'devices': 'Devices', 'browsers': 'Browser setup',
-    'account': 'Account & security', 'activity': 'Activity', 'settings': 'Settings'
+    'team':'Team', 'account': 'Account & security', 'activity': 'Activity', 'settings': 'Settings'
 }
 
 
@@ -114,10 +114,147 @@ def check_role(browser, role):
         context.close()
 
 
+
+def collaboration_test(browser):
+    contexts = []
+    errors = []
+    def open_user(role,width):
+        ctx=browser.new_context(viewport={'width':width,'height':900})
+        contexts.append(ctx)
+        ctx.route('**/*', lambda route: route.continue_() if route.request.url.startswith(base + '/') else route.abort())
+        p=ctx.new_page()
+        p.on('pageerror',lambda exc: errors.append(type(exc).__name__))
+        p.set_default_timeout(12000)
+        go(p,'/login')
+        p.locator('#auth-form [name=email]').fill(role+'@stage.invalid')
+        p.locator('#auth-form [name=password]').fill(os.environ['SMP_MENU_PASSWORD'])
+        p.locator('#auth-form button[type=submit]').click()
+        heading(p,'Dashboard')
+        return p
+    def team(p):
+        go(p,'/dashboard/team')
+        heading(p,'Team')
+        expect(p.locator('#team-list')).to_contain_text('No shared projects')
+    def confirm(p,what):
+        p.locator('[data-team="'+what+'"]').click()
+        p.locator('#team-list [data-yes]').click()
+    def invite():
+        p.locator('#team-start').click()
+        p.locator('#team-invite [name=project]').fill('Review project')
+        p.locator('#team-invite [name=email]').fill('admin@stage.invalid')
+        p.locator('#team-search').fill('no such name')
+        p.locator('#team-all').click()
+        expect(p.locator('#team-count')).to_have_text('0 / 200 selected')
+        p.locator('#team-search').fill('')
+        p.locator('#team-all').click()
+        expect(p.locator('#team-count')).to_have_text('200 / 200 selected')
+        p.locator('#team-clear').click()
+        p.locator('#team-all').click()
+        lib['layout'](p)
+        p.locator('#team-invite button[type=submit]').click()
+        expect(p.locator('#team-code')).to_be_visible()
+        expect(p.locator('#team-status')).to_contain_text('Invitation created')
+        code=p.locator('#team-code input').input_value()
+        assert len(code)==64
+        p.locator('#team-copy').click()
+        p.locator('#team-code [data-close]').click()
+        expect(p.locator('#team-code input')).to_have_value('')
+        m.locator('#team-enter').click()
+        m.locator('#team-join [name=code]').fill(code)
+        m.locator('#team-join button[type=submit]').click()
+        expect(m.locator('#team-status')).to_contain_text('Project joined')
+        p.locator('#team-refresh').click()
+        expect(p.locator('[data-note]')).to_be_visible()
+    try:
+        p=open_user('user',1440)
+        m=open_user('admin',390)
+        go(p,'/dashboard/profiles')
+        p.locator('#pt-import').click()
+        panel=p.locator('.mp-import-panel')
+        panel.locator('[data-mode=manual]').click()
+        panel.locator('[name=prefix]').fill('Review')
+        panel.locator('[name=quantity]').fill('200')
+        panel.locator('button[type=submit]').click()
+        panel.locator('#mp-import-confirm').click()
+        expect(p.locator('#status')).to_contain_text('200 profiles created',timeout=18000)
+        expect(p.locator('[data-pt-pick]')).to_have_count(50)
+        p.locator('#pt-next').click()
+        p.locator('#pt-prev').click()
+        for action in ('add','remove'):
+            p.locator('#pt-select-filtered').click()
+            expect(p.locator('#pt-export-scope')).to_contain_text('200 selected')
+            p.locator('#pt-bulk-tag').fill('sample')
+            trigger=p.locator('[data-pt-tag-action="'+action+'"]')
+            trigger.click()
+            p.locator('#pt-tag-cancel').click()
+            trigger.click()
+            p.locator('#pt-tag-apply').click()
+            expect(p.locator('#pt-bulk-tag')).to_have_count(0,timeout=18000)
+            expect(p.locator('#status')).to_contain_text('Tag #sample')
+        p.locator('#pt-export').click()
+        p.locator('#pt-export-cancel').click()
+        p.locator('#pt-export').click()
+        with p.expect_download() as event:
+            p.locator('#pt-export-apply').click()
+        import csv
+        with event.value.path().open(encoding='utf-8-sig',newline='') as fh:
+            assert len(list(csv.DictReader(fh)))==200
+        print('PASS 200 profiles created, paged, selected, tagged, untagged and exported in Chrome')
+        go(p,'/dashboard/devices')
+        expect(p.locator('#net-select-filtered')).to_be_enabled()
+        p.locator('#net-select-filtered').click()
+        expect(p.locator('#net-count')).to_contain_text('200 / 200')
+        p.locator('#net-clear-filtered').click()
+        expect(p.locator('#net-count')).to_contain_text('0 / 200')
+        for operation,result in [('save','Saved'),('clear','Cleared')]:
+            p.locator('#net-select-filtered').click()
+            if operation=='save':
+                p.locator('#net-expected').fill('2001:db8::21')
+            p.locator('#net-'+operation).click()
+            p.locator('#net-apply').click()
+            expect(p.locator('#net-status')).to_have_text(result+' for 200 profiles.',timeout=15000)
+        print('PASS filtered network selection, save and clear for 200 profiles')
+        team(p)
+        team(m)
+        p.locator('#team-start').click()
+        p.locator('#team-invite [data-close]').click()
+        m.locator('#team-enter').click()
+        m.locator('#team-join [data-close]').click()
+        invite()
+        expect(m.locator('[data-note]')).to_have_count(0)
+        m.locator('#team-list summary').click()
+        expect(m.locator('#team-list li')).to_have_count(200)
+        lib['layout'](m)
+        m.locator('#team-list summary').click()
+        p.locator('[data-team=role]').click()
+        p.locator('[data-no]').click()
+        confirm(p,'role')
+        expect(p.locator('#team-status')).to_have_text('Role changed.')
+        m.locator('#team-refresh').click()
+        m.locator('[data-note] input').fill('Reviewed')
+        m.locator('[data-note] button').click()
+        expect(m.locator('#team-status')).to_have_text('Project note saved.')
+        p.locator('#team-refresh').click()
+        expect(p.locator('[data-note] input')).to_have_value('Reviewed')
+        confirm(p,'revoke')
+        expect(p.locator('#team-list')).to_contain_text('No shared projects')
+        m.locator('#team-refresh').click()
+        expect(m.locator('#team-list')).to_contain_text('No shared projects')
+        invite()
+        confirm(m,'leave')
+        expect(m.locator('#team-list')).to_contain_text('No shared projects')
+        p.locator('#team-refresh').click()
+        expect(p.locator('#team-list')).to_contain_text('No shared projects')
+        assert not errors, errors
+        print('PASS owner and recipient invites, role change, shared note, revocation and leave across desktop and phone')
+    finally:
+        for ctx in contexts:ctx.close()
+
 with sync_playwright() as pw:
     browser = pw.chromium.launch(channel='chrome', headless=True)
     try:
         for role in ('user', 'admin'):
             check_role(browser, role)
+        collaboration_test(browser)
     finally:
         browser.close()
