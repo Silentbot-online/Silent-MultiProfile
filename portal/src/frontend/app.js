@@ -8,7 +8,16 @@ async function api(endpoint,{method='GET',body}={}){
   if(method!=='GET'){headers['Content-Type']='application/json';headers['X-CSRF-Token']=csrf();}
   let resp;try{resp=await fetch(endpoint,{method,headers,credentials:'same-origin',body:body===undefined?undefined:JSON.stringify(body)});}catch{throw Error('Network unavailable');}
   let data;try{data=await resp.json();}catch{throw Error('Unexpected server response');}
-  if(!resp.ok){const expired=resp.status===401&&me;if(expired){me=null;view='overview';profiles=[];devices=[];archived=[];activity=[];history.replaceState({},'','/login');}throw Object.assign(Error(expired?'Session expired. Sign in again.':data.error||'Request failed'),{status:resp.status});}return data;
+  if(!resp.ok){
+    const expired=resp.status===401&&me;
+    if(expired){
+      me=null;view='overview';profiles=[];devices=[];archived=[];activity=[];
+      clearProfileView();
+      history.replaceState({},'','/login');
+    }
+    throw Object.assign(Error(expired?'Session expired. Sign in again.':data.error||'Request failed'),{status:resp.status});
+  }
+  return data;
 }
 function flash(message,isError=false){msg=message;error=isError;render();}
 function notice(){return msg?`<div class="notice ${error?'error':''}" role="alert">${esc(msg)}</div>`:'';}

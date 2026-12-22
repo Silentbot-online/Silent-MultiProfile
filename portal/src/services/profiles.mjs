@@ -4,9 +4,10 @@ import {parseState} from './devices.mjs';
 
 const profileRoute=/^\/api\/profiles\/([1-9]\d*)(\/restore)?$/;
 const batchRoute='/api/profiles/batch';
+const tagRoute='/api/profiles/tags';
 const batchFields=new Set(['name','notes','homepage','browser','os','device_type']);
 export function isProfileRoute(p,method){
-  if(p===batchRoute)return method==='POST';
+  if(p===batchRoute||p===tagRoute)return method==='POST';
   if(p==='/api/profiles')return method==='GET'||method==='POST';
   const match=profileRoute.exec(p);
   return !!match&&(match[2]?method==='POST':['PUT','DELETE'].includes(method));
@@ -57,6 +58,61 @@ export function profileBatchData(body){
     }catch(error){throw Error('Profile '+(index+1)+': '+error.message);}
   });
 }
+export function profileTagData(body){
+  if(!body||typeof body!=='object'||Array.isArray(body)||
+     Object.keys(body).length!==3||!['ids','action','tag'].every(key=>Object.hasOwn(body,key))){
+    throw Error('Send only ids, action and tag.');
+  }
+  const {ids,action,tag}=body;
+  if(!Array.isArray(ids)||ids.length<1||ids.length>20||new Set(ids).size!==ids.length||
+     !Array.from(ids).every(id=>Number.isSafeInteger(id)&&id>0)){
+    throw Error('Select 1 to 20 different profiles.');
+  }
+  if(action!=='add'&&action!=='remove')throw Error('Choose add or remove.');
+  if(typeof tag!=='string'||!/^[\p{L}\p{N}][\p{L}\p{M}\p{N}_-]{0,47}$/u.test(tag)){
+    throw Error('Use a tag of 1 to 48 characters starting with a letter or number.');
+  }
+  return {ids:[...ids].sort((a,b)=>a-b),action,tag};
+}
+
+// Match the profile table's standalone tags. Never treat a URL fragment as a tag.
+export function withProfileTag(notes,{action,tag}){
+  const key=label=>label.toLowerCase().normalize('NFC');
+  const wanted=key(tag);
+  let found=false;
+  const result=notes.replace(/(^|\s)#([\p{L}\p{N}][\p{L}\p{M}\p{N}_-]{0,47})(?![\p{L}\p{M}\p{N}_-])/gu,
+    (token,space,label)=>{
+      if(key(label)!==wanted)return token;
+      found=true;
+      // Remove just the separator used when appending. Keep line breaks and tabs.
+      return action==='remove'?(space===' '?'':space):token;
+    });
+  if(action==='add'&&!found)return notes+(notes?' ':'')+'#'+tag;
+  return result;
+}
+
+async function updateProfileTags(tx,owner,data){
+  const {ids}=data;
+  const placeholders=ids.map(()=>'?').join(',');
+  const records=await tx.sql('SELECT id,notes FROM profiles WHERE user_id=? AND COALESCE(is_archived,0)=0 AND id IN ('+
+    placeholders+') ORDER BY id FOR UPDATE',[owner,...ids]);
+  if(records.length!==ids.length)return {status:404,error:'One or more profiles are unavailable. Refresh and try again.'};
+  // Validate the whole selection under lock before changing the first row.
+  const edits=[];
+  for(const record of records){
+    const original=record.notes??'';
+    const notes=withProfileTag(original,data);
+    if(original===notes)continue;
+    if(notes.length>2000)return {status:409,error:'A profile would exceed 2,000 characters in notes. No profiles changed.'};
+    edits.push({id:record.id,notes});
+  }
+  for(const {id,notes} of edits){
+    const updated=await tx.sql('UPDATE profiles SET notes=? WHERE id=? AND user_id=? AND COALESCE(is_archived,0)=0',[notes,id,owner]);
+    if(updated.affectedRows!==1)throw Error('Profile update failed');
+    await tx.sql("INSERT INTO audit_logs(user_id,event,action) VALUES (?,'portal',?)",[owner,'profile.updated']);
+  }
+  return {ok:true,count:ids.length,changed:edits.length};
+}
 async function insertProfile(tx,owner,data){
   const browser=data.browser||'Chrome';
   const created=await tx.sql('INSERT INTO profiles(user_id,name,notes,startup_url,device_type,os,browser,browser_brand) VALUES(?,?,?,?,?,?,?,?)',
@@ -74,18 +130,19 @@ export async function handleProfile({method,p,req,res,user,url,readJson,response
   const match=profileRoute.exec(p),archive=method==='DELETE',restore=!!match?.[2];
   const id=match?Number(match[1]):null;
   if(match&&!Number.isSafeInteger(id))return response(res,400,{error:'Invalid ID'});
-  const batch=p===batchRoute;
+  const batch=p===batchRoute,tags=p===tagRoute;
   let data;
   if(!archive&&!restore){
     // Bound the decoded request even for escaped, multi-byte notes in 20 rows.
-    const body=await readJson(req,batch?384000:64000);
-    try{data=batch?profileBatchData(body):profileData(body);}catch(err){return response(res,400,{error:err.message});}
+    const body=await readJson(req,batch?384000:tags?4096:64000);
+    try{data=batch?profileBatchData(body):tags?profileTagData(body):profileData(body);}catch(err){return response(res,400,{error:err.message});}
   }
   const result=await transaction(async tx=>{
     const [account]=await tx.sql("SELECT id FROM users WHERE id=? AND status='active' AND COALESCE(two_factor_enabled,0)=? FOR UPDATE",[owner,Number(!!user.two_factor_enabled)]);
     if(!account)return {status:401,error:'Please sign in again.'};
     const [current]=await tx.sql('SELECT id FROM sessions WHERE id=? AND user_id=? AND expires_at>UTC_TIMESTAMP() FOR UPDATE',[user.id,owner]);
     if(!current)return {status:401,error:'Please sign in again.'};
+    if(tags)return updateProfileTags(tx,owner,data);
     if(batch){
       const ids=[];
       for(const profile of data)ids.push(await insertProfile(tx,owner,profile));
@@ -119,5 +176,5 @@ export async function handleProfile({method,p,req,res,user,url,readJson,response
     await tx.sql("INSERT INTO audit_logs(user_id,event,action) VALUES (?,'portal',?)",[owner,action]);
     return {ok:true,id};
   });
-  return result.error?response(res,result.status,{error:result.error}):response(res,id===null?201:200,result);
+  return result.error?response(res,result.status,{error:result.error}):response(res,id===null&&!tags?201:200,result);
 }

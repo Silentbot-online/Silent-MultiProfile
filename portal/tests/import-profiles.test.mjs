@@ -6,10 +6,31 @@ import {profileBatchData} from '../src/services/profiles.mjs';
 
 const code=(await Promise.all(['components/workspace','pages/browsers','pages/dashboard','pages/import-profiles'].map(
   path=>readFile(new URL('../src/'+path+'.js',import.meta.url),'utf8')))).join('\n');
-const ui=runInNewContext(code+'\n;({sample:mpImportSample,read:mpImportRead,normalize:mpImportRows,generate:mpImportGenerate,presets:quickDevices})',
+const ui=runInNewContext(code+'\n;({exportCsv:profileCsvText,sample:mpImportSample,read:mpImportRead,normalize:mpImportRows,generate:mpImportGenerate,presets:quickDevices})',
   {URL,URLSearchParams,TextEncoder,TextDecoder});
 const csv=text=>ui.read(new File([text],'profiles.CSV'));
 const json=rows=>ui.read(new File([JSON.stringify(rows)],'profiles.json'));
+
+test('profile export round trips supported fields in order and excludes private metadata',async()=>{
+  const values=[{name:'Design, "alpha"',homepage:'https://example.org/',device_type:'desktop',os:'Windows',browser:'Opera',notes:'#QA\n#বাংলা'},
+    {name:'Office',homepage:'',device_type:'phone',os:'Android',browser:'Chrome',notes:'ABC'}];
+  const output=ui.exportCsv(values.map(p=>({...p,id:302,user_id:457,token:'hidden',other:'private'})));
+  assert.ok(output.startsWith('\ufeffname,homepage,device_type,os,browser,notes\r\n'));
+  assert.doesNotMatch(output,/hidden|private|302|457/);
+  assert.deepEqual(JSON.parse(JSON.stringify(await csv(output))),values);
+  assert.equal(ui.exportCsv(Array(28).fill(values[1])).split('\r\n').length,30);
+});
+
+test('profile export escapes spreadsheet commands and refuses private codes before download',()=>{
+  for(const value of ['=1+1','  +1','\u200b-1','@example','\uff1d1','\uff0b1']){
+    const output=ui.exportCsv([{name:'Test',notes:value}]);
+    assert.ok(output.endsWith('"\''+value+'"\r\n'));
+  }
+  for(const row of [{notes:'token: private'},{homepage:'https://example.org/#reset=private'},{homepage:'https://x:y@example.org/'}]){
+    assert.throws(()=>ui.exportCsv([{name:'Good'},{name:'Blocked',...row}]),/row 2/);
+  }
+  assert.throws(()=>ui.exportCsv([]));
+});
 
 test('sample CSV and all generated presets pass the actual batch validator',async()=>{
   const rows=await csv('\uFEFF'+ui.sample);

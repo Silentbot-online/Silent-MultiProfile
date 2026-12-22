@@ -21,6 +21,7 @@ jobs:
         with:
           python-version: '3.12'
       - name: Compile companion and setup from this revision
+        if: "!contains(github.event.head_commit.message, '[reuse Windows]')"
         shell: pwsh
         run: |
           & ./windows/build.ps1
@@ -172,5 +173,5 @@ jobs:
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git add -f -- BROWSER-CENTER-SHA256SUMS.txt Silent-MultiProfile-Browser-Center-Source.zip MultiProfile-1.1.0-Browser-Center-Hostinger.zip portal/downloads/manifest.json portal/downloads/Silent-MultiProfile-Setup-1.1.0.exe portal/downloads/portal-windows-preview-1.1.0.zip portal/downloads/portal-windows-source-1.1.0.zip
-          git commit -m "Publish tested Browser Center 1.1.0 packages and checksums"
+          git commit -m "Publish tested profile tools and Browser Center 1.1.0 packages"
           git push origin HEAD:refs/heads/release/portal-devices-1.1.0

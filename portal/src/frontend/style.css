@@ -323,3 +323,48 @@ select.field{font:inherit;color-scheme:dark;min-width:0}
   .browser-catalog .browser-filters{grid-template-columns:1fr}
   .browser-catalog .browser-actions .vendor-link,.browser-catalog .vendor a.browser-launcher,.browser-catalog .browser-help{min-height:44px}
 }
+
+/* Profile tags and CSV scope stay in the authenticated table. */
+.pt-panel .pt-filters .pt-tag-label{min-width:0}
+.pt-panel #pt-tag{width:9rem;text-overflow:ellipsis}
+.pt-panel .pt-tags{display:flex;flex-wrap:wrap;gap:4px;align-items:center;margin:5px 0}
+.pt-panel .pt-tag-chip{
+  border:1px solid #ccd6ff;background:#eef2ff;color:#344699;padding:3px 8px;
+  max-width:100%;min-height:26px;overflow-wrap:anywhere;white-space:normal;
+  font-size:12px;font-weight:600;line-height:1.35;border-radius:8px;text-align:left;
+}
+.pt-panel .pt-tag-chip:hover,.pt-panel .pt-tag-chip[aria-pressed=true]{background:#394baf;color:#fff}
+.pt-panel #pt-export-hint,.pt-panel .pt-tags small{color:#465476;font-size:12px}
+.pt-panel #pt-export:disabled{opacity:.65;cursor:default;background:transparent;color:#435077}
+.pt-panel .pt-tag-tools{
+  display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:10px 16px;background:#f6f8ff;
+  border-top:1px solid #d6ddf6;font-size:13px;color:#304275;
+}
+.pt-panel .pt-tag-tools label{font-weight:650}
+.pt-panel .pt-tag-tools :is(input,button){
+  min-width:0;min-height:36px;padding:7px 10px;border-radius:8px;background:#fff;
+  border:1px solid #b6c3ee;color:#283971;line-height:1.35;
+}
+.pt-panel .pt-tag-tools input{flex:1 1 140px;max-width:19rem}
+.pt-panel .pt-tag-tools button{font-weight:650}
+.pt-panel .pt-tag-tools button:hover{background:#e3e8fa}
+.pt-panel .pt-tag-tools button:disabled{opacity:.6}
+.pt-panel #pt-tag-hint{font-size:12px;color:#465476}
+.pt-panel #pt-tag-error{flex-basis:100%;color:#962345;overflow-wrap:anywhere}
+.pt-panel #pt-tag-error:empty{display:none}
+@container(max-width:750px){
+  .pt-panel #pt-tag{width:100%}
+  .pt-panel .pt-tag-chip{min-height:38px}
+  .pt-panel #pt-export-hint{order:3;flex-basis:100%}
+  .pt-panel .pt-tag-tools :is(input,button){min-height:44px}
+  .pt-panel .pt-tag-tools input{font-size:16px}
+  .pt-panel #pt-tag-hint{flex-basis:100%}
+}
+@container(max-width:470px){
+  .pt-panel .pt-filters .pt-tag-label{grid-column:1/-1}
+  .pt-panel #pt-export{flex-basis:100%}
+  .pt-panel .pt-batch button{flex:1;white-space:normal;line-height:1.35}
+  .pt-panel .pt-tag-tools{padding:10px}
+  .pt-panel .pt-tag-tools input{max-width:none;flex-basis:calc(100% - 46px)}
+  .pt-panel .pt-tag-tools button{flex:1}
+}

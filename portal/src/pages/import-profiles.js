@@ -4,6 +4,37 @@ const mpImportSample=mpImportKeys.join(',')+'\r\n'+
   'Project Alpha,https://example.org/,desktop,Windows,Chrome,"Design, review"\r\n'+
   'Project Beta,,phone,iOS,Safari,Mobile review\r\n';
 
+// Export just the six declarative fields. Never serialize the session, owner or full row.
+function profileCsvText(rows){
+  if(!Array.isArray(rows)||!rows.length)throw Error('Select at least one profile to export.');
+  function quote(value){
+    const text=String(value??'');
+    const safe=/^[\s\p{Cf}\p{Cc}]*[=+\-@\uff1d\uff0b\uff0d\uff20]/u.test(text)?"'"+text:text;
+    return '"'+safe.replaceAll('"','""')+'"';
+  }
+  const lines=[mpImportKeys.join(',')];
+  for(const [index,row] of rows.entries()){
+    // Validate the same sensitive fields as import, without requiring unique names
+    // across the entire account or changing persisted browser preferences.
+    try{mpImportRows([{name:row.name,homepage:row.homepage??'',notes:row.notes??''}]);}
+    catch{throw Error('Review the name, homepage and notes of row '+(index+1)+' for invalid text or private codes before exporting.');}
+    lines.push(mpImportKeys.map(key=>quote(row[key])).join(','));
+  }
+  return '\ufeff'+lines.join('\r\n')+'\r\n';
+}
+function downloadProfilesCsv(rows){
+  if(!me||pending||!rows.length)return;
+  try{
+    const file=new Blob([profileCsvText(rows)],{type:'text/csv;charset=utf-8'});
+    const url=URL.createObjectURL(file);
+    const link=document.createElement('a');
+    link.download='Silent-MultiProfile-profiles-'+new Date().toISOString().slice(0,10)+'.csv';
+    link.href=url;document.body.appendChild(link);
+    try{link.click();}finally{link.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);}
+  }catch(err){
+    flash(err.message||'Could not save the profile CSV.',true);
+  }
+}
 function mpImportCSV(source){
   const records=[];
   let record=[],field='',quoted=false,closed=false;
@@ -227,7 +258,7 @@ function showProfileImport(){
       const result=await api('/api/profiles/batch',{method:'POST',body:{profiles:batch}});
       if(!result?.ok||result.count!==batch.length||!Array.isArray(result.ids)||result.ids.length!==batch.length)throw Error('Save was not confirmed. Refresh your profiles before retrying.');
       panel.remove();archiveMode=false;deviceFilter=queryText='';
-      profileTableState.os='';profileTableState.checked.clear();profileTableState.confirm=false;
+      profileTableState.tag=profileTableState.os='';profileTableState.checked.clear();profileTableState.confirm=false;
       await loadView(batch.length+(batch.length===1?' profile created.':' profiles created.'));
     }catch(err){
       if(!me){panel.remove();return flash(err.message,true);}

@@ -1,6 +1,91 @@
 // Shared by the overview and the profile manager. Checkboxes are a transient
 // selection for actions. Pinning with Select still belongs to the server session.
-const profileTableState={quick:true,preset:0,os:'',sort:'updated_at',descending:true,checked:new Set(),confirm:false};
+const profileTableState={quick:true,preset:0,os:'',tag:'',sort:'updated_at',descending:true,checked:new Set(),confirm:false};
+
+function clearProfileView(){
+  archiveMode=false;
+  queryText=deviceFilter=confirmAction=profileTableState.os=profileTableState.tag='';
+  profileTableState.checked.clear();
+  profileTableState.confirm=false;
+}
+// Read tags from notes without rewriting them. A URL fragment is not a tag.
+function profileTags(notes){
+  const tags=new Map();
+  for(const [,label] of String(notes??'').matchAll(/(?:^|\s)#([\p{L}\p{N}][\p{L}\p{M}\p{N}_-]{0,47})(?![\p{L}\p{M}\p{N}_-])/gu)){
+    const key=label.toLowerCase().normalize('NFC');
+    if(!tags.has(key))tags.set(key,label);
+  }
+  return tags;
+}
+function profileTagOptions(){
+  const tags=new Map();
+  for(const row of archiveMode?archived:profiles){
+    for(const [key,label] of profileTags(row.notes))if(!tags.has(key))tags.set(key,label);
+  }
+  if(!tags.has(profileTableState.tag))profileTableState.tag='';
+  return [...tags].sort(([a],[b])=>a.localeCompare(b)).map(([key,label])=>
+    `<option value="${esc(key)}" ${profileTableState.tag===key?'selected':''}>#${esc(label)}</option>`).join('');
+}
+function profileChips(notes){
+  const tags=profileTags(notes);
+  if(!tags.size)return '';
+  return `<div class="pt-tags">${[...tags].slice(0,4).map(([key,label])=>
+    `<button type="button" class="pt-tag-chip" data-pt-tag="${esc(key)}" aria-label="Filter by #${esc(label)}" aria-pressed="${profileTableState.tag===key}">#${esc(label)}</button>`).join('')}${tags.size>4?`<small>+${tags.size-4} in notes</small>`:''}</div>`;
+}
+function profileExportRows(list){
+  const checked=profileTableState.checked;
+  return checked.size?list.filter(row=>checked.has(Number(row.id))):list;
+}
+function profileTagTools(count){
+  if(!count||archiveMode||profileTableState.confirm)return '';
+  if(count>20)return '<div class="pt-tag-tools">Select up to 20 profiles to change tags.</div>';
+  return `<div class="pt-tag-tools" role="group" aria-label="Tag selected profiles">
+    <label for="pt-bulk-tag">Tag</label>
+    <input type="text" id="pt-bulk-tag" autocomplete="off" spellcheck="false" placeholder="#client" aria-describedby="pt-tag-hint pt-tag-error">
+    <button type="button" data-pt-tag-action="add">Add tag</button>
+    <button type="button" data-pt-tag-action="remove">Remove tag</button>
+    <small id="pt-tag-hint">Changes tags in the selected profiles’ notes.</small>
+    <div id="pt-tag-error" role="alert"></div>
+  </div>`;
+}
+function bulkTagLabel(input){
+  const tag=input.trim().replace(/^#/,'');
+  return /^[\p{L}\p{N}][\p{L}\p{M}\p{N}_-]{0,47}$/u.test(tag)?tag:'';
+}
+async function updateProfileTags(panel,action){
+  const state=profileTableState;
+  if(pending||archiveMode||state.confirm||!state.checked.size||state.checked.size>20||!['add','remove'].includes(action))return;
+  const input=panel.querySelector('#pt-bulk-tag'),issue=panel.querySelector('#pt-tag-error');
+  const tag=bulkTagLabel(input.value);
+  if(!tag){
+    issue.textContent='Use one tag of up to 48 characters. Start with a letter or number. Hyphens and underscores are allowed.';
+    input.focus();return;
+  }
+  if(document.querySelector('#editor form')){
+    issue.textContent='Finish or cancel the open profile editor before changing tags.';return;
+  }
+  const ids=profileExportRows(matchingProfiles()).map(p=>Number(p.id));
+  if(ids.length!==state.checked.size){
+    issue.textContent='The selection changed. Select the profiles again.';return;
+  }
+  const buttons=panel.querySelectorAll('[data-pt-tag-action]');
+  pending=true;panel.inert=true;issue.textContent='';
+  buttons.forEach(button=>button.disabled=true);
+  try{
+    const result=await api('/api/profiles/tags',{method:'POST',body:{ids,action,tag}});
+    state.checked.clear();state.tag='';
+    const actionText=action==='add'?'added to':'removed from';
+    const summary=result.changed?actionText+' '+result.changed+' profile'+(result.changed===1?'':'s')+'.':
+      'already '+(action==='add'?'present on':'absent from')+' all selected profiles.';
+    await loadView('Tag #'+tag+' '+summary);
+  }catch(ex){
+    if(!me)return failure(ex);
+    issue.textContent=ex.message;
+  }finally{
+    pending=false;panel.inert=false;
+    buttons.forEach(button=>button.disabled=false);
+  }
+}
 
 function quickProfilePreset(){
   return profileTableState.quick?profileTableState.preset:null;
@@ -10,6 +95,7 @@ function matchingProfiles(){
   const query=queryText.trim().toLowerCase();
   const matches=(archiveMode?archived:profiles).filter(p=>
     (!state.os||p.os===state.os)&&(!deviceFilter||p.device_type===deviceFilter)&&
+    (!state.tag||profileTags(p.notes).has(state.tag))&&
     (!query||[profileID(p.id),p.name,p.homepage,p.notes,p.os,p.browser,p.device_type]
       .some(t=>String(t||'').toLowerCase().includes(query))));
   const field=state.sort;
@@ -57,6 +143,7 @@ function profileRecord(p){
     <td class="pt-mark"><input type="checkbox" value="${id}" data-pt-pick aria-label="Include ${esc(p.name)} in bulk actions" ${profileTableState.checked.has(id)?'checked':''}></td>
     <td class="pt-name"><div>${launch}<div><strong>${esc(p.name)}</strong>${selected?'<span class="pt-current">Selected here</span>':''}
       <div class="pt-meta"><span>${profileID(id)}</span>${href?' · '+esc(new URL(href).host):''}</div>
+      ${profileChips(p.notes)}
       ${p.notes?`<details class="pt-notes"><summary>Notes</summary><p>${esc(p.notes)}</p></details>`:''}</div></div></td>
     <td class="pt-config"><div>${svg(deviceTypes.includes(p.device_type)?p.device_type:'computer')}<div><strong>${esc(p.browser||'Unspecified browser')}</strong><div class="pt-meta">${esc([prettyOS(p.os),p.device_type].filter(Boolean).join(' · '))}</div></div></div></td>
     <td class="pt-dates"><div><span>Created</span>${profileDate(p.created_at)}</div><div><span>Modified</span>${profileDate(p.updated_at)}</div></td>
@@ -68,21 +155,24 @@ function profileRows(){
   const state=profileTableState;
   const ids=new Set(list.map(p=>Number(p.id)));
   for(const id of state.checked)if(!ids.has(id))state.checked.delete(id);
-  if(!list.length)return `<div class="pt-blank">${queryText||deviceFilter||state.os?'No matching profiles. Clear the filters to see more.':archiveMode?'No archived profiles.':'No profiles yet. Add your first profile to get started.'}</div>`;
   const count=state.checked.size;
   const verb=archiveMode?'Restore':'Archive';
-  const batch=count?`<div class="pt-batch" role="group" aria-label="Bulk actions">
-    <span>${state.confirm?verb+' '+count+' selected profile'+(count===1?'':'s')+'?':count+' selected'}</span>
-    <button type="button" data-pt-bulk="${state.confirm?'apply':'ask'}">${state.confirm?'Confirm':verb+' selected'}</button>
-    <button type="button" data-pt-bulk="clear">${state.confirm?'Cancel':'Clear selection'}</button></div>`:'';
-  return batch+`<table class="pt-table" aria-label="${archiveMode?'Archived':'Saved'} profiles">
+  const scope=count?count+' selected':list.length+' shown';
+  const batch=`<div class="pt-batch" role="group" aria-label="Bulk actions">
+    <span id="pt-export-scope">${state.confirm?verb+' '+count+' selected profile'+(count===1?'':'s')+'?':scope}</span>
+    ${state.confirm?'':`<small id="pt-export-hint">CSV includes notes and homepages.</small>
+    <button type="button" id="pt-export" data-pt-bulk="export" aria-describedby="pt-export-scope pt-export-hint" ${list.length?'':'disabled'}>Export CSV</button>`}
+    ${count?`<button type="button" data-pt-bulk="${state.confirm?'apply':'ask'}">${state.confirm?'Confirm':verb+' selected'}</button>
+    <button type="button" data-pt-bulk="clear">${state.confirm?'Cancel':'Clear selection'}</button>`:''}</div>`;
+  if(!list.length)return batch+`<div class="pt-blank">${queryText||deviceFilter||state.os||state.tag?'No matching profiles. Clear the filters to see more.':archiveMode?'No archived profiles.':'No profiles yet. Add your first profile to get started.'}</div>`;
+  return batch+profileTagTools(count)+`<table class="pt-table" aria-label="${archiveMode?'Archived':'Saved'} profiles">
     <thead><tr><th class="pt-mark" scope="col"><input type="checkbox" aria-label="Select all filtered profiles" data-pt-all ${count===list.length?'checked':''}></th>
     <th scope="col">Name <span class="pt-count">${list.length}</span></th><th scope="col">Browser &amp; device</th><th scope="col">Dates</th><th scope="col">Actions</th></tr></thead>
     <tbody>${list.map(profileRecord).join('')}</tbody></table>`;
 }
 function profileList(){
   const state=profileTableState;
-  if(!confirmAction)state.os='';
+  if(!confirmAction)state.os=state.tag='';
   state.checked.clear();state.confirm=false;
   const sortChoices=[['updated_at:down','Last modified'],['updated_at:up','Least recently modified'],['created_at:down','Newest first'],['created_at:up','Oldest first'],['name:up','Name A–Z'],['name:down','Name Z–A']];
   const sort=state.sort+':'+(state.descending?'down':'up');
@@ -100,6 +190,7 @@ function profileList(){
       <label>Sort <select id="pt-sort">${sortChoices.map(([key,label])=>`<option value="${key}" ${sort===key?'selected':''}>${label}</option>`).join('')}</select></label>
       <label>OS <select aria-label="Filter profiles by platform" id="pt-system"><option value="">All</option>${platforms.map(os=>`<option value="${os}" ${state.os===os?'selected':''}>${prettyOS(os)}</option>`).join('')}</select></label>
       <label>Device <select aria-label="Filter profiles by device" id="device-filter"><option value="">All devices</option>${options(deviceTypes,deviceFilter)}</select></label>
+      <label class="pt-tag-label">Tag <select id="pt-tag" aria-label="Filter profiles by tag"><option value="">All tags</option>${profileTagOptions()}</select></label>
       <button type="button" data-pt-bulk="reset">Clear filters</button>
     </div><div id="profile-list">${profileRows()}</div>
     <div class="pt-help">Select pins a profile here. Play opens its homepage in this browser. For a separate local browser folder, use the <a href="/downloads">Windows launcher</a>.</div></div>`;
@@ -151,6 +242,8 @@ function bindProfileTable(){
   panel.querySelector('input[type=search]').addEventListener('input',resetSelection,true);
   panel.querySelector('#device-filter').addEventListener('change',resetSelection,true);
   panel.querySelector('#pt-system').onchange=e=>{state.os=e.target.value;resetSelection();redraw();};
+  const tag=panel.querySelector('#pt-tag');
+  tag.onchange=()=>{state.tag=tag.value;resetSelection();redraw();};
   panel.querySelector('#pt-sort').onchange=e=>{
     const [column,direction]=e.target.value.split(':');
     state.sort=column;state.descending=direction==='down';state.confirm=false;redraw();
@@ -169,12 +262,25 @@ function bindProfileTable(){
     }
   });
   panel.addEventListener('click',event=>{
+    const tagAction=event.target.closest('[data-pt-tag-action]')?.dataset.ptTagAction;
+    if(tagAction){void updateProfileTags(panel,tagAction);return;}
+    const chip=event.target.closest('[data-pt-tag]');
+    if(chip&&!pending){
+      const key=chip.dataset.ptTag;
+      tag.value=state.tag===key?'':key;
+      tag.onchange();tag.focus({preventScroll:true});return;
+    }
     const action=event.target.closest('[data-pt-bulk]')?.dataset.ptBulk;
     if(!action||pending)return;
+    if(action==='export'){
+      const rows=profileExportRows(matchingProfiles());
+      if(rows.length)downloadProfilesCsv(rows);
+      return;
+    }
     if(action==='apply'){void applyProfileSelection(panel);return;}
     if(action==='reset'){
-      resetSelection();queryText=deviceFilter=state.os='';
-      panel.querySelectorAll('input[type=search],#pt-system,#device-filter').forEach(el=>el.value='');
+      resetSelection();queryText=deviceFilter=state.os=state.tag='';
+      panel.querySelectorAll('input[type=search],#pt-system,#device-filter,#pt-tag').forEach(el=>el.value='');
       redraw('input[type=search]');return;
     }
     if(action==='ask'){state.confirm=true;redraw('[data-pt-bulk="apply"]');return;}

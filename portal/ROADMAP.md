@@ -16,6 +16,10 @@
 3. On Windows, install the browser from its publisher, finish first-run setup, then use **Rescan browsers**. The companion verifies Chrome, Edge, Firefox, Brave and Opera in supported locations. Select the browser, confirm its version and choose **Open browser**.
 4. Other devices use their installed browser directly. A saved preference cannot install software or open a window on another device. The web portal's Open tab action shares the current browser's storage.
 
+## Organize profiles
+
+Use tags in notes to group work by client or project. Select active profiles to add or remove a tag together. Export the current selection or matching rows as UTF-8 CSV. For an offline review, save the file in a private folder outside the application and website. Revoke old sessions under **Devices**.
+
 ## Update and recovery
 
 - Before repair, sign out and close the companion. Use **Repair or update** with a verified current setup package. Compare file hashes when the public version is the same.

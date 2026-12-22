@@ -1,5 +1,6 @@
 """Run with python3 against a loopback portal or use node release-tools/browser-ci.mjs."""
 import base64
+import csv
 import hashlib
 import hmac
 import json
@@ -153,12 +154,91 @@ def directory_test(page):
     expect(cards).to_have_count(7)
 
 
+def exported_profiles(page):
+    with page.expect_download() as pending:
+        page.locator('#pt-export').click()
+    download = pending.value
+    try:
+        assert download.suggested_filename.startswith('Silent-MultiProfile-profiles-')
+        assert download.suggested_filename.endswith('.csv') and download.failure() is None
+        with download.path().open('rb') as raw:
+            assert raw.read(3) == b'\xef\xbb\xbf'
+        with download.path().open(encoding='utf-8-sig', newline='') as stream:
+            reader = csv.DictReader(stream, strict=True)
+            assert reader.fieldnames == ['name', 'homepage', 'device_type', 'os', 'browser', 'notes']
+            return list(reader)
+    finally:
+        download.delete()
+
+
+def profile_organization_test(page, notes):
+    # A second profile with the same tag prefix catches substring matching.
+    page.locator('.pt-new').click()
+    form = page.locator('#profile-form')
+    form.locator('[name=name]').fill('Second workspace')
+    form.locator('[name=notes]').fill('Second #qa2')
+    form.locator('[name=os]').select_option(value='Linux')
+    form.locator('[name=browser]').select_option(value='Firefox')
+    form.get_by_role('button', name='Save profile', exact=True).click()
+    picks = page.locator('[data-pt-pick]')
+    scope = page.locator('#pt-export-scope')
+    tags = page.locator('#pt-tag')
+    clear = page.locator('[data-pt-bulk="reset"]')
+    expect(picks).to_have_count(2)
+    expect(scope).to_have_text('2 shown')
+    page.locator('.pt-tag-chip[data-pt-tag="qa"]').click()
+    expect(tags).to_have_value('qa')
+    expect(scope).to_have_text('1 shown')
+    filtered = exported_profiles(page)
+    assert len(filtered) == 1 and filtered[0]['name'] == 'QA workspace'
+    assert filtered[0]['notes'] == notes and filtered[0]['browser'] == 'Edge'
+    tags.select_option(value='বাংলা')
+    expect(picks).to_have_count(1)
+    page.locator('#pt-system').select_option(value='Linux')
+    expect(page.locator('#pt-export')).to_be_disabled()
+    expect(scope).to_have_text('0 shown')
+    clear.click()
+    expect(tags).to_have_value('')
+    expect(picks).to_have_count(2)
+    page.locator('[data-pt-pick][aria-label="Include Second workspace in bulk actions"]').click()
+    expect(scope).to_have_text('1 selected')
+    selected = exported_profiles(page)
+    assert len(selected) == 1 and selected[0]['name'] == 'Second workspace'
+    assert selected[0]['notes'] == 'Second #qa2' and selected[0]['browser'] == 'Firefox'
+    clear.click()
+    expect(scope).to_have_text('2 shown')
+    layout(page)
+
+    for action, count in [('add', 2), ('remove', 0)]:
+        page.locator('[data-pt-all]').click()
+        expect(scope).to_have_text('2 selected')
+        tag_input = page.locator('#pt-bulk-tag')
+        tag_input.fill('#review')
+        layout(page)
+        with page.expect_response(lambda r: r.request.method == 'POST' and
+                                  r.url == base + '/api/profiles/tags') as pending:
+            page.locator(f'[data-pt-tag-action="{action}"]').click()
+        assert pending.value.ok, (action, pending.value.status)
+        expect(page.locator('#status')).to_contain_text('Tag #review')
+        expect(tag_input).to_have_count(0)
+        expect(scope).to_have_text('2 shown')
+        expect(page.locator('[data-pt-pick]:checked')).to_have_count(0)
+        page.reload()
+        expect(picks).to_have_count(2)
+        expect(page.locator('.pt-tag-chip[data-pt-tag="review"]')).to_have_count(count)
+    page.locator('#pt-sort').select_option(value='name:up')
+    assert exported_profiles(page) == filtered + selected
+    print('PASS exact and Unicode tag filters, bulk tag persistence, selected and filtered CSV exports')
+
+
 def profile_test(page):
     go(page, '/dashboard/profiles')
     heading(page, 'Profile management')
     page.locator('.pt-new').click()
     form = page.locator('#profile-form')
     form.locator('[name=name]').fill('QA workspace')
+    notes = 'Review, "team" #QA #বাংলা'
+    form.locator('[name=notes]').fill(notes)
     system = form.locator('[name=os]')
     browser = form.locator('[name=browser]')
     for platform, name in [('MacOS', 'Safari'), ('Android', 'Samsung Internet'), ('Linux', 'Firefox'),
@@ -183,6 +263,8 @@ def profile_test(page):
     browser.select_option(value='Edge')
     save.click()
     expect(form).to_have_count(0)
+    expect(page.locator('.pt-config strong')).to_have_text('Edge')
+    profile_organization_test(page, notes)
     page.get_by_role('link', name='Browser setup for QA workspace').click()
     heading(page, 'Browser setup')
     expect(page.locator('#launch-plan')).to_contain_text('QA workspace')

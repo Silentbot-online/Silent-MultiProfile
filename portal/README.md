@@ -38,6 +38,14 @@ Multiple creates up to 20 profile records per request. Use Generate names or loa
 
 Search and sort by name, creation or modification date. Filter by device and platform. Archive and restore work on one or more records. Batch creation is transactional. Archive and restore send separate requests and report the count confirmed if interrupted.
 
+## Tags and CSV export
+
+Write a tag such as `#design` or `#কাজ` in the profile notes. Start a tag at the beginning of a line or after a space. Click a tag to filter the list. Selecting `#work` will exclude `#workshop`. You can combine a tag with a device, platform or text filter. Tags stay in your saved notes across signed-in devices.
+
+Select up to 20 active profiles, type one label and choose **Add tag** or **Remove tag**. A label can contain 1–48 letters, numbers, combining marks, underscores and hyphens. Start with a letter or number. The server checks the complete selection before saving. If a selected profile has been archived or a note would exceed 2,000 characters, the batch stays unchanged.
+
+**Export CSV** downloads checked records, or all matching rows when none are checked. The file includes names, homepages, device types, platforms, browsers and notes. Keep it private. The export excludes internal IDs and sign-in data. Formula-like cells receive a leading apostrophe for spreadsheet safety. When importing again, review these cells and split the file into batches of up to 20 unique names. Import creates records and never updates existing profiles.
+
 ## Account security and activity
 
 Open Account and select Set up authenticator. Use a manual time-based entry in your authenticator app and store all eight recovery codes securely. Confirm with a current code. Wait for a fresh code to sign in. After changing passwords or disabling protection, sign in again on the devices you still use. Update the Windows preview from /downloads before enabling MFA.

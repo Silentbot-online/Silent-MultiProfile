@@ -21,7 +21,8 @@ function profileEditorMarkup(profile,here,selector){
       <section class="mp-edit-card mp-edit-pair">
         <div><label>Assign on save<select class="field" name="assignTo"><option value="">${profile?'Keep current assignments':'Save without assigning'}</option>${deviceChoices()}</select></label>
         <p class="form-help">Refresh the selected device to see its new assignment. Only the person at that device can open a browser.</p></div>
-        <label>Notes<textarea class="field" rows="3" maxlength="2000" name="notes" placeholder="Project details or reminders">${esc(profile?.notes)}</textarea></label>
+        <div><label>Notes<textarea class="field" rows="3" maxlength="2000" name="notes" aria-describedby="profile-tag-help" placeholder="Project details or reminders">${esc(profile?.notes)}</textarea></label>
+        <p class="form-help" id="profile-tag-help">Add tags like #client or #design to filter profiles. Separate tags with spaces.</p></div>
       </section>
       <div class="mp-footer"><span id="modal-error" role="alert"></span>
       <div class="mp-buttons"><button type="button" id="reset-profile">Reset</button>

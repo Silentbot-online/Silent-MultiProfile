@@ -34,6 +34,7 @@ JSON requests that change state require `Content-Type: application/json`. Use th
 | GET | /api/account/activity | Pages of 25 actions with category and cursor filters |
 | GET | /api/profiles | Active profiles. Use ?archived=1 for archived profiles |
 | POST | /api/profiles | Create an owned profile |
+| POST | /api/profiles/tags | Add or remove one hashtag from the notes of 1–20 active profiles belonging to this user |
 | PUT | /api/profiles/:id | Update an active profile |
 | DELETE | /api/profiles/:id | Archive and remove selection from active portal sessions |
 | POST | /api/profiles/:id/restore | Restore without automatically selecting |

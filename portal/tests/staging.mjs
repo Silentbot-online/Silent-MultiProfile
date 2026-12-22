@@ -186,6 +186,9 @@ async function run(){
   ok(cleared.length===2&&cleared.every(s=>s.profileId===null));
   await request(a,endpoint,'PUT',{profileId:first.id},404);
   ok((await request(a,'/api/profiles?archived=1')).profiles.length===1);
+  const tagsRoute='/api/profiles/tags';
+  await request(a,tagsRoute,'POST',{ids:[second.id,first.id],action:'add',tag:'Archived'},404);
+  ok(!(await request(a,'/api/profiles')).profiles.find(row=>row.id===second.id).notes);
   await request(b,path+'/restore','POST',{},404);
   await request(a,path+'/restore','POST',{});
   ok((await request(other,'/api/devices')).devices.every(s=>s.profileId===null));
@@ -265,6 +268,39 @@ async function run(){
     await request({},base+'?cursor='+recent.nextCursor,'GET',undefined,401);
   }
   pass('activity filters cursor pagination security and account isolation');
+  step='profile tags';
+  {
+    const add={ids:bulk.ids,action:'add',tag:'Review'};
+    const after=async()=> (await request(other,'/api/profiles')).profiles;
+    const audit=async()=> (await request(a,'/api/account/activity?category=profiles')).activity;
+    const untouched=await after(),history=await audit();
+    await request({},tagsRoute,'POST',add,401);
+    await request(a,tagsRoute,'POST',add,403,false);
+    await request({...a,account:memberB.id},tagsRoute,'POST',add,401);
+    await request(a,tagsRoute,'POST',{...add,ids:[first.id,first.id]},400);
+    await request(a,tagsRoute,'POST',{...add,ids:[first.id,foreign.id]},404);
+    ok(JSON.stringify(await after())===JSON.stringify(untouched));
+    ok(JSON.stringify(await audit())===JSON.stringify(history));
+    const added=await request(a,tagsRoute,'POST',add);
+    ok(added.ok&&added.count===20&&added.changed===20);
+    const tagged=await after();
+    ok(bulk.ids.every((id,i)=>tagged.find(row=>row.id===id)?.notes===largeBatch.profiles[i].notes+' #Review'));
+    const logged=await audit();
+    ok(logged.slice(0,20).every(event=>event.action==='profile.updated')&&logged[20].id===history[0].id);
+    ok((await request(a,tagsRoute,'POST',{...add,tag:'review'})).changed===0);
+    ok(JSON.stringify(await audit())===JSON.stringify(logged));
+    const removed=await request(other,tagsRoute,'POST',{...add,action:'remove',tag:'REVIEW'});
+    ok(removed.ok&&removed.count===20&&removed.changed===20);
+    const restored=await after();
+    ok(bulk.ids.every((id,i)=>restored.find(row=>row.id===id)?.notes===largeBatch.profiles[i].notes));
+    const limit=await request(a,'/api/profiles','POST',{name:'Notes limit',notes:'x'.repeat(2000)},201);
+    const beforeLimit=await after(),previousAudit=await audit();
+    await request(a,tagsRoute,'POST',{...add,ids:[first.id,limit.id]},409);
+    ok(JSON.stringify(await after())===JSON.stringify(beforeLimit));
+    ok(JSON.stringify(await audit())===JSON.stringify(previousAudit));
+    await request(a,'/api/profiles/'+limit.id,'DELETE',{});
+    pass('twenty profile tags protected ownership CSRF idempotence and atomic overflow rejection');
+  }
   step='expired assignments';
   const expire=async(id,email)=>{
     const pool=await getPool();
@@ -278,6 +314,7 @@ async function run(){
   await request(a,'/api/devices/'+expired.id+'/profile','PUT',{profileId:first.id},404);
   await request(expiring,endpoint,'PUT',{profileId:first.id},401);
   await request(expiring,batchRoute,'POST',batch,401);
+  await request(expiring,tagsRoute,'POST',{ids:[first.id],action:'add',tag:'Expired'},401);
   ok(await selection()===null);
   pass('expired acting and target session denial');
   step='devices';

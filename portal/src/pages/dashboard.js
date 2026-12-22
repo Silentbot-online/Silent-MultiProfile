@@ -116,6 +116,8 @@ function showModal(profile=null,initialPreset=null){
     try{
       const result=await api(profile?'/api/profiles/'+profile.id:'/api/profiles',{method:profile?'PUT':'POST',body});
       bg.remove();queryText=deviceFilter='';archiveMode=false;
+      profileTableState.os=profileTableState.tag='';
+      profileTableState.checked.clear();profileTableState.confirm=false;
       const id=Number(result.id),target=f.get('assignTo');
       if(target){
         try{await assignProfile(target,id);}
