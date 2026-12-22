@@ -22,6 +22,13 @@ If a profile has no homepage, **Play** and **Save & open** take you to [Connecti
 - Choose **Copy IP** when your browser permits clipboard access. A relay may show a gateway instead of your individual address.
 - To use another start page, edit the profile, enter an HTTPS homepage and save. Clearing the homepage restores the default. The app never changes the default for your regular Windows browser.
 
+## Homepage shortcuts
+
+[Integrated Network Management](https://multiprofile.silentbot.online/#network-management) offers two ways to check your connection.
+
+- **Check my connection** opens [Connection & device](https://multiprofile.silentbot.online/start). It shows the public address the portal receives. A gateway can affect the result.
+- **Manage in Devices** opens [Connection check](https://multiprofile.silentbot.online/dashboard/devices#network) after sign-in. Select up to 20 of your active profiles and save one expected IPv4 or IPv6 address for comparison. Saving an address leaves your network connection unchanged. See [Device connection checks](#device-connection-checks) for details.
+
 ## Product pages
 
 Each homepage workflow has a direct link. Open [Authentication](https://multiprofile.silentbot.online/#authentication), [Verification](https://multiprofile.silentbot.online/#verification), [Profiles and Devices](https://multiprofile.silentbot.online/#profiles-devices), [Communication](https://multiprofile.silentbot.online/#communication), [Administration](https://multiprofile.silentbot.online/#administration) or [Maintenance](https://multiprofile.silentbot.online/#maintenance).
