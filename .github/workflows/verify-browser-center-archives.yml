@@ -143,26 +143,34 @@ jobs:
         run: |
           $ErrorActionPreference='Stop'
           $manifest = Get-Content -LiteralPath portal/downloads/manifest.json -Raw | ConvertFrom-Json
-          if($manifest.files.Count -ne 3){ throw 'Expected three downloads' }
+          if($manifest.files.Count -ne 4){ throw 'Expected four build artifacts' }
           $dir = Join-Path $env:RUNNER_TEMP 'VerifiedDownloads'
           New-Item -Type Directory -Path $dir | Out-Null
           foreach($entry in $manifest.files) {
-            if($entry.file -notin @('Silent-MultiProfile-Setup-1.1.0.exe','portal-windows-preview-1.1.0.zip','portal-windows-source-1.1.0.zip')){throw 'Unexpected file'}
+            if($entry.file -notin @('Silent-MultiProfile-Setup-1.1.0.exe','portal-windows-preview-1.1.0.zip','portal-windows-source-1.1.0.zip','Silent-MultiProfile-1.1.0.apk')){throw 'Unexpected file'}
             $out = Join-Path $dir $entry.file
             $url = 'https://multiprofile.silentbot.online/downloads/'+$entry.file
+            if ($entry.file.EndsWith('.zip')) {
+              $response=Invoke-WebRequest -Uri $url -Method Head -SkipHttpErrorCheck -MaximumRedirection 0 -TimeoutSec 30
+              if([int]$response.StatusCode -ne 404){throw 'Unexpected public archive'}
+              Write-Host "PASS private artifact not served by portal $($entry.file)"
+              continue
+            }
             Invoke-WebRequest -Uri $url -OutFile $out -MaximumRedirection 0 -TimeoutSec 60
             if((Get-FileHash -LiteralPath $out).Hash -ne $entry.sha256 -or (Get-Item -LiteralPath $out).Length -ne $entry.bytes){throw 'Hostinger file does not match'}
             if((Get-FileHash -LiteralPath (Join-Path 'portal/downloads' $entry.file)).Hash -ne $entry.sha256){throw 'Repository file mismatch'}
             Write-Host "PASS published file $($entry.file) $($entry.sha256)"
           }
-          $portable = Join-Path $dir 'portal-windows-preview-1.1.0.zip'
+          $portable = Join-Path 'portal/downloads' 'portal-windows-preview-1.1.0.zip'
+          $preview = $manifest.files | Where-Object {$_.file -eq 'portal-windows-preview-1.1.0.zip'}
+          if ((Get-FileHash -LiteralPath $portable).Hash -ne $preview.sha256) { throw 'Repository launcher mismatch' }
           $extract = Join-Path $dir 'Extracted'
           Expand-Archive -LiteralPath $portable -DestinationPath $extract
           $found = @(Get-ChildItem -LiteralPath $extract -Recurse -File -Filter 'Silent-MultiProfile-Windows.exe')
           if($found.Count -ne 1 -or (Get-FileHash -LiteralPath $found[0].FullName).Hash -ne $manifest.launcherSha256){throw 'Portable payload mismatch'}
           New-Item -Type Directory -Path ./windows/dist -Force | Out-Null
           Copy-Item $found[0].FullName './windows/dist/Silent-MultiProfile-Windows.exe'
-      - name: Open verified download against live portal and query package manager
+      - name: Open verified installer payload against live portal and query package manager
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'

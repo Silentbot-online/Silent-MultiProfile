@@ -1,34 +1,41 @@
-# Silent MultiProfile 1.1.0 • Selected Windows browser
+# Silent MultiProfile 1.1.0 • Windows and Android installation
 
 Use the files from one release commit. Compare SHA-256 with [BROWSER-CENTER-SHA256SUMS.txt](BROWSER-CENTER-SHA256SUMS.txt). Windows packages are **unsigned previews**. If Windows or your organization blocks unsigned apps, keep the protection in place.
 
 | Purpose | File |
 | --- | --- |
 | Install or update for this Windows user | [Silent-MultiProfile-Setup-1.1.0.exe](portal/downloads/Silent-MultiProfile-Setup-1.1.0.exe) |
+| Install the signed Android preview | [Silent-MultiProfile-1.1.0.apk](portal/downloads/Silent-MultiProfile-1.1.0.apk) |
 | Run from a chosen folder such as D:\Apps | [portal-windows-preview-1.1.0.zip](portal/downloads/portal-windows-preview-1.1.0.zip) |
 | Inspect or rebuild the Windows app | [portal-windows-source-1.1.0.zip](portal/downloads/portal-windows-source-1.1.0.zip) |
-| Full portal, server, Windows source, schema, tests and built assets | [Silent-MultiProfile-Browser-Center-Source.zip](Silent-MultiProfile-Browser-Center-Source.zip) |
+| Full portal, server, Android and Windows source, schema, tests and built assets | [Silent-MultiProfile-Browser-Center-Source.zip](Silent-MultiProfile-Browser-Center-Source.zip) |
 | Node deployment with prebuilt assets | [MultiProfile-1.1.0-Browser-Center-Hostinger.zip](MultiProfile-1.1.0-Browser-Center-Hostinger.zip) |
 
 
-## Install or update
+## Windows setup
 
 Visit [Downloads](https://multiprofile.silentbot.online/downloads). The **unsigned x64 Windows preview** uses .NET Framework 4.8 and Microsoft Edge WebView2 Runtime. Compare checksums even if you already have version 1.1.0.
 
 - To update, sign out, close the old app and run the verified setup. Choose **Repair or update**. For a new installation choose **Install**, then **Open app**.
-- To run from D, extract the verified portable ZIP into a new folder there. Start **Silent-MultiProfile-Windows.exe**. Profile and runtime data still use local application data for your Windows account.
+- Default destination is `%LOCALAPPDATA%\Programs\Silent MultiProfile`. For a new installation use **Browse...** to select a writable parent folder such as `D:\Apps`. Setup shows the destination before you install. Repairs and upgrades keep the installed location. Local settings remain with your Windows account.
 - Retain the previous setup while testing. See the [build instructions](portal/windows/README.md) and [recovery guide](portal/DEPLOYMENT.md).
 
-## Open a profile in its saved browser
+## Android preview
+
+Use the APK on Android 9 or later with an up-to-date System WebView. Review the Android installation prompt and open Silent MultiProfile. Sign in to see the profiles for your account. Sign out before sharing a device. The profile homepage preview runs separately from the portal. External previews share one storage area on this device. Mobile previews do not run Windows browsers.
+
+See the [Android build and signing notes](portal/android/README.md). The package name is `online.silentbot.multiprofile`. Retain the private signing key and its recovery material outside the repository. Check the signer certificate SHA-256 against `a6a2ed279e6e2d58902dd58d8f50f14f4997623fd812e4a865f619176813eb15`.
+
+## Opening profiles on Windows
 
 1. Under **Workspace**, sign in and finish two-step verification if prompted.
-2. Go to **Profiles → New profile**. Enter a name, optional homepage and browser. Use **Save & open** to launch it. For existing profiles, press the play button beside the saved name.
+2. Choose **Profiles → Open profiles in**. **This app** uses Edge WebView2. **Selected browser** starts the selected installed application in a separate window. The choice lasts for this account in this workspace session. Go to **Profiles → New profile**. Enter a name, optional homepage and browser. Use **Save & open** to launch it. For existing profiles, press the play button beside the saved name.
 3. Chrome, Edge, Firefox, Brave and Opera each use their own installed Windows application and a separate local folder per account and profile. Even with a mobile preset, the installed browser runs on this Windows PC.
 4. If the app cannot verify the selected browser, it opens **Browser setup**. Install the browser or choose **Rescan PC**, then retry. Close an open Firefox window for the same profile before relaunching it.
 5. To stay inside the workspace, choose **Setup → Open in app** on the profile row. This opens a separate Edge WebView2 view. Use **Workspace** to return, **Profile view** to resume or **Close profile** to end the view.
 6. Close installed browser windows separately before leaving a shared computer. They remain open after you sign out of the portal. While a private browsing setting is enabled, the launcher blocks external launches. Choose **Open in app** for a private session.
 
-The website alone uses the current browser. The Windows app verifies the selected installed browser again at launch. If you see only **Open in app** for a Chrome profile, check the installer checksum and run **Repair or update**.
+The website alone uses the current browser. The Windows app verifies the selected installed browser again at launch. Close older copies of the application before updating.
 
 ## Presets, pins and optional add-ons
 
@@ -51,7 +58,7 @@ Sign in and choose [Settings](https://multiprofile.silentbot.online/dashboard/se
 | Overview shortcuts | Show or hide quick links to browser setup, add-ons and account security. | Account |
 | Private profile exports | Blank homepages and notes in new CSV exports. Names and device preferences remain visible. Earlier files stay unchanged. | Account |
 | Profile review | Expand Profile review in Overview or Profiles and edit an entry. The tool checks names and browser choices locally. A homepage is optional. | Active profiles in this account |
-| Download checker | Select a downloaded setup EXE, portable ZIP or Windows source ZIP inside Settings. Compare it with the current release. No selected file is uploaded. | Current device |
+| Download checker | Select a downloaded setup EXE or Android APK inside Settings. Compare it with the current release. No selected file is uploaded. | Current device |
 | Windows reading size | Open the Windows sidebar Settings and set reading size, then save. | Windows user |
 | Windows privacy | Choose private browsing by default or close the profile when returning to Workspace. Save settings. A private session does not erase old data or downloaded files. | Windows user |
 
@@ -75,13 +82,13 @@ The installer and Windows app now use the web portal icon. Choose the installer 
 | --- | --- |
 | **Browser setup** | Scan standard Windows installation paths and display verified versions. |
 | **Check version** | Query the Microsoft WinGet source and check for an upgrade when WinGet can match an installed package. |
-| **Download and install** | Start WinGet installation for the chosen package. Complete any Windows and publisher prompts. |
-| **Update** | Request a WinGet upgrade. Close the selected browser first. |
+| **Download** or **Download update** | Keep the app open while WinGet retrieves the selected package. Speed is shown when the transfer reports enough byte counts. |
+| **Install downloaded file** | After the package and publisher checks pass, close the browser you are updating and approve the installation. Follow any Windows or publisher prompts. |
 | **Rescan PC** | Refresh versions after Windows setup. Restart Silent MultiProfile after runtime setup. |
 | **Return to workspace** | Go back without opening a browser tab. |
 
 Windows packages include Chrome, Edge, Firefox, Brave, Opera and WebView2 Runtime. Microsoft App Installer, the standard WinGet source and the appropriate Windows permissions are required. The app does not accept license or elevation prompts for you.
 
-The desktop app keeps setup guides inside the workspace. The regular web portal provides publisher and store links. Manage Safari, Samsung Browser and mobile installations on the target device. Websites requiring a popup, extension or external app may be unavailable in the embedded view.
+The desktop app keeps setup guides inside the workspace. The public Downloads page offers the Windows setup EXE and Android APK. Build archives and checksums remain in the repository. Manage Safari, Samsung Browser and mobile installations on the target device. Websites requiring a popup, extension or external app may be unavailable in the embedded view.
 
 [Capability and test record](PROFILE-CAPABILITIES.md) · [Roadmap](portal/ROADMAP.md) · [Windows setup source](portal/windows/setup/)
