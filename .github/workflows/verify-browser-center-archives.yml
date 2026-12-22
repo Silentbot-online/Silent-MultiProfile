@@ -108,7 +108,29 @@ jobs:
         env:
           SMOKE_BASE_URL: https://multiprofile.silentbot.online
           SMOKE_EXPECT_DEGRADED: '0'
-        run: node scripts/smoke.mjs
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'JS'
+          try {
+            const r = await fetch(process.env.SMOKE_BASE_URL + '/api/live', {redirect:'error', signal:AbortSignal.timeout(15000)});
+            console.log('HTTPS preflight with bundled roots', r.status);
+          } catch(e) {
+            console.log('HTTPS preflight with bundled roots', e.name, e.cause?.code, e.cause?.message?.slice(0,130));
+          }
+          JS
+          curl --silent --show-error --fail --max-time 20 --output /dev/null --write-out 'System HTTPS %{response_code} TLS %{ssl_verify_result}\n' "$SMOKE_BASE_URL/api/live"
+          node --use-system-ca --dns-result-order=ipv4first --input-type=module <<'JS'
+          try {
+            const r = await fetch(process.env.SMOKE_BASE_URL + '/api/live', {redirect:'error', signal:AbortSignal.timeout(15000)});
+            console.log('System trust store HTTPS status', r.status);
+            if (r.status!==200) process.exitCode=1;
+          } catch(e) {
+            console.error('HTTPS check failed', e.name, e.cause?.code, e.cause?.message?.slice(0,130));
+            process.exitCode=1;
+          }
+          JS
+          node --use-system-ca --dns-result-order=ipv4first scripts/smoke.mjs
       - name: Compare Hostinger assets directly against the approved ZIP
         run: |
           sha256sum -c BROWSER-CENTER-SHA256SUMS.txt
