@@ -12,6 +12,16 @@ Use the files from one release commit. Compare SHA-256 with [BROWSER-CENTER-SHA2
 | Node deployment with prebuilt assets | [MultiProfile-1.1.0-Browser-Center-Hostinger.zip](MultiProfile-1.1.0-Browser-Center-Hostinger.zip) |
 
 
+## Dashboard preview and browser start page
+
+[Explore the dashboard](https://multiprofile.silentbot.online/#showcase), [download the app](https://multiprofile.silentbot.online/#downloads) or [read the roadmap](https://multiprofile.silentbot.online/#roadmap). Select a preview with your keyboard or pointer. The preview uses sample records. Your own data appears after sign-in.
+
+If a profile has no homepage, **Play** and **Save & open** take you to [Connection & device](https://multiprofile.silentbot.online/start). The address check uses the portal's own connection endpoint. No profile or account identifiers are placed in the link. Browser family, operating system, device type, viewport, language and time zone are read on your device. They are estimates and can differ from a saved preference.
+
+- Choose **Hide IP** before showing the page to others. The address stays hidden when you use **Refresh** on that page. Reopening the page shows the address again.
+- Choose **Copy IP** when your browser permits clipboard access. A relay may show a gateway instead of your individual address.
+- To use another start page, edit the profile, enter an HTTPS homepage and save. Clearing the homepage restores the default. The app never changes the default for your regular Windows browser.
+
 ## Windows setup
 
 Visit [Downloads](https://multiprofile.silentbot.online/downloads). The **unsigned x64 Windows preview** uses .NET Framework 4.8 and Microsoft Edge WebView2 Runtime. Compare checksums even if you already have version 1.1.0.

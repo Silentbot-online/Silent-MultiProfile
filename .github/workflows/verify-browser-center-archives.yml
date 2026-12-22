@@ -83,7 +83,7 @@ jobs:
                           page.set_default_timeout(12000)
                           errors = []
                           page.on('pageerror', lambda exc: errors.append(type(exc).__name__))
-                          for test in ('auth_test', 'download_test', 'directory_test'):
+                          for test in ('auth_test', 'start_and_showcase_test', 'download_test', 'directory_test'):
                               tests[test](page)
                               print('PASS', engine, label, test)
                           assert not errors, errors
@@ -148,10 +148,50 @@ jobs:
                   tag = hashlib.sha256(data).hexdigest()[:12]
                   url = '/' + name + '?v=' + tag
                   assert read(url) == data, name
-                  for path in ('/', '/login', '/dashboard/profiles', '/dashboard/browsers', '/downloads'):
+                  for path in ('/', '/login', '/dashboard/profiles', '/dashboard/browsers', '/downloads', '/start'):
                       assert url.encode() in read(path), path
-                  print('PASS live asset and 5 page references', name, tag)
+                  print('PASS live asset and 6 page references', name, tag)
           PY
+  live-profile-start:
+    if: github.ref == 'refs/heads/release/portal-devices-1.1.0' && (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[check live]'))
+    runs-on: windows-latest
+    timeout-minutes: 14
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [Chrome, Edge, Firefox, Brave, Opera]
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22.24.0
+      - name: Test profile isolation on a disposable machine and open the default start page
+        shell: powershell
+        working-directory: portal
+        env:
+          VENDOR: ${{ matrix.browser }}
+        run: |
+          $ErrorActionPreference='Stop'
+          & ./release-tools/test-browsers.ps1 -Browser $env:VENDOR
+          $exe=Join-Path $env:RUNNER_TEMP 'CompanionTest\Silent-MultiProfile-Windows.exe'
+          $manifest=Get-Content -LiteralPath 'downloads/manifest.json' -Raw | ConvertFrom-Json
+          if((Get-FileHash -LiteralPath $exe).Hash -ne $manifest.launcherSha256){throw 'Unverified launcher'}
+          $type=[Reflection.Assembly]::LoadFile($exe).GetType("Browser+Selection",$true)
+          $flags=[Reflection.BindingFlags]'Instance,NonPublic'
+          $message='open:93:31:'+$env:VENDOR+':about:blank'
+          $request=$type.GetMethod("Parse",[Reflection.BindingFlags]'Static,NonPublic').Invoke($null,@($message))
+          if (!$request -or $type.GetField('Homepage',$flags).GetValue($request) -cne 'https://multiprofile.silentbot.online/start') { throw 'Incorrect browser start URL' }
+          $browser=$type.GetMethod("Start",$flags).Invoke($request,$null)
+          if(!$browser -or $browser.GetType().GetProperty("Name",$flags).GetValue($browser,$null) -cne $env:VENDOR) { throw 'Wrong browser launched' }
+          $process=@{Chrome='chrome'; Edge='msedge'; Firefox='firefox'; Brave='brave'; Opera='opera'}[$env:VENDOR]
+          for ($i=0;$i -lt 65;$i++){
+            $found=Get-Process -Name $process -ErrorAction SilentlyContinue | Where-Object {$_.MainWindowTitle -like '*Connection & device*Silent MultiProfile*'}
+            if ($found) { Write-Output "PASS $env:VENDOR opened the live connection and device start page"; break }
+            Start-Sleep -Seconds 1
+          }
+          if (!$found) { throw 'The expected title did not appear in the selected browser' }
   live-windows:
     if: github.ref == 'refs/heads/release/portal-devices-1.1.0' && (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[check live]'))
     runs-on: windows-latest
