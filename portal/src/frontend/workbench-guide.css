@@ -1,0 +1,85 @@
+/* The same guided workspace is used in the portal and the embedded views. */
+.shell .wb-path,.shell .ws-jump{
+  border:1px solid #dfe4f2;border-radius:16px;background:#fff;color:#20294b;
+  box-shadow:0 3px 10px #2a386b05
+}
+.shell .wb-path{container-type:inline-size;min-width:0;margin:20px 0;padding:18px}
+.shell .wb-path-heading,.shell .wb-progress,.shell .ws-jump,.shell .ws-jump a{
+  display:flex;align-items:center;gap:10px;flex-wrap:wrap
+}
+.shell .wb-path-heading{justify-content:space-between;margin:0 2px 14px}
+.shell .wb-path-heading h2{margin:0;font-size:17px;font-weight:700;letter-spacing:-.02em;color:#20294b}
+.shell .wb-progress{color:#414a96;font-weight:650;font-size:13px;font-variant-numeric:tabular-nums}
+.wb-progress progress{display:block;width:82px;height:7px;appearance:none;border:0;border-radius:9px;background:#e7ebf5;overflow:hidden}
+.wb-progress progress::-webkit-progress-bar{background:#e7ebf5}
+.wb-progress progress::-webkit-progress-value{background:#5959db;border-radius:9px}
+.wb-progress progress::-moz-progress-bar{background:#5959db;border-radius:9px}
+.shell .wb-path ol{list-style:none;padding:0;margin:0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.shell .wb-step{
+  display:flex;align-items:center;gap:10px;text-align:left;width:100%;height:100%;min-height:72px;
+  padding:11px 12px;margin:0;border-radius:12px;border:1px solid #e6e9f5;background:#f7f8fe;
+  color:#222d4e;font:inherit;line-height:1.4;text-decoration:none;cursor:pointer;overflow-wrap:anywhere
+}
+.shell .wb-step>span:nth-child(2){min-width:0}
+.shell .wb-step strong,.shell .wb-step small{display:block}
+.shell .wb-step strong{font-size:14px;font-weight:650}
+.shell .wb-step small{font-size:12px;margin-top:3px;color:#57647f}
+.shell .wb-step>svg{margin-left:auto;color:#5358b1;flex:none;width:16px;height:16px}
+.shell .wb-index{
+  flex:none;width:28px;height:28px;display:grid;place-items:center;
+  background:#e6e9ff;color:#3f459f;border-radius:50%;font-size:13px;font-weight:700
+}
+.shell .wb-ready .wb-index{background:#d6f5ea;color:#0d7658}
+.shell .wb-step:hover,.shell .ws-jump a:hover,.shell .ws-tools a:hover{background:#edf0ff;border-color:#b6bef1;color:#363b9d}
+.shell .wb-step:focus-visible,.shell .ws-jump a:focus-visible,
+.shell #workspace-preferences :focus-visible,.shell .ws-card :focus-visible,
+.shell .ws-tools a:focus-visible,.shell .ws-review :focus-visible{outline:3px solid #5653c8;outline-offset:2px}
+.shell[data-density=compact] .wb-path{padding:12px;margin:14px 0}
+.shell[data-density=compact] .wb-step{min-height:58px;padding-block:8px}
+@container(max-width:900px){.shell .wb-path ol{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@container(max-width:430px){
+  .shell .wb-path ol{grid-template-columns:minmax(0,1fr);gap:7px}
+  .shell .wb-path .wb-step{min-height:56px;padding:8px 12px}
+  .shell .wb-progress progress{width:58px}
+}
+@container(max-width:325px){.wb-progress progress{display:none}}
+@supports not (container-type:inline-size){.shell .wb-path ol{grid-template-columns:repeat(auto-fit,minmax(min(100%,225px),1fr))}}
+
+/* Local section links preserve the draft preferences form on small displays. */
+.shell .ws-jump{padding:7px;margin-bottom:14px;gap:5px}
+.shell .ws-jump a{
+  justify-content:center;flex-wrap:nowrap;gap:7px;flex:1 1 auto;
+  min-height:44px;padding:9px 10px;border:1px solid transparent;border-radius:10px;
+  color:#3c4986;font-size:13px;font-weight:650;text-decoration:none
+}
+.shell .ws-jump a[hidden]{display:none}
+.shell .ws-jump svg{width:17px;height:17px;color:#575fc7;flex:none}
+.shell .ws-card,.shell .ws-card h2{scroll-margin-top:90px}
+.shell .ws-card:target,.shell .ws-card:has(h2:target){border-color:#7d84e0;box-shadow:0 0 0 3px #5754cf15}
+.shell .ws-intro,.shell .ws-tools>span{color:#576480}
+.shell #prefs-version,.shell .ws-review summary span{background:#eef0ff;border-color:#d9ddf7;color:#404899}
+.shell .ws-card,.shell .ws-review{background:#fff;border-color:#dfe4f2;color:#212d4d}
+.shell .ws-card h2,.shell .ws-review summary,.shell .ws-review strong,.shell .ws-toggle strong{color:#20294b}
+.shell .ws-card h2 svg,.shell .ws-tools svg,.shell .ws-review summary svg,.shell .ws-review summary:after{color:#5458c0}
+.shell .ws-card p,.shell .ws-toggle small,.shell .ws-review p,.shell .ws-review small{color:#57647d}
+.shell .ws-choice .field{color-scheme:light;background:#f8f9fe;border-color:#cfd6e9;color:#20294b}
+.shell label.ws-choice{color:#35415d}
+.shell label.ws-toggle,.shell .ws-review>div{border-color:#e4e8f2}
+.shell .ws-toggle input[type=checkbox]{background:#8190aa;border-color:#75839f}
+.shell .ws-toggle input[type=checkbox]:checked{background:#5354ca;border-color:#4d50bb}
+.shell .ws-toggle input[type=checkbox]:before{background:#fff}
+.shell .ws-tools a{background:#fff;color:#394575;border-color:#d7def0}
+.shell .ws-save{border-radius:14px;border:1px solid #dfe4f2;background:#fff;padding:12px}
+.shell #prefs-feedback,.shell #ws-digest,.shell #addon-message{color:#126d59}
+.shell #prefs-feedback a,.shell #tool-catalog a,.shell #layout-check a,.shell #tool-catalog h3 svg{color:#41469b}
+.shell #prefs-feedback[data-result=warning],.shell #ws-digest[data-result=warning]{color:#9c351d}
+.shell #ws-digest:not(:empty),.shell #tool-catalog article,.shell .layout-readout{background:#f5f7fe;border-color:#dfe4f2}
+.shell .layout-readout strong{color:#3e4597}
+.shell .layout-readout span{color:#116a55}
+@media(max-width:600px){
+  .shell .ws-jump{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+  .shell .ws-jump a{padding-inline:5px;justify-content:flex-start;overflow-wrap:anywhere}
+  .shell .ws-review summary span{text-align:center}
+  .shell .wb-path,.shell .ws-save{padding:12px}
+}
+@media(max-width:370px){.shell .ws-jump a svg{display:none}.shell .ws-jump a{justify-content:center;font-size:12px}}

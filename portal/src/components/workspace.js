@@ -30,6 +30,7 @@ function linkTo(id,label=sections[id]){
 }
 function sidebar(){
   return `<aside class="sidebar">${brandLink}<nav class="nav" aria-label="Workspace">${['overview','profiles','devices','browsers','account','activity','settings',...(me.role==='admin'?['admin']:[])].map(k=>linkTo(k,k==='admin'?'Admin':sections[k])).join('')}</nav>
+    <button type="button" id="wb-help" class="wb-guide" aria-label="Workspace guide"><span><span class="wb-wide">Workspace </span>Guide</span>${svg('open')}</button>
     <div class="sidebar-bottom"><span class="avatar">${esc(Array.from(me.name||'U')[0].toUpperCase())}</span><span><strong>${esc(me.name)}</strong><small>${esc(me.email)}</small></span></div></aside>`;
 }
 function safeHome(value){

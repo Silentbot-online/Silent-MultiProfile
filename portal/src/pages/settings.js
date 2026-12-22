@@ -50,9 +50,10 @@ function settingToggle(name,label,detail){
 function toolsOverview(){
   if(!workspacePrefs.showTools)return '';
   return `<section class="ws-tools" aria-label="Workspace shortcuts"><span>Quick tools</span>
-    <a href="/dashboard/browsers">${svg('browsers')}Browser setup</a><a href="/dashboard/settings#ws-addons">${svg('settings')}Add-ons</a>
+    ${typeof profileTools!=='undefined'&&profileTools?'<a href="/dashboard/profiles#presets">'+svg('profiles')+'My presets</a>':''}
+    <a href="/dashboard/settings#ws-addons">${svg('settings')}Add-ons</a>
     ${workspacePrefs.fileCheck?'<a href="/dashboard/settings#ws-verify">'+svg('download')+'Check download</a>':''}
-    <a href="/dashboard/account">${svg('account')}Account security</a></section>`;
+    <a href="/dashboard/activity">${svg('activity')}Recent activity</a></section>`;
 }
 function reviewProfiles(rows){
   const names=new Map();
@@ -83,19 +84,28 @@ function reviewPanel(){
 function settingsPage(){
   if(preferencesOffline)return `<div class="card ws-offline"><h2>Settings unavailable</h2><p>Your saved choices could not be loaded. Notes and homepages are hidden from profile exports until settings are available.</p><a class="btn" href="/dashboard/settings">Try again</a></div>`;
   const version=preferencesRevision?'Revision '+preferencesRevision:'Defaults';
-  return `<div class="ws-intro"><span>Saved to your account. Reopen a workspace page on another device to load changes.</span><span id="prefs-version">${version}</span></div>
+  const hasCatalog=typeof addonCenter==='function'&&typeof profileTools!=='undefined'&&profileTools;
+  return `<nav class="ws-jump" aria-label="Settings sections">
+    <a href="#ws-start">${svg('profiles')}Startup</a>
+    <a href="#ws-display">${svg('overview')}Workspace</a>
+    <a href="#ws-addons">${svg('settings')}Built-in tools</a>
+    ${hasCatalog?'<a href="#tool-catalog">'+svg('plus')+'Optional tools</a>':''}
+    <a href="#ws-verify" ${workspacePrefs.fileCheck?'':'hidden'}>${svg('download')}Check download</a>
+    <a href="#ws-guide">${svg('devices')}Finish setup</a>
+  </nav>
+  <div class="ws-intro"><span>Save your choices here, then refresh the workspace on your other devices.</span><span id="prefs-version">${version}</span></div>
   <form id="workspace-preferences" autocomplete="off">
     <div class="ws-grid">
-      <section class="card ws-card" aria-labelledby="ws-start"><h2 id="ws-start">${svg('profiles')} Profiles &amp; startup</h2>
+      <section class="card ws-card" aria-labelledby="ws-start"><h2 id="ws-start" tabindex="-1">${svg('profiles')} Profiles &amp; startup</h2>
         ${settingSelect('start','After sign-in',startChoices.map(id=>[id,sections[id]]))}
         ${settingSelect('preset','Quick device preset',quickDevices.map(([label,,,browser],i)=>[i,label+' · '+browser]))}
         ${settingSelect('order','Profile order',profileOrders)}
         ${settingToggle('quick','Use Quick by default','Start new profiles with your selected preset. Existing profiles stay unchanged.')}
       </section>
-      <section class="card ws-card" aria-labelledby="ws-display"><h2 id="ws-display">${svg('overview')} Workspace</h2>
+      <section class="card ws-card" aria-labelledby="ws-display"><h2 id="ws-display" tabindex="-1">${svg('overview')} Workspace</h2>
         ${settingSelect('density','Layout density',[['comfortable','Comfortable'],['compact','Compact']])}
         ${settingSelect('motion','Motion',[['system','Follow device settings'],['reduced','Reduce motion']])}
-        ${settingToggle('showTools','Overview shortcuts','Show links to setup, add-ons and account security.')}
+        ${settingToggle('showTools','Overview shortcuts','Show quick links to tools and recent activity on your dashboard.')}
         ${settingToggle('protectExports','Private profile exports','Leave notes and homepage fields blank in new profile CSV files. Names and device choices remain visible.')}
       </section>
     </div>
@@ -118,7 +128,7 @@ function settingsPage(){
     <div class="ws-actions"><label class="ws-file">Select a download<input id="ws-input" type="file" accept=".apk,.exe"></label><a href="/downloads" class="btn ghost">Downloads</a></div>
     <output id="ws-digest" aria-live="polite"></output>
   </section>
-  <section class="card ws-card ws-guide"><h2>${svg('devices')} Finish setup</h2>
+  <section id="ws-guide" class="card ws-card ws-guide"><h2>${svg('devices')} Finish setup</h2>
     <p>${desktopPortal()?'Use Settings in the Windows sidebar for reading size, private browsing and profile closure on this PC.':'In the Windows app, use the Settings sidebar for reading size and private browsing on that PC.'}</p>
     <div class="ws-tools"><a href="/dashboard/profiles">${svg('profiles')}Manage profiles</a><a href="/dashboard/devices">${svg('devices')}Review devices</a><a href="/dashboard/browsers">${svg('browsers')}Set up browsers</a><a href="/dashboard/account">${svg('account')}Manage sign-in</a></div>
   </section>`;
@@ -204,6 +214,7 @@ function bindWorkspaceSettings(){
       shell.dataset.density=workspacePrefs.density;shell.dataset.motion=workspacePrefs.motion;
       document.getElementById('prefs-version').textContent='Revision '+preferencesRevision;
       document.getElementById('ws-verify').hidden=!workspacePrefs.fileCheck;
+      root.querySelector('.ws-jump a[href="#ws-verify"]').hidden=!workspacePrefs.fileCheck;
       if(!workspacePrefs.fileCheck){
         const input=document.getElementById('ws-input');
         input.value='';input.onchange();
@@ -219,5 +230,6 @@ function bindWorkspaceSettings(){
     }
   };
   bindDownloadCheck();
-  if(['#ws-addons','#ws-verify'].includes(location.hash))document.getElementById(location.hash.slice(1))?.scrollIntoView();
+  const destination=Array.from(root.querySelectorAll('.ws-jump a')).find(a=>a.hash===location.hash);
+  if(destination)document.getElementById(destination.hidden?'ws-addons':destination.hash.slice(1))?.scrollIntoView();
 }

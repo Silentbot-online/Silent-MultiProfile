@@ -305,6 +305,124 @@ def exported_profiles(page):
         download.delete()
 
 
+def workspace_layout(page, *selectors):
+    """Reuse each verified session at a second width without creating more accounts."""
+    initial = page.viewport_size
+    other = (820, 1024) if initial['width'] > 820 else (320, 640)
+    try:
+        for size in (initial, dict(width=other[0], height=other[1])):
+            if size != initial:
+                page.set_viewport_size(size)
+            layout(page)
+            for selector in selectors:
+                item = page.locator(selector).first
+                expect(item).to_be_visible()
+                box = item.bounding_box()
+                assert box and box['x'] >= -1 and box['x'] + box['width'] <= size['width'] + 1, (
+                    urlsplit(page.url).path, selector, size, box)
+    finally:
+        page.set_viewport_size(initial)
+
+
+def workspace_guide_test(page):
+    guide = page.locator('.wb-path')
+    expect(guide.locator('.wb-progress')).to_contain_text('0 of 4')
+    expect(page.locator('.sidebar [data-nav="admin"]')).to_have_count(0)
+    expect(page.locator('.sidebar [data-nav="overview"]')).to_have_attribute('aria-current', 'page')
+    for section in ('devices', 'browsers', 'account'):
+        action = guide.locator(f'[data-step="{section}"]')
+        expect(action).to_be_visible()
+        expect(action).to_have_attribute('href', '/dashboard/' + section)
+    workspace_layout(page, '.wb-path [data-step="profiles"]', '.wb-path [data-step="account"]',
+                     '.top [data-op="logout"]')
+    guide.locator('[data-step="profiles"]').click()
+    editor = page.locator('#profile-form')
+    expect(editor).to_be_visible()
+    editor.locator('[name=name]').fill('Unsaved setup')
+    page.locator('#wb-help').click()
+    expect(page.locator('#smp-guide h1')).to_have_text('Workspace guide')
+    expect(page.locator('.wb-manual [data-nav]')).to_have_count(0)
+    page.locator('#smp-return').click()
+    expect(editor.locator('[name=name]')).to_have_value('Unsaved setup')
+    editor.locator('#cancel-modal').click()
+    expect(editor).to_have_count(0)
+    expect(guide.locator('.wb-progress')).to_contain_text('0 of 4')
+    guide.locator('[data-step="devices"]').click()
+    heading(page, 'Devices')
+    expect(page.locator('.sidebar [data-nav="devices"]')).to_have_attribute('aria-current', 'page')
+    expect(page.locator('.device.selected-row')).to_have_count(1)
+    workspace_layout(page, '.device.selected-row [data-op="logout"]', '#net-check')
+    page.locator('.sidebar [data-nav="activity"]').click()
+    heading(page, 'Activity')
+    history = page.locator('#history-category')
+    with page.expect_response(base + '/api/account/activity?category=security') as response:
+        history.select_option(value='security')
+    assert response.value.ok
+    expect(history).to_be_focused()
+    expect(page.locator('.history-events')).to_contain_text('Signed in')
+    workspace_layout(page, '#history-category', '[data-history="refresh"]', '[data-history="export"]')
+    print('PASS member workflow, cancel first draft, current device and filtered sign-in history')
+
+
+def bulk_preview_test(page):
+    page.locator('#pt-import').click()
+    panel = page.locator('.mp-import-panel')
+    create = panel.locator('button[type=submit]')
+    expect(create).to_be_disabled()
+    data = b'name,device_type,os,browser\r\nWork,desktop,Windows,Edge\r\nTravel,phone,Android,Chrome\r\n'
+    panel.locator('[type=file]').set_input_files(dict(name='profiles.csv', mimeType='text/csv', buffer=data))
+    rows = panel.locator('.mp-import-preview li')
+    expect(rows.locator('strong')).to_have_text(['Work', 'Travel'])
+    expect(rows.last).to_contain_text('Android')
+    expect(create).to_be_enabled()
+    workspace_layout(page, '.mp-import-browse', '.mp-import-panel button[type="submit"]')
+    panel.locator('[data-mode=manual]').click()
+    expect(create).to_be_disabled()
+    panel.locator('[name=prefix]').fill('Draft')
+    panel.locator('[name=quantity]').fill('2')
+    expect(rows.locator('strong')).to_have_text(['Draft 01', 'Draft 02'])
+    panel.locator('.mp-import-cancel').click()
+    expect(panel).to_have_count(0)
+    expect(page.locator('#pt-export-scope')).to_have_text('0 shown')
+    print('PASS bulk CSV preview, switch to generated names and cancel before creation')
+
+
+def configuration_test(page, form):
+    toggle = form.locator('#config-toggle')
+    pool = form.locator('#config-pool')
+    toggle.click()
+    expect(toggle).to_have_attribute('aria-expanded', 'true')
+    source = pool.locator('#config-source')
+    vendor = pool.locator('#config-browser')
+    source.select_option(value='Preset')
+    vendor.select_option(value='Firefox')
+    choices = pool.locator('.mp-config-row[data-config]')
+    expect(choices.first).to_be_visible()
+    filtered = choices.all_text_contents()
+    assert all('Firefox' in text and 'Preset' in text for text in filtered)
+    platform = pool.locator('#config-platform')
+    platform.select_option(value='iOS')
+    expect(choices).to_have_count(0)
+    workspace_layout(page, '#config-source', '#config-browser', '#config-clear')
+    pool.locator('#config-clear').click()
+    expect(source).to_have_value('')
+    expect(vendor).to_have_value('')
+    expect(platform).to_have_value('')
+    assert choices.count() > len(filtered)
+    pool.locator('input[type=search]').fill('Linux desktop')
+    choices.filter(has_text='Preset').click()
+    expect(pool).to_be_hidden()
+    expect(form.locator('[name=os]')).to_have_value('Linux')
+    expect(form.locator('[name=browser]')).to_have_value('Firefox')
+    expect(form.locator('[name=name]')).to_have_value('QA workspace')
+    toggle.click()
+    page.keyboard.press('Escape')
+    expect(pool).to_be_hidden()
+    expect(toggle).to_be_focused()
+    workspace_layout(page, '#reset-profile', '#cancel-modal', '#save-open')
+    print('PASS configuration source and browser filters, clear, apply, keep draft and Escape')
+
+
 def profile_organization_test(page, notes):
     initial, label = 'QA Linux original', 'QA Linux Firefox'
     panel = page.locator('#preset-panel')
@@ -387,6 +505,18 @@ def profile_organization_test(page, notes):
     expect(row.locator('.pt-config strong')).to_have_text('Firefox')
     expect(scope).to_have_text('2 shown')
     print('PASS custom preset create, edit, quick creation, pin filtering, reload and removal')
+    vendor = page.locator('#pt-browser')
+    vendor.select_option(value='Firefox')
+    expect(scope).to_have_text('1 shown')
+    expect(row).to_have_count(1)
+    workspace_layout(page, '#pt-browser', '.pt-table [data-op="edit"]', '.pt-table [data-op="archive"]')
+    page.locator('#pt-system').select_option(value='Windows')
+    expect(scope).to_have_text('0 shown')
+    expect(page.locator('#pt-export')).to_be_disabled()
+    clear.click()
+    expect(vendor).to_have_value('')
+    expect(scope).to_have_text('2 shown')
+    print('PASS combined browser and platform filtering, empty results and reset')
     page.locator('.pt-tag-chip[data-pt-tag="qa"]').click()
     expect(tags).to_have_value('qa')
     expect(scope).to_have_text('1 shown')
@@ -459,6 +589,13 @@ def workspace_settings_test(page, login):
     settings_link.click()
     expect(page).to_have_url(base + '/dashboard/settings')
     check_values(defaults, tools=True, protect=False)
+    for target in ('ws-start', 'ws-display', 'ws-addons', 'tool-catalog', 'ws-verify', 'ws-guide'):
+        jump = page.locator(f'.ws-jump a[href="#{target}"]')
+        jump.click()
+        expect(page).to_have_url(base + '/dashboard/settings#' + target)
+        expect(page.locator('#' + target)).to_be_visible()
+    workspace_layout(page, '.ws-jump a[href="#ws-guide"]', '#prefs-save', '#prefs-defaults')
+    print('PASS settings section shortcuts and responsive preference controls')
     source = Path(__file__).resolve().parents[1] / 'downloads/Silent-MultiProfile-Setup-1.1.0.exe'
     page.locator('#ws-input').set_input_files(source)
     expect(page.locator('#ws-digest')).to_contain_text('Match confirmed')
@@ -507,9 +644,12 @@ def workspace_settings_test(page, login):
 def profile_test(page):
     go(page, '/dashboard/profiles')
     heading(page, 'Profile management')
+    workspace_layout(page, '.pt-new', '#pt-import', '#pt-preset', '#pt-browser')
+    bulk_preview_test(page)
     page.locator('.pt-new').click()
     form = page.locator('#profile-form')
     form.locator('[name=name]').fill('QA workspace')
+    configuration_test(page, form)
     notes = 'Review, "team" #QA #বাংলা'
     form.locator('[name=notes]').fill(notes)
     system = form.locator('[name=os]')
@@ -560,8 +700,13 @@ def profile_test(page):
     expect(page.locator('#status')).to_contain_text('assigned to')
     page.reload()
     expect(page.locator('#launch-plan')).to_contain_text('Edge')
-    layout(page)
-    print('PASS profile create, edit, reset, device assignment and saved browser')
+    workspace_layout(page, '#profile-pick', '#session-pick', 'form[data-form="assign"] button[type="submit"]')
+    page.locator('.sidebar [data-nav="overview"]').click()
+    heading(page, 'Dashboard')
+    expect(page.locator('.wb-path .wb-progress')).to_contain_text('3 of 4')
+    expect(page.locator('.wb-path [data-step="profiles"]')).to_have_attribute('href', '/dashboard/profiles')
+    expect(page.locator('.hero h2')).to_have_text('QA workspace')
+    print('PASS profile create, edit, reset, device assignment, saved browser and setup progress')
     go(page, '/dashboard/settings')
     for addon in ('layout', 'tags'):
         control = page.locator('[data-addon=' + addon + ']')
@@ -667,10 +812,12 @@ def account_test(page):
     heading(page, 'Welcome back')
     submit(email=email, password=password)
     heading(page, 'Dashboard')
+    workspace_guide_test(page)
     workspace_settings_test(page, lambda: submit(email=email, password=password))
     profile_test(page)
     go(page, '/dashboard/account')
     heading(page, 'Account & security')
+    workspace_layout(page, '#mfa-start', '[data-form="account"] button', '[data-form="password"] button')
     page.locator('#mfa-start').click()
     mfa = page.locator('#mfa-step form')
     mfa.locator('[name="password"]').fill(password)

@@ -1,0 +1,103 @@
+/* The workspace shares its controls with the WebView2 and Android clients.
+   The public site, account access and public downloads retain their own palettes. */
+#root .shell{
+  --ink:#192447;--muted:#52617d;--accent:#4743be;--edge:#dce2ee;
+  --soft:#eef0ff;--positive:#07674f;--mint:#def7ed;
+  --band:linear-gradient(105deg,#303e8c,#605ae1);
+  color:var(--ink);background:#f5f6fb;color-scheme:light;accent-color:var(--accent);
+}
+#root .shell .sidebar{background:white;border-color:var(--edge)}
+#root .shell .brand{font-size:16px;gap:10px;align-items:center}
+#root .shell .brand-mark{width:38px;height:38px;border-radius:11px;background:var(--band);font-size:21px}
+#root .shell .brand small{color:var(--muted);letter-spacing:1.4px}
+#root .shell .nav a,#root .shell .links a{color:#4e5d79}
+#root .shell .nav a:hover,#root .shell .links a:hover{background:#f6f7ff;color:var(--accent)}
+#root .shell .nav a[aria-current]{background:var(--soft);color:var(--accent);box-shadow:none;font-weight:700}
+#root .shell .sidebar-bottom{border-color:var(--edge);color:var(--ink)}
+#root .shell .sidebar-bottom small{color:var(--muted)}
+#root .shell :is(.glyph,.avatar){background:var(--soft);color:var(--accent)}
+#root .shell .wb-guide{display:flex;align-items:center;justify-content:space-between;gap:8px;cursor:pointer;background:none;color:var(--muted);border:0;font:inherit;font-weight:600;font-size:14px;padding:14px;border-radius:10px;min-height:44px;margin-block:14px}
+#root .shell .wb-guide:hover{background:var(--soft);color:var(--accent)}
+#root .shell .wb-guide svg{width:16px}
+#root .shell .top h1{color:var(--ink);font-size:clamp(24px,2.4vw,32px);letter-spacing:-.035em}
+#root .shell .top .eyebrow{color:var(--accent);letter-spacing:.13em}
+#root .shell .top .pill,#root .shell .tag.current,#root .shell .mfa-card .mfa-status.is-on{color:var(--positive);background:var(--mint);border-color:transparent}
+#root .shell .top .btn{border:1px solid var(--edge);background:white;color:var(--accent);box-shadow:none}
+.shell :is(.card,.table,.history-events){border-color:var(--edge);background:white;box-shadow:0 4px 14px #182c6105}
+.shell .row,.shell .history-events li+li,.shell .divider,.shell .setup-guides details{border-color:var(--edge)}
+#root .shell .row.selected-row{box-shadow:inset 3px 0 var(--accent);background:#f6f7ff}
+#root .shell .hero{background:var(--band);color:white;box-shadow:0 8px 28px #24258b12;border:0}
+#root .shell .hero :is(h2,p){color:white}
+#root .shell .hero .eyebrow{color:#d3dbff}
+#root .shell .hero .btn{background:white;color:#393799;border:1px solid white;box-shadow:none}
+#root .shell .hero .btn.ghost{background:#22296b55;color:white;border-color:#ffffff82}
+#root .shell .hero .btn:hover{box-shadow:0 2px 15px #17153545}
+#root .shell .btn:not(.ghost,.danger,.soft-danger){background-color:var(--accent)}
+.shell .main .btn:not(.ghost,.danger,.soft-danger){background-image:none;border-color:transparent;box-shadow:none}
+.shell .main .btn:not(:disabled):hover{filter:brightness(.96)}
+.shell .main .btn.ghost{color:#383698;border-color:#cdd5e7;background:#fff}
+.shell .main .btn.soft-danger{color:#9a2840;background:#fff4f5;border-color:#f5c6d1}
+.shell .main .btn.danger{color:white;background:#a62740}
+.shell .main .field,.shell .browser-searchbox input.field,.shell .device-pin .field,.shell .pairing-fields .field,.shell .browser-heading select.field{color:var(--ink);background:#f8f9fe;border-color:#cbd3e4}
+.shell .main .field::placeholder{color:#61708b}
+.shell .main .field:focus{border-color:var(--accent)}
+#root .shell :focus-visible{outline:3px solid #635fe4;outline-offset:2px}
+#root .shell .hero :focus-visible{outline-color:#fff}
+.shell .main .form label,.shell .device-pin label,.shell .pairing-fields label,.shell .browser-heading label,.shell .main .history-toolbar,.shell .main .network-panel .net-fields>label{color:#354260}
+.shell .main :is(.notice,.tag,.mfa-status,.profile-recommend){background:#eef1ff;color:#343b95;border-color:#d5dcff}
+.shell .main :is(.notice.error,.confirm){background:#fff1f5;color:#982045;border-color:#f8d1df}
+.shell .main :is(.card .label,.row-sub,.hint,.install p,.record-id,.form-help,.footer,.loading,.empty,.note,.setup-inner p,.plan-summary>div span,.launch-plan p,.download-banner p,.history-events time,.vendor p,.vendor small,.setup-guides p,.network-panel small,.browser-empty p,.browser-searchbox svg){color:var(--muted)}
+.shell .main .history-events strong,.shell .main .mfa-enrollment code{color:var(--ink)}
+.shell .main :is(.site,.history-events svg,.footer a,.hint a,.setup-link,.vendor-link,.browser-launcher,.setup-guides summary,.kicker,.download-banner>svg,.browser-update summary,.network-panel .net-actions a,.network-panel .net-item code){color:var(--accent)}
+.shell .main :is(.vendor,.browser-empty,.net-list){background:white;border-color:var(--edge)}
+.shell .main :is(.browser-update,.launch-plan,.net-item+.net-item){border-color:var(--edge)}
+.shell .main :is(.download-banner,.net-observed,.mfa-enrollment>div){background:#f0f3ff;border-color:var(--edge)}
+.shell .main .net-item:has(:checked){background:var(--soft)}
+.shell .main .network-panel input[type=checkbox]{accent-color:var(--accent)}
+.shell .main .network-panel [data-result=success]{color:var(--positive)}
+.shell .main .network-panel [data-result=warning],.shell .main .mfa-card #mfa-alert{color:#9a2346}
+.shell .main #net-confirm{background:#fff6eb;color:#863e13;border-color:#b26f10}
+.shell .main .browser-catalog #browser-count{color:var(--muted)}
+.shell .main .browser-catalog .vendor a.browser-get,.shell .main .browser-catalog #browser-clear{background:var(--soft);color:#3d3aab;border-color:#cdd3ff}
+.shell .main .browser-catalog .vendor a.browser-get:hover,.shell .main .browser-catalog #browser-clear:hover{background:#e3e6ff}
+.shell .main .browser-update summary:hover,.shell .main .vendor-link:hover{color:#272489}
+.shell .main :is(.metric,.mid-metric,.ok-metric,.sec-metric){color:var(--accent)}
+@media(min-width:821px){
+  #root .shell .sidebar{overflow-y:auto;overscroll-behavior:contain;padding-inline:14px}
+  #root .shell .sidebar>*{flex-shrink:0}
+  #root .shell .brand{margin-inline:6px}
+  #root .shell .main{padding-inline:clamp(24px,3.5vw,58px)}
+}
+@media(min-width:821px) and (max-width:1120px){#root .shell .brand{font-size:14px;margin-inline:0;gap:7px}}
+@media(min-width:821px) and (max-width:980px){#root .shell .brand{font-size:13px}#root .shell .brand-mark{width:32px;height:32px}}
+@media(max-width:820px){
+  #root .shell .sidebar{flex-direction:row;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding-block:10px}
+  #root .shell .nav{background:white;border-color:var(--edge);box-shadow:0 -3px 18px #2536750b}
+  #root .shell .nav a[aria-current]{box-shadow:inset 0 3px var(--accent)}
+  #root .shell .wb-guide{padding:8px;margin:0}
+  #root .shell .wb-guide .wb-wide{display:none}
+  #root .shell .top{gap:10px}
+}
+@media(max-width:540px){
+  #root .shell .nav{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:2px;padding:5px 6px calc(5px + env(safe-area-inset-bottom))}
+  #root .shell .nav a{min-height:48px;padding:5px 0;gap:3px}
+  #root .shell .nav a[aria-current]{box-shadow:none}
+  #root .shell .nav svg{width:18px;height:18px}
+  #root .shell .main{padding-bottom:calc(144px + env(safe-area-inset-bottom))}
+  #root .shell :is(input,select,button,textarea,summary,a){scroll-margin-bottom:145px}
+  #root .shell .top .btn svg{display:none}
+  #root .shell .top h1{font-size:22px}
+  #root .shell .top .actions .btn{font-size:12px;padding-inline:10px}
+}
+@media(max-width:359px){#root .shell .brand{font-size:14px;gap:6px}#root .shell .brand small{font-size:9px}}
+@media (forced-colors:active){#root .shell .nav a[aria-current]{outline:2px solid Highlight;outline-offset:-3px}}
+
+.shell .main button.vendor-link{color:#383595;background:#f0f1ff;border-color:#d0d5fb}
+.shell .main button.vendor-link:hover{background:#e2e6ff}
+#smp-guide:has(.wb-manual){background:#f5f6fb;color:#192447}
+#smp-guide:has(.wb-manual) :is(h1,h2){color:#192447}
+#smp-guide .wb-manual details{background:white;border-radius:14px;border:1px solid #dce2ee;padding:14px 18px}
+#smp-guide .wb-manual summary{color:#3e3ba6;font-weight:650;cursor:pointer}
+#smp-guide .wb-manual p{color:#4b5975;line-height:1.65}
+#smp-guide .wb-manual a{color:#4542b1}
+#smp-guide .wb-manual nav{display:flex;flex-wrap:wrap;gap:12px 22px;margin-top:24px}

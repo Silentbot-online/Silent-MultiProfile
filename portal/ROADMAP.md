@@ -1,3 +1,10 @@
+## Workspace navigation and layout
+
+- The portal, Android WebView and Windows workspace share the signed-in pages. Overview reports setup from real preferences and account state. A chosen browser is a preference, never proof of installation.
+- Use Guide from any workspace page to review the steps. Use Back to return to an open editor. Settings includes section shortcuts and the same account-level choices across devices.
+- Profiles now support browser filtering alongside search, platform, tags and pinned profiles. In the editor, narrow configurations by source and browser. Bulk import requires a preview.
+- Before broadening distribution, sign the Windows build, test physical phones and expand OS coverage. Team roles and shared workspaces remain future work.
+
 # Silent MultiProfile 1.1.0 release roadmap
 
 ## From the homepage to a running profile
