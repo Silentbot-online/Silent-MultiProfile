@@ -1,9 +1,10 @@
 // Shared by the overview and the profile manager. Checkboxes are a transient
-// selection for actions. Pinning with Select still belongs to the server session.
+// selection for actions. Select sets the session assignment. Pins are saved separately.
 const profileTableState={quick:true,preset:0,os:'',tag:'',sort:'updated_at',descending:true,checked:new Set(),confirm:false};
 
 function clearProfileView(){
   archiveMode=false;
+  onlyPinned=false;profileTools=null;profileTableState.preset=0;
   queryText=deviceFilter=confirmAction=profileTableState.os=profileTableState.tag='';
   profileTableState.checked.clear();
   profileTableState.confirm=false;
@@ -94,7 +95,7 @@ function matchingProfiles(){
   const state=profileTableState;
   const query=queryText.trim().toLowerCase();
   const matches=(archiveMode?archived:profiles).filter(p=>
-    (!state.os||p.os===state.os)&&(!deviceFilter||p.device_type===deviceFilter)&&
+    (archiveMode||!onlyPinned||pinned(p.id))&&(!state.os||p.os===state.os)&&(!deviceFilter||p.device_type===deviceFilter)&&
     (!state.tag||profileTags(p.notes).has(state.tag))&&
     (!query||[profileID(p.id),p.name,p.homepage,p.notes,p.os,p.browser,p.device_type]
       .some(t=>String(t||'').toLowerCase().includes(query))));
@@ -102,6 +103,7 @@ function matchingProfiles(){
   const collator=new Intl.Collator(undefined,{numeric:true,sensitivity:'base'});
   const value=p=>field==='name'?String(p.name||''):Date.parse(p[field])||0;
   return matches.sort((a,b)=>{
+    if(!archiveMode&&pinned(a.id)!==pinned(b.id))return pinned(a.id)?-1:1;
     const diff=field==='name'?collator.compare(value(a),value(b)):value(a)-value(b);
     return (diff||Number(a.id)-Number(b.id))*(state.descending?-1:1);
   });
@@ -116,6 +118,7 @@ function profileActionIcon(name){
     edit:'M4 16 16 4l4 4L8 20H4Zm10-10 4 4',
     archive:'M3 4h18v4H3z M5 8v12h14V8 M10 12h4',
     setup:'M6 4v16 M18 4v16 M3 8h6 M15 16h6 M12 4v16 M9 13h6',
+    select:'M4 4h16v13H4zM8 21h8M12 17v4M8 10l3 3 5-6',
     pin:'M9 4h8l-1 7 3 3v1H7v-1l3-3-1-7ZM13 15v6',
     import:'M5 3h10l4 4v14H5zM12 9v8M9 14l3 3 3-3',
     undo:'M4 4v6h6 M4 10a8 8 0 1 1 1 7'
@@ -128,7 +131,7 @@ function profileRowActions(p,selected){
   if(confirmAction==='archive:'+id)return confirmButton('archive',id,'Archive','Move to archive?');
   const pin=selected?'Deselect':'Select';
   const action=(op,label,shape)=>`<button type="button" class="pt-action" data-op="${op}" data-id="${id}" title="${label}" aria-label="${label} ${esc(p.name)}" ${op==='select'?`aria-pressed="${selected}"`:''}>${profileActionIcon(shape)}<span>${label}</span></button>`;
-  return action('select',pin,'pin')+action('edit','Edit','edit')+
+  return pinAction(p)+action('select',pin,'select')+action('edit','Edit','edit')+
     `<a class="pt-action" href="/dashboard/browsers?profile=${id}" aria-label="Browser setup for ${esc(p.name)}" title="Browser and device setup">${profileActionIcon('setup')}<span>Setup</span></a>`+
     action('archive','Archive','archive');
 }
@@ -160,11 +163,12 @@ function profileRows(){
   const scope=count?count+' selected':list.length+' shown';
   const batch=`<div class="pt-batch" role="group" aria-label="Bulk actions">
     <span id="pt-export-scope">${state.confirm?verb+' '+count+' selected profile'+(count===1?'':'s')+'?':scope}</span>
-    ${state.confirm?'':`<small id="pt-export-hint">CSV includes notes and homepages.</small>
+    ${state.confirm?'':`<small id="pt-export-hint">${typeof workspacePrefs!=='undefined'&&workspacePrefs.protectExports?'Notes and homepages will be blank.':'CSV includes notes and homepages.'}</small>
     <button type="button" id="pt-export" data-pt-bulk="export" aria-describedby="pt-export-scope pt-export-hint" ${list.length?'':'disabled'}>Export CSV</button>`}
+    ${!archiveMode&&!state.confirm&&count>0&&count<=20?`<a class="pt-network" href="/dashboard/devices?profiles=${[...state.checked].join(',')}#network">IP check</a>`:'' }
     ${count?`<button type="button" data-pt-bulk="${state.confirm?'apply':'ask'}">${state.confirm?'Confirm':verb+' selected'}</button>
     <button type="button" data-pt-bulk="clear">${state.confirm?'Cancel':'Clear selection'}</button>`:''}</div>`;
-  if(!list.length)return batch+`<div class="pt-blank">${queryText||deviceFilter||state.os||state.tag?'No matching profiles. Clear the filters to see more.':archiveMode?'No archived profiles.':'No profiles yet. Add your first profile to get started.'}</div>`;
+  if(!list.length)return batch+`<div class="pt-blank">${svg('profiles')}${queryText||deviceFilter||state.os||state.tag||(!archiveMode&&onlyPinned)?'No matching profiles. Clear the filters to see more.':archiveMode?'No archived profiles.':'No profiles yet. Choose New profile or create several with Multiple.'}</div>`;
   return batch+profileTagTools(count)+`<table class="pt-table" aria-label="${archiveMode?'Archived':'Saved'} profiles">
     <thead><tr><th class="pt-mark" scope="col"><input type="checkbox" aria-label="Select all filtered profiles" data-pt-all ${count===list.length?'checked':''}></th>
     <th scope="col">Name <span class="pt-count">${list.length}</span></th><th scope="col">Browser &amp; device</th><th scope="col">Dates</th><th scope="col">Actions</th></tr></thead>
@@ -176,24 +180,27 @@ function profileList(){
   state.checked.clear();state.confirm=false;
   const sortChoices=[['updated_at:down','Last modified'],['updated_at:up','Least recently modified'],['created_at:down','Newest first'],['created_at:up','Oldest first'],['name:up','Name A–Z'],['name:down','Name Z–A']];
   const sort=state.sort+':'+(state.descending?'down':'up');
-  return `<div class="section pt-title"><h2>${archiveMode?'Archived':'Saved'} profiles</h2></div><div id="editor"></div>
+  return `<div class="section pt-title"><h2>${archiveMode?'Archived':'Saved'} profiles</h2></div>${typeof reviewPanel==='function'?reviewPanel():''}<div id="editor"></div>
     <div class="pt-panel" id="profile-table-panel">
     <div class="pt-tools">
       ${button('new',svg('plus')+' New profile','','pt-new')}
       <label class="pt-toggle" title="Start new profiles with this preset"><input id="pt-quick" type="checkbox" role="switch" ${state.quick?'checked':''}>Quick</label>
-      <select id="pt-preset" aria-label="Quick device preset">${quickDevices.map(([name],index)=>`<option value="${index}" ${index===state.preset?'selected':''}>${esc(name)}</option>`).join('')}</select>
+      <select id="pt-preset" aria-label="Quick device preset">${presetOptions()}</select>
+      ${profileTools?'<button type="button" id="preset-manage" aria-controls="preset-panel" aria-expanded="false">My presets</button>':''}
       <label class="pt-search">${svg('search')}<input type="search" aria-label="Search profiles" placeholder="Search profiles, IDs and notes" value="${esc(queryText)}"></label>
       <button type="button" id="pt-import">${profileActionIcon('import')}Multiple</button>
       ${button('archive-mode',archiveMode?'Saved profiles':profileActionIcon('archive')+' Archived ('+archived.length+')','','pt-toggle-archive')}
     </div>
+    ${presetManager()}
     <div class="pt-filters">
       <label>Sort <select id="pt-sort">${sortChoices.map(([key,label])=>`<option value="${key}" ${sort===key?'selected':''}>${label}</option>`).join('')}</select></label>
       <label>OS <select aria-label="Filter profiles by platform" id="pt-system"><option value="">All</option>${platforms.map(os=>`<option value="${os}" ${state.os===os?'selected':''}>${prettyOS(os)}</option>`).join('')}</select></label>
       <label>Device <select aria-label="Filter profiles by device" id="device-filter"><option value="">All devices</option>${options(deviceTypes,deviceFilter)}</select></label>
       <label class="pt-tag-label">Tag <select id="pt-tag" aria-label="Filter profiles by tag"><option value="">All tags</option>${profileTagOptions()}</select></label>
+      ${profileTools&&!archiveMode?`<label class="only-pins"><input type="checkbox" id="only-pins" ${onlyPinned?'checked':''}>Pinned only</label>`:''}
       <button type="button" data-pt-bulk="reset">Clear filters</button>
-    </div><div id="profile-list">${profileRows()}</div>
-    <div class="pt-help">Select pins a profile here. ${desktopPortal()?'Open in app uses Edge WebView2 with a separate profile folder, regardless of your installed browser preference.':'Play opens its homepage in this window. Use Back to return. For a separate local browser folder, use the <a href="/downloads">Windows launcher</a>.'}</div></div>`;
+    </div>${tagShelf()}<div id="profile-list">${profileRows()}</div>
+    <div class="pt-help">Pin keeps favorites first across devices. Select assigns this session. ${desktopPortal()?'Open in app uses Edge WebView2 with a separate profile folder, regardless of your installed browser preference.':'Play opens its homepage in this window. Use Back to return. For a separate local browser folder, use the <a href="/downloads">Windows launcher</a>.'}</div></div>`;
 }
 async function applyProfileSelection(panel){
   if(pending||!profileTableState.confirm)return;
@@ -234,10 +241,12 @@ function bindProfileTable(){
   }
   function redraw(focus=''){
     refreshRows();
+    panel.querySelectorAll('.pt-shelf button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.ptTag===state.tag)));
     const all=panel.querySelector('[data-pt-all]');
     if(all)all.indeterminate=state.checked.size>0&&!all.checked;
     if(focus)panel.querySelector(focus)?.focus({preventScroll:true});
   }
+  bindProfileTools(panel,redraw,resetSelection);
   // Existing workspace listeners refresh the search and device filters.
   panel.querySelector('input[type=search]').addEventListener('input',resetSelection,true);
   panel.querySelector('#device-filter').addEventListener('change',resetSelection,true);
@@ -274,12 +283,13 @@ function bindProfileTable(){
     if(!action||pending)return;
     if(action==='export'){
       const rows=profileExportRows(matchingProfiles());
-      if(rows.length)downloadProfilesCsv(rows);
+      if(rows.length)downloadProfilesCsv(csvRowsForSettings(rows));
       return;
     }
     if(action==='apply'){void applyProfileSelection(panel);return;}
     if(action==='reset'){
-      resetSelection();queryText=deviceFilter=state.os=state.tag='';
+      resetSelection();queryText=deviceFilter=state.os=state.tag='';onlyPinned=false;
+      const pins=panel.querySelector('#only-pins');if(pins)pins.checked=false;
       panel.querySelectorAll('input[type=search],#pt-system,#device-filter,#pt-tag').forEach(el=>el.value='');
       redraw('input[type=search]');return;
     }

@@ -2,7 +2,7 @@ function overview(){
   const focus=profileFor(sessionHere());
   return `<section class="hero"><div><p class="eyebrow">${focus?'Selected on this device':'Workspace overview'}</p><h2>${focus?esc(focus.name):'Welcome, '+esc(me.name)+'.'}</h2><p>${focus?esc(focus.homepage||'Edit this profile to add a homepage.'):'Your account is connected. Keep your workspace profiles organized and review your account securely from anywhere.'}</p></div>
     <div class="actions">${focus?openLink(focus)+button('edit','Edit profile',focus.id):button('new','Create profile '+svg('right'),'','primary')}</div></section>
-    <div class="grid quick">${[['profiles','Profiles',profiles.length],['devices','Signed-in browsers',devices.length],['account','Account',me.role==='admin'?'Admin':'Verified']].map(([id,title,value])=>`<a href="${route(id)}" data-nav="${id}" class="card"><span>${svg(id)}${title}</span><strong>${value}</strong>${svg('right')}</a>`).join('')}</div>${profileList()}`;
+    <div class="grid quick">${[['profiles','Profiles',profiles.length],['devices','Signed-in browsers',devices.length],['account','Account',me.role==='admin'?'Admin':'Verified']].map(([id,title,value])=>`<a href="${route(id)}" data-nav="${id}" class="card"><span>${svg(id)}${title}</span><strong>${value}</strong>${svg('right')}</a>`).join('')}</div>${toolsOverview()}${profileList()}`;
 }
 
 function deviceList(){
@@ -18,6 +18,8 @@ function deviceList(){
         <div class="actions">${d.current?button('logout','Sign out here'):confirmButton('revoke',d.id,'Sign out','End this session?')}</div></article>`;
     }).join('')}</div>
     ${devices.length>1?`<div class="section">${confirmButton('others','all','Sign out other devices','Keep only this browser signed in?')}</div>`:''}
+    ${typeof layoutCheck==='function'?layoutCheck():''}
+    ${typeof networkPanel==='function'?networkPanel():''}
     <section class="card install"><h2>${svg('phone')} Add to home screen</h2>
     <p>On an iPhone or iPad, open this portal in Safari and choose Share → Add to Home Screen. In Android Chrome, open the browser menu and choose Add to Home screen or Install app if available.</p>
     <p>Use your verified account on each device. Profiles sync through your account. Cookies and browser history stay in each browser.</p></section>`;
@@ -41,6 +43,10 @@ const quickDevices=[
   ['iPhone','phone','iOS','Safari'],['iPad','tablet','iOS','Safari'],
   ['Chromebook','laptop','ChromeOS','Chrome']
 ];
+function profilePresets(){
+  if(typeof profileTools==='undefined'||!profileTools)return quickDevices;
+  return quickDevices.concat(profileTools.presets.map(p=>[p.name,p.device_type,p.os,p.browser]));
+}
 function showModal(profile=null,initialPreset=null){
   const bg=document.createElement('div');
   bg.className='card profile-editor mp-edit';
@@ -59,7 +65,7 @@ function showModal(profile=null,initialPreset=null){
     const {browser,os,device_type}=form.elements;
     const markPreset=()=>{
       for(const button of bg.querySelectorAll('[data-preset]')){
-        const [,kind,system,brand]=quickDevices[Number(button.dataset.preset)];
+        const [,kind,system,brand]=profilePresets()[Number(button.dataset.preset)];
         const chosen=kind===device_type.value&&system===os.value&&brand===browser.value;
         button.setAttribute('aria-pressed',String(chosen));
       }
@@ -89,13 +95,13 @@ function showModal(profile=null,initialPreset=null){
       syncBrowsers();
     };
     bg.querySelectorAll('[data-preset]').forEach(btn=>btn.onclick=()=>{
-      const [,kind,system,brand]=quickDevices[Number(btn.dataset.preset)];
+      const [,kind,system,brand]=profilePresets()[Number(btn.dataset.preset)];
       device_type.value=kind;os.value=system;
       syncBrowsers();browser.value=brand;update();
     });
     browser.onchange=update;
     if(!profile)os.onchange();else syncBrowsers(true);
-    if(!profile&&Number.isInteger(initialPreset)&&quickDevices[initialPreset]){
+    if(!profile&&Number.isInteger(initialPreset)&&profilePresets()[initialPreset]){
       bg.querySelector('[data-preset="'+initialPreset+'"]').click();
     }
     bindProfileEditor(bg,form,profile,syncBrowsers,update);
@@ -116,7 +122,7 @@ function showModal(profile=null,initialPreset=null){
     try{
       const result=await api(profile?'/api/profiles/'+profile.id:'/api/profiles',{method:profile?'PUT':'POST',body});
       bg.remove();queryText=deviceFilter='';archiveMode=false;
-      profileTableState.os=profileTableState.tag='';
+      onlyPinned=false;profileTableState.os=profileTableState.tag='';
       profileTableState.checked.clear();profileTableState.confirm=false;
       const id=Number(result.id),target=f.get('assignTo');
       if(target){

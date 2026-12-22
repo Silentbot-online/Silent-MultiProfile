@@ -23,7 +23,7 @@ async function check(path, expectedStatus, contentType, verify) {
   }
 }
 await check('/', 200, 'text/html', body => body.includes('Silent MultiProfile'));
-for(const path of ['/login','/register','/forgot','/forgot-password','/reset-password','/verify-email','/resend','/downloads','/dashboard/browsers','/dashboard','/privacy','/terms','/about','/contact'])await check(path,200,'text/html',html=>html.includes('/app.js'));
+for(const path of ['/login','/register','/forgot','/forgot-password','/reset-password','/verify-email','/resend','/downloads','/dashboard/browsers','/dashboard/settings','/dashboard','/privacy','/terms','/about','/contact'])await check(path,200,'text/html',html=>html.includes('/app.js'));
 await check('/app.js', 200, 'javascript', body => body.includes('Silent MultiProfile'));
 await check('/api/live', 200, 'application/json', body => JSON.parse(body).ok === true);
 const release=await getRelease();
@@ -38,6 +38,16 @@ for(const file of release.files){
     body.length===file.bytes&&createHash('sha256').update(body).digest('hex')===file.sha256);
 }
 await check('/api/not-an-endpoint', 404, 'application/json', body => Boolean(JSON.parse(body).error));
+await check('/api/account/profile-tools',401,'application/json',body=>Boolean(JSON.parse(body).error));
+await check('/api/account/network-references',401,'application/json',body=>Boolean(JSON.parse(body).error));
+await check('/dashboard/devices',200,'text/html',body=>body.toString().includes('app.js'));
+await check('/api/connection',200,'application/json',(body,headers)=>{
+  const value=JSON.parse(body);
+  if(['peer','relay','local','unavailable'].includes(value.source))console.log('Connection report type',value.source);
+  return headers.get('cache-control')?.includes('no-store')&&['peer','relay','local','unavailable'].includes(value.source)&&
+    (value.source==='unavailable'?value.address===null:typeof value.address==='string'&&value.address.length>0);
+});
+await check('/api/account/preferences', 401, 'application/json', body => Boolean(JSON.parse(body).error));
 await check('/api/me', 401, 'application/json', body => Boolean(JSON.parse(body).error));
 await check('/api/health', degraded ? 503 : 200, 'application/json', body => JSON.parse(body).ok === !degraded);
 if (failed) process.exitCode = 1;

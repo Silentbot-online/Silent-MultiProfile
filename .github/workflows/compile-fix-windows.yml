@@ -1,0 +1,19 @@
+name: Compile Windows app fix
+on:
+  push:
+    branches: ['fix/open-selected-browser']
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - shell: pwsh
+        working-directory: portal
+        run: ./windows/build.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-fix-build
+          path: portal/windows/dist/*.exe

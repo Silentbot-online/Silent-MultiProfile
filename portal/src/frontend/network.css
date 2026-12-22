@@ -1,0 +1,26 @@
+.network-panel{margin-top:18px}
+.network-panel .net-observed,.network-panel .net-actions,.network-panel .net-item{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.network-panel .net-observed{background:#0b1529;padding:16px;border-radius:12px;justify-content:space-between}
+.network-panel .net-observed span,.network-panel .net-item span{min-width:0;overflow-wrap:anywhere}
+.network-panel small{display:block;margin:4px 0;color:#b0c1da;font-size:13px}
+#net-address{font:600 17px/1.6 ui-monospace,monospace}
+.network-panel .net-actions{margin:12px 0}
+.network-panel .net-actions a{color:#9fe3da}
+.network-panel .net-fields{margin:22px 0 12px;padding:0;min-width:0;border:0}
+.network-panel legend{font-weight:650;font-size:17px;margin-bottom:8px}
+.network-panel .net-fields>label{display:block;margin:12px 0;color:#dfe8fa;font-size:14px}
+.network-panel .field{width:100%;margin-top:8px}
+.network-panel .net-list{max-height:320px;overflow-y:auto;overscroll-behavior:contain;border:1px solid #384867;border-radius:12px;background:#0a1326}
+.network-panel .net-item{padding:12px;margin:0;display:grid;grid-template-columns:22px minmax(0,1fr) minmax(115px,35%);font-size:14px;cursor:pointer;line-height:1.5}
+.network-panel .net-item:has(:checked){background:#1b3450}
+.network-panel .net-item+.net-item{border-top:1px solid #243451}
+.network-panel .net-item input[type=checkbox]{appearance:auto;accent-color:#80ded1;width:18px;height:18px;margin:0}
+.network-panel .net-item code{font-size:13px;color:#cbdbff;overflow-wrap:anywhere}
+.network-panel [data-result=success]{color:#98eddb}
+.network-panel [data-result=warning]{color:#ffc5a3}
+.network-panel :focus-visible{outline:3px solid #83ecda;outline-offset:2px}
+#net-confirm{border-left:3px solid #8fdcdb;padding:6px 12px;background:#0b162c;border-radius:6px;overflow-wrap:anywhere}
+#net-status,#net-count{font-size:14px}
+@media(max-width:650px){.network-panel .net-item{grid-template-columns:22px minmax(0,1fr);gap:2px 10px}.network-panel .net-item span:last-child{grid-column:2}.network-panel .net-actions{gap:8px}.network-panel .btn{font-size:13px}}
+
+.shell .pt-network{display:inline-flex;align-items:center;min-height:38px;padding:6px 12px;font-weight:600;background:#dbe7ff;color:#213362;border-radius:8px;text-decoration:none}

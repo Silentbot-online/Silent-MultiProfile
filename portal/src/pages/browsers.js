@@ -143,7 +143,7 @@ function launchInstructions(p){
       <span>${profileID(p.id)} · ${esc(p.browser)} · ${esc(prettyOS(p.os))} · ${esc(p.device_type)}</span></div></div>
       <p>${desktopPortal()?'Open in app uses Edge WebView2. Choose browser setup below for a separate installation on the target device.':!link?'This browser and platform are not listed together. Edit the profile to choose a supported pair.':windows?'In the Windows app, sign in and choose Open in app. Each saved profile uses its own local Edge WebView2 folder. Browser setup manages Windows installations separately.':'On the target device, install or update this browser and sign into the portal there. Use Open homepage from that browser. It shares existing storage. Use Back to return.'}</p>
       <div class="setup-links">${vendorLink(link,'',p.browser,p.os)}${windows?'<a class="setup-link" href="/downloads#launcher">Windows launcher</a>':''}
-      <a class="setup-link" href="/dashboard/profiles">Manage profiles</a>${openLink(p)}</div></div>`;
+      <a class="setup-link" href="/dashboard/devices?profiles=${Number(p.id)}#network">Check connection for ${profileID(p.id)}</a><a class="setup-link" href="/dashboard/profiles">Manage profiles</a>${openLink(p)}</div></div>`;
 }
 function catalogMatches(system='',query=''){
   const term=query.trim().toLowerCase();

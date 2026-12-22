@@ -14,7 +14,7 @@ function profileEditorMarkup(profile,here,selector){
           <button class="mp-secondary" type="button" id="config-toggle" aria-controls="config-pool" aria-expanded="false">${svg('search')} Browse configurations</button>
         </div>
         <div id="config-pool" hidden></div>
-        <div class="presets" role="group" aria-label="Device presets">${quickDevices.map(([name],i)=>`<button type="button" data-preset="${i}">${esc(name)}</button>`).join('')}</div>
+        <div class="presets" role="group" aria-label="Device presets">${profilePresets().map(([name],i)=>`<button type="button" data-preset="${i}">${esc(name)}</button>`).join('')}</div>
         <div class="choices">${selector('Device type','device_type',deviceTypes,here?.kind==='Phone'?'phone':here?.kind==='Tablet'?'tablet':'desktop')}${selector('Platform','os',platforms,here?.system==='macOS'?'MacOS':here?.system)}${selector('Browser','browser',browsers,here?.browser)}</div>
         <div class="profile-recommend" id="recommend" aria-live="polite"></div>
       </section>
@@ -22,7 +22,9 @@ function profileEditorMarkup(profile,here,selector){
         <div><label>Assign on save<select class="field" name="assignTo"><option value="">${profile?'Keep current assignments':'Save without assigning'}</option>${deviceChoices()}</select></label>
         <p class="form-help">Refresh the selected device to see its new assignment. Only the person at that device can open a browser.</p></div>
         <div><label>Notes<textarea class="field" rows="3" maxlength="2000" name="notes" aria-describedby="profile-tag-help" placeholder="Project details or reminders">${esc(profile?.notes)}</textarea></label>
-        <p class="form-help" id="profile-tag-help">Add tags like #client or #design to filter profiles. Separate tags with spaces.</p></div>
+        <div class="edit-tags"><label for="new-tag">Tags</label><div><input type="text" class="field" id="new-tag" placeholder="#project" aria-describedby="profile-tag-help" autocomplete="off">
+        <button type="button" id="add-tag">Add tag</button></div><div id="note-tags"></div></div>
+        <p class="form-help" id="profile-tag-help" role="status">Tags are stored in notes. Select a tag to remove it.</p></div>
       </section>
       <div class="mp-footer"><span id="modal-error" role="alert"></span>
       <div class="mp-buttons"><button type="button" id="reset-profile">Reset</button>
@@ -33,7 +35,7 @@ function profileEditorMarkup(profile,here,selector){
     </form>`;
 }
 function availableConfigurations(){
-  const results=quickDevices.map(([label,kind,os,browser])=>({label,kind,os,browser,source:'Preset'}));
+  const results=profilePresets().map(([label,kind,os,browser])=>({label,kind,os,browser,source:'Preset'}));
   for(const session of devices){
     const os=session.system==='macOS'?'MacOS':session.system;
     const kind=String(session.kind||'').toLowerCase(),browser=session.browser;
@@ -67,9 +69,37 @@ function bindProfileEditor(bg,form,profile,syncBrowsers,update){
     syncBrowsers();if(brand&&browserSource(brand,system))browser.value=brand;
     update();hide();browser.focus();
   };
+  const tagInput=bg.querySelector('#new-tag'),note=form.elements.notes;
+  const chips=bg.querySelector('#note-tags'),hint=bg.querySelector('#profile-tag-help');
+  function listTags(){
+    chips.innerHTML=[...profileTags(note.value)].map(([key,label])=>`<button type="button" data-note-tag="${esc(key)}" aria-label="Remove #${esc(label)}">#${esc(label)} ×</button>`).join('');
+    hint.textContent='Tags are stored in notes. Select a tag to remove it.';
+  }
+  function appendTag(){
+    const label=bulkTagLabel(tagInput.value);
+    if(!label){hint.textContent='Use a tag of 1–48 letters, numbers, underscores or hyphens. Start with a letter or number.';tagInput.focus();return false;}
+    if(!profileTags(note.value).has(label.toLowerCase().normalize('NFC'))){
+      const value=note.value+(note.value&&!/\s$/u.test(note.value)?' ':'')+'#'+label;
+      if(value.length>note.maxLength){hint.textContent='There is no space for this tag. Shorten the notes first.';return false;}
+      note.value=value;
+    }
+    tagInput.value='';listTags();return true;
+  }
+  note.oninput=listTags;listTags();
+  bg.querySelector('#add-tag').onclick=appendTag;
+  tagInput.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();appendTag();}};
+  chips.onclick=e=>{
+    const btn=e.target.closest('[data-note-tag]');if(!btn)return;
+    note.value=note.value.replace(/(^|\s)#([\p{L}\p{N}][\p{L}\p{M}\p{N}_-]{0,47})(?![\p{L}\p{M}\p{N}_-])/gu,
+      (all,gap,tag)=>tag.toLowerCase().normalize('NFC')===btn.dataset.noteTag?(gap===' '?'':gap):all);
+    listTags();tagInput.focus();
+  };
+  form.addEventListener('submit',e=>{
+    if(tagInput.value.trim()&&!appendTag()){e.preventDefault();e.stopImmediatePropagation();}
+  },true);
   const reset=bg.querySelector('#reset-profile');
   reset.onclick=()=>{
-    form.reset();
+    form.reset();listTags();
     device_type.value=initial.type;os.value=initial.platform;
     syncBrowsers(true);browser.value=initial.brand;
     if(!browser.value&&!profile)syncBrowsers();

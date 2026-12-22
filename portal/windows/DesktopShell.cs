@@ -362,7 +362,7 @@ internal sealed class DesktopShell : Form
             var core=portal.CoreWebView2;
             core.WebMessageReceived += PortalMessage;
             await core.AddScriptToExecuteOnDocumentCreatedAsync(
-                "if(window===window.top&&location.origin==='https://multiprofile.silentbot.online'){Object.defineProperty(window,'__SMP_DESKTOP__',{value:true});}");
+                "if(window===window.top&&location.origin==='https://multiprofile.silentbot.online'){Object.defineProperty(window,'__SMP_DESKTOP__',{value:true});Object.defineProperty(window,'__SMP_NATIVE_LAUNCH__',{value:true});}");
             if (IsDisposed || portal==null) return;
             core.NavigationCompleted += (s,e)=> {
                 if (e.IsSuccess && IsPortal(core.Source)) Note("Workspace    /    multiprofile.silentbot.online");
@@ -407,7 +407,22 @@ internal sealed class DesktopShell : Form
             return;
         }
         long account,id;string url;
+        if (value.StartsWith("open:",StringComparison.Ordinal)) {
+            var f=value.Split(new[]{':'},5);
+            if (f.Length==5 && ParseProfile("profile:"+f[1]+":"+f[2]+":"+f[4],out account,out id,out url)) OpenInstalled(f[3],account,id,url);
+            return;
+        }
         if (ParseProfile(value,out account,out id,out url)) ShowProfile(account,id,url);
+    }
+    void OpenInstalled(string name,long account,long id,string url)
+    {
+        try {
+            var found=Browser.Detect().Find(b=>b.Name==name);
+            if (found==null) { Note(name+" was not found on this PC. Install it or choose another browser.",true); return; }
+            found.Launch(account,id,url=="about:blank"?"":url,0,0);
+            Note("Opened the profile in "+name+".",false);
+        }
+        catch { Note("Unable to open "+name+". Refresh the browser list and try again.",true); }
     }
     void DisposeProfile()
     {

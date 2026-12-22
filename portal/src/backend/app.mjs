@@ -1,7 +1,10 @@
+import {handleProfileTools} from '../services/profile-tools.mjs';
 import {mfaRoutes,handleMfa,mfaInfo,sessionMatches,verifyFactor,endEnrollment,cancelPending,canReset} from '../services/mfa.mjs';
 import {getRelease,sendDownload} from '../services/releases.mjs';
 import {handleDevice,isDeviceRoute,newState,readSession,parseState} from '../services/devices.mjs';
 import {handleAccount,accountName} from '../services/account.mjs';
+import {connectionReport,handleNetworkReference} from '../services/network-reference.mjs';
+import {handlePreferences} from '../services/preferences.mjs';
 import {handleProfile,isProfileRoute} from '../services/profiles.mjs';
 import {randomUUID} from 'node:crypto';
 import { readFile } from 'node:fs/promises';
@@ -154,6 +157,11 @@ async function handleApi(req,res,url){
     if(!originBase || (origin && origin!==originBase))return response(res,403,{error:'Origin rejected'});
     if(!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type']||''))return response(res,415,{error:'JSON required'});
   }
+  if(p==='/api/connection'&&method==='GET'){
+    if(url.search)return response(res,400,{error:'This check only reports your own request.'});
+    res.setHeader('Cross-Origin-Resource-Policy','same-origin');
+    return response(res,200,connectionReport(req));
+  }
   if(p==='/api/releases'&&method==='GET')return response(res,200,await getRelease());
   if(p==='/api/live'&&method==='GET')return response(res,200,{ok:true,status:'alive',release:'1.1.0'});
   if(p==='/api/health'&&method==='GET'){
@@ -258,7 +266,10 @@ async function handleApi(req,res,url){
   }
   const isAccount=(method==='GET'&&p==='/api/account/activity')||(method==='PUT'&&p==='/api/account')||(method==='POST'&&p==='/api/account/password');
   const factorRequest=method==='POST'&&mfaRoutes.has(p);
-  const known=isAccount||factorRequest||isDeviceRoute(p,method)||isProfileRoute(p,method)||(method==='GET'&&['/api/me','/api/admin/stats'].includes(p))||(method==='POST'&&p==='/api/logout');
+  const preferences=p==='/api/account/preferences'&&['GET','PUT'].includes(method);
+  const networkRefs=p==='/api/account/network-references'&&['GET','PUT'].includes(method);
+  const profileTools=p==='/api/account/profile-tools'&&['GET','PUT'].includes(method);
+  const known=profileTools||networkRefs||preferences||isAccount||factorRequest||isDeviceRoute(p,method)||isProfileRoute(p,method)||(method==='GET'&&['/api/me','/api/admin/stats'].includes(p))||(method==='POST'&&p==='/api/logout');
   if(!known)return response(res,404,{error:'Unknown endpoint'});
   const user=await getAuth(req);
   if(!user||req.headers['x-portal-account']!==undefined&&req.headers['x-portal-account']!==String(user.user_id))return response(res,401,{error:'Authentication required'});
@@ -268,6 +279,14 @@ async function handleApi(req,res,url){
   }
   if(p==='/api/me'&&method==='GET')return response(res,200,{user:{id:user.user_id,email:user.email,name:user.full_name,role:user.role,...await mfaInfo(user)}});
   const ctx={p,method,req,res,user,url,readJson,response,clearSession};
+  if(networkRefs){
+    if(method==='PUT'&&!throttle(req,res,p+':'+user.user_id))return;
+    return handleNetworkReference(ctx);
+  }
+  if(profileTools||preferences){
+    if(method==='PUT'&&!throttle(req,res,p+':'+user.user_id))return;
+    return profileTools?handleProfileTools(ctx):handlePreferences(ctx);
+  }
   if(factorRequest){
     if(!throttle(req,res,p+':'+user.user_id))return;
     return handleMfa(ctx);
@@ -289,7 +308,7 @@ async function handleApi(req,res,url){
   }
   return response(res,404,{error:'Unknown endpoint'});
 }
-const pages=new Set(['/', '/index.html','/register','/login','/forgot','/forgot-password','/reset-password','/verify-email','/resend','/resend-verification','/dashboard','/dashboard/devices','/dashboard/account','/dashboard/profiles','/dashboard/admin','/dashboard/browsers','/downloads','/dashboard/activity','/privacy','/contact','/about','/terms']);
+const pages=new Set(['/', '/index.html','/register','/login','/forgot','/forgot-password','/reset-password','/verify-email','/resend','/resend-verification','/dashboard','/dashboard/devices','/dashboard/account','/dashboard/profiles','/dashboard/admin','/dashboard/browsers','/downloads','/dashboard/activity','/dashboard/settings','/privacy','/contact','/about','/terms']);
 const safeFiles=new Set(['/silentbot.png','/logo.svg','/manifest.json','/icon-192.png','/icon-512.png','/touch-180.png','/app.js','/style.css','/favicon.svg','/manifest.webmanifest','/robots.txt','/sitemap.xml']);
 const mime={'.json':'application/manifest+json','.png':'image/png','.xml':'application/xml; charset=utf-8','.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml','.webmanifest':'application/manifest+json','.txt':'text/plain; charset=utf-8'};
 async function staticPage(req,res,p){
