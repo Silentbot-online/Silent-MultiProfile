@@ -1,6 +1,6 @@
 # Silent MultiProfile 1.1.0 · Capability and test record
 
-[Live site](https://multiprofile.silentbot.online/) · [Downloads](https://multiprofile.silentbot.online/downloads) · [Release files](https://github.com/Silentbot-online/Silent-MultiProfile/tree/d2a40a559b2fa8b9a383c727e46e2eb721f636e6) · [Installation guide](BROWSER-CENTER.md)
+[Live site](https://multiprofile.silentbot.online/) · [Downloads](https://multiprofile.silentbot.online/downloads) · [Release files](https://github.com/Silentbot-online/Silent-MultiProfile/tree/ecdd8f1e795d07fca118b62514892c9e7b24b2c6) · [Installation guide](BROWSER-CENTER.md)
 
 ## What is available
 
@@ -13,19 +13,37 @@
 | Windows workspace | The unsigned x64 preview opens the portal and one Edge WebView2 profile in the same window. Profile folders are local to the Windows user and separated by portal account and profile. | Sign in, choose a saved profile, then choose **Open in app**. Return with **Workspace**, resume with **Profile view**, or choose **Close profile**. |
 | Browser setup | Scan installed versions and request WinGet installation or updates for Chrome, Edge, Brave, Opera, Firefox and the WebView2 runtime. | Choose **Browser setup**, select a package, check its version and review any prompts before installation. Use **Rescan PC** to confirm the installed version. |
 | Mobile and other platforms | Six platform filters and seven browser entries. The web directory links to publishers. The desktop app shows platform-specific instructions. Safari and Samsung Browser require manual setup. | Use the phone or tablet itself to install, update and open its browser. A smaller desktop window only changes layout. |
+| Workspace settings | Account-level starting page, quick profile preset, sorting, density, motion, shortcut and export preferences. | Open **Settings**, save a change, then open a new workspace page on another signed-in device. |
+| Built-in add-ons | Profile review checks metadata locally. The download checker hashes a selected file locally and compares it with the portal manifest. | Disable or re-enable each add-on under Settings. Use the Windows source ZIP to check a release. |
+| Desktop controls | The Windows user can save zoom, private browsing by default and optional profile closure when returning to Workspace. | Use the desktop Settings sidebar to preview choices and save, revert or restore defaults. |
+| Connection checks | Devices shows an on-demand IP report and supports comparison with a saved expected IP for 1–20 owned profiles. Browsing continues on the device's existing network. | Select profile IDs, save a comparison address, then run Check my IP. Select the IDs again to edit or clear. |
 | Team and privacy controls | User-level authorization and account activity are available. A separate OS account is advisable when people share a PC. | Keep sign-ins private. Do not transfer cookies, authentication codes or credentials through profiles. |
 
-## Verification on December 22, 2026
+## Release evidence
 
-The public version remains 1.1.0. The [immutable release files](https://github.com/Silentbot-online/Silent-MultiProfile/tree/d2a40a559b2fa8b9a383c727e46e2eb721f636e6) have new digests. Compare your installer to [BROWSER-CENTER-SHA256SUMS.txt](BROWSER-CENTER-SHA256SUMS.txt) before choosing **Repair or update**. The replacement setup EXE has SHA-256 `9ed8fa6874f4e3006ce876b17eb35d09c7fdeb8aa8f2a1aad9cad470dfe3c88e`.
+[Build and test run](https://github.com/Silentbot-online/Silent-MultiProfile/actions/runs/50990507349) · [Checksums](https://github.com/Silentbot-online/Silent-MultiProfile/blob/ecdd8f1e795d07fca118b62514892c9e7b24b2c6/BROWSER-CENTER-SHA256SUMS.txt) · [Roadmap](portal/ROADMAP.md)
 
-- [Build and installer checks](https://github.com/Silentbot-online/Silent-MultiProfile/actions/runs/50983525173) passed all ten jobs. The release passed 61 Node tests, including profile handling and desktop message validation. Chrome tested desktop, tablet and two phone widths. Desktop and phone-width tests exercised registration, email verification, MFA, backup access, password reset, profile editing, tags, CSV export and device assignment with isolated MySQL and captured mail.
-- Disposable Windows runners tested installer cancellation, clean installation, upgrade from the previous 1.1.0 build, opening, repair and removal. Separate browser tests used the retained native launch code with local fixtures for Chrome, Edge, Firefox, Opera and Brave. Only WebView2 runs embedded inside the app.
-- The complete source ZIP contained 137 files. The 89 files in the Node deployment ZIP matched their source entries byte for byte. Hostinger staging checked the database in isolation and exited with code 0. Production accepted the identical ZIP. Startup checks passed for database schema, SMTP connectivity and release files. Live mailbox delivery was not tested in this release.
-- [Independent release verification](https://github.com/Silentbot-online/Silent-MultiProfile/actions/runs/50984549581) passed all five jobs. It checked 24 public routes and responses, compared JS and CSS on five pages and exercised the archive in Firefox and WebKit at four widths. Windows fetched all three live downloads, verified their digests and launched the portable app. The WebView2 diagnostic checked the public portal, setup navigation, returning to the workspace and opening and closing a separate unprivileged view.
-- The Windows runner queried the six packages in the app. A separate WinGet check downloaded all six and validated publisher signatures. These checks do not establish that every interactive installer or upgrade will complete on every PC. Windows policy, installed versions and publisher prompts still apply.
+Build a920de37cae9da16eaa1d7206e1e88b029359231 produced the artifacts at ecdd8f1e795d07fca118b62514892c9e7b24b2c6. The version stays at 1.1.0. Identify the release by its checksum.
 
-No production database restore or schema migration was performed. See [rollback instructions](portal/DEPLOYMENT.md). The portal keeps its existing home and login designs.
+| Check | Result |
+| --- | --- |
+| Portal build | All 72 Node tests passed. The workflow validated the 149-file source archive. The checked Hostinger bundle has 100 entries, including the Windows downloads. |
+| Browser workflows | Chrome layout checks passed at four viewport sizes. Desktop and phone workflows exercised verification with captured mail, sign-in, MFA and recovery, profile changes, account settings, private CSV export, download comparison, multi-ID save, IPv6 editing, cancellation and clearing. |
+| Windows | The build extracted the embedded portal icon from both executables. Clean setup, upgrade, uninstall, WebView2, Windows settings and WinGet queries passed on CI runners. Chrome, Edge, Brave, Firefox and Opera each passed the separate browser reopen test. |
+| Isolated Hostinger staging | Deployment `01a29c74-1949-734b-9485-f48c74784b90` passed HTTPS and the isolated MySQL and mail-capture suite with exit code 0. Single and bulk network reference changes, IPv6, clearing, CSRF rejection and cross-account rejection without partial writes passed. |
+| Live Hostinger | Deployment `01a29c75-0285-7039-85f8-78e20e023051` passed schema, SMTP, download package and public HTTPS checks with bundle `58a8f40b2230`. Production readiness checks do not verify delivery to a recipient’s inbox. |
+
+## File integrity
+
+| File | SHA-256 |
+| --- | --- |
+| Silent-MultiProfile-Browser-Center-Source.zip | `dbcab2896e5c1294049c911bd197c0f5c9e7f7c350f2ba895a475fdfcedcc9e7` |
+| MultiProfile-1.1.0-Browser-Center-Hostinger.zip | `ea57640373ffeb061be5e33ff636c144e2d9da3182d06b8ee010eb90a76ea46e` |
+| portal-windows-source-1.1.0.zip | `fb77726a3e70119f9ce902bfa99d45afb05066cf3bf611fdb98d5bf23bf3d8b9` |
+| portal-windows-preview-1.1.0.zip | `042a73b9bce7184921662d98ded2c87adb067f9c03f1655aaa94132251ab502a` |
+| Silent-MultiProfile-Setup-1.1.0.exe | `dc0ae0f977d66c6906b125d1e5488c86e2159631fb4f531a87c5790c0ef61331` |
+
+Expected addresses are optional account data. The connection check reports what the portal observes for the current request. A relay may show a gateway. An address comparison cannot establish the origin of a device, control another device or confirm a particular route. The browser keeps the current network. Only manually saved references are persisted by this feature. Both new settings and network reference tables are created on demand. No production database restore was performed.
 
 ## Remaining work
 

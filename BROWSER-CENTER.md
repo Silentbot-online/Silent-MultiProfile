@@ -24,10 +24,41 @@ Visit [Downloads](https://multiprofile.silentbot.online/downloads). The **unsign
 1. Choose **Workspace**. Sign in or register. Check your mailbox for verification and recovery. If you enabled two-step sign-in, use your authenticator or a recovery code.
 2. Under **Profiles**, choose **New profile**. Enter a name and select a platform and browser. A homepage is optional in the desktop app. Assign a device if needed. Choose **Save** or **Save & open in app**.
 3. For an existing entry choose **Open in app**. The top bar shows the current site. Enter an address in the bottom bar and choose **Go**. Use **Back** and **Reload** inside the view.
-4. Choose **Workspace** to return, or **Profile view** to resume. Opening another profile replaces the current view. Use **Close profile** and sign out before leaving a shared PC.
+4. Choose **Workspace** to return, or **Profile view** to resume when close-on-return is off. Opening another profile replaces the current view. Use **Close profile** and sign out before leaving a shared PC.
 5. **Settings** adjusts reading size and offers private browsing for the next profile. Check services, reload the workspace, review the runtime and open the downloads page there. Save edits before reloading or navigating away.
 
 In-app profiles use Edge WebView2 with separate local folders by account and profile. Browser preferences organize profiles. They do not swap the embedded engine, run a mobile OS, add browser extensions or copy existing sign-ins into the app.
+
+## Configure your workspace
+
+Sign in and choose [Settings](https://multiprofile.silentbot.online/dashboard/settings) in the workspace. Use **Save settings** after making changes. **Revert** discards your edits. **Restore defaults** previews the original choices and takes effect only after saving.
+
+| Area | Workflow | Scope |
+| --- | --- | --- |
+| Startup | Select the first page after sign-in. A direct link to another dashboard page takes priority. | Account |
+| New profiles | Select a device preset, enable Quick and create a new profile. Disable Quick to choose manually. | Account, with temporary toolbar overrides |
+| Profile order | Choose name, creation or modification order. Adjust the current view using Sort. | Account |
+| Layout | Choose Compact or Comfortable and follow device motion settings or reduce animation. | Signed-in pages only |
+| Overview shortcuts | Show or hide quick links to browser setup, add-ons and account security. | Account |
+| Private profile exports | Blank homepages and notes in new CSV exports. Names and device preferences remain visible. Earlier files stay unchanged. | Account |
+| Profile review | Expand Profile review in Overview or Profiles and edit an entry. The tool checks names and browser choices locally. A homepage is optional. | Active profiles in this account |
+| Download checker | Select a downloaded setup EXE, portable ZIP or Windows source ZIP inside Settings. Compare it with the current release. No selected file is uploaded. | Current device |
+| Windows reading size | Open the Windows sidebar Settings and set reading size, then save. | Windows user |
+| Windows privacy | Choose private browsing by default or close the profile when returning to Workspace. Save settings. A private session does not erase old data or downloaded files. | Windows user |
+
+The add-ons are included with the app. There is no third-party code loader. Open a new dashboard page on a second device to retrieve saved choices. Concurrent saves are checked against a revision. If a newer change is detected, reload the latest settings and apply your edits again.
+
+If the settings service is unavailable, sign-in can continue. Until it recovers new profile exports omit notes and homepages. A release checksum confirms the selected bytes match the server copy. It cannot replace a Windows publisher signature.
+
+## Device connection checks
+
+1. Open **Devices**, then **Connection check**. Choose **Check my IP** for a new reading from the portal. The time and source are shown. A hosting relay can report a gateway. A local or unavailable result cannot establish a public IP. Comparisons are informational.
+2. Choose profiles with the checkboxes or enter IDs such as P-0001, P-0002 and choose **Select IDs**. From **Profiles**, select up to 20 active rows and choose **IP check** to carry over those IDs. From a browser setup card use the connection link for a single profile.
+3. Enter one expected IPv4 or IPv6 address, or choose **Use checked IP** when available. Choose **Save expected IP**, review the profile IDs and confirm. The account stores the expected address. No observed address is saved automatically by this tool. The tool never probes a destination or changes the network path.
+4. Choose **Check my IP** after changing networks. All rows compare with this device’s latest request. For another device, sign in and check there. To edit or clear, select the desired IDs again. The close and archive workflows preserve references. Clear references before archiving if you want to remove them.
+5. To open a single selected profile, choose **Open in app** on Windows. The profile continues to use the computer’s network connection. Prefer the device’s network controls when you need to change connections.
+
+The installer and Windows app now use the web portal icon. Choose the installer with the matching checksum, close the running application and use **Repair or update** when upgrading. Windows can cache the old shortcut artwork.
 
 ## Manage software in the same window
 
