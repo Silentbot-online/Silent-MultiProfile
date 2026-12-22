@@ -144,7 +144,7 @@ function showPublicInfo(){
   if(current==='/'&&root&&document.querySelector?.('.landing-hero')){
     document.querySelector('.landing-hero').insertAdjacentHTML('afterend',showcaseMarkup());
     bindShowcase();
-    if(['#showcase','#downloads','#roadmap','#features','#authentication','#verification','#profiles-devices','#communication','#administration','#maintenance'].includes(location.hash)){
+    if(['#showcase','#downloads','#roadmap','#features','#authentication','#verification','#profiles-devices','#communication','#administration','#maintenance','#network-management','#platforms'].includes(location.hash)){
       document.getElementById(location.hash.slice(1))?.scrollIntoView();
     }
   }
@@ -154,6 +154,6 @@ function showPublicInfo(){
     const [title,content]=page;
     document.title=title+' | Silent MultiProfile';
     document.querySelector('.landing-hero').innerHTML='<div class="info"><h1>'+title+'</h1>'+content+'<a href="/">Return to Homepage</a></div>';
-    document.querySelector('#features').remove();document.querySelector('.join').remove();
+    for(const selector of ['#features','#network-management','#platforms','.join'])document.querySelector(selector)?.remove();
   }
 }
