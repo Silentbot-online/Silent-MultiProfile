@@ -27,7 +27,7 @@ test('actual HTTP app serves assets, never leaks backend and validates requests'
   const {child,url,fetch}=await launch();
   try{
     let r=await fetch(url+'/');assert.equal(r.status,200);assert.match(r.headers.get('content-type'),/text\/html/);assert.match(await r.text(),/Digital Identity Management/);
-    for(const route of ['/login','/register','/forgot','/resend','/forgot-password','/reset-password','/verify-email','/resend-verification','/login/','/dashboard/devices','/dashboard/profiles','/dashboard/account','/dashboard/admin','/dashboard/activity','/privacy','/terms','/about','/contact']){r=await fetch(url+route);assert.equal(r.status,200);assert.match(r.headers.get('content-type'),/text\/html/);}
+    for(const route of ['/login','/register','/forgot','/resend','/forgot-password','/reset-password','/verify-email','/resend-verification','/login/','/dashboard/devices','/dashboard/profiles','/dashboard/account','/dashboard/admin','/dashboard/activity','/dashboard/settings','/privacy','/terms','/about','/contact']){r=await fetch(url+route);assert.equal(r.status,200);assert.match(r.headers.get('content-type'),/text\/html/);}
     r=await fetch(url+'/style.css');assert.equal(r.status,200);assert.match(r.headers.get('content-type'),/text\/css/);
     r=await fetch(url+'/app.js');assert.equal(r.status,200);assert.match(r.headers.get('content-type'),/javascript/);
     r=await fetch(url+'/dashboard');assert.equal(r.status,200);assert.match(r.headers.get('content-type'),/text\/html/);
@@ -57,7 +57,7 @@ test('actual HTTP app serves assets, never leaks backend and validates requests'
     for(const path of ['/downloads/portal-missing.zip','/downloads/manifest.json','/windows/Browser.cs','/downloads/portal-1.1.0.exe','/downloads/Silent-MultiProfile-Setup-1.1.0.exe.bak','/downloads/Silent-MultiProfile-Setup-1.0.0.exe'])assert.equal((await fetch(url+path)).status,404);
     assert.equal((await fetch(url+'/downloads/Silent-MultiProfile-Setup-1.1.0.exe',{method:'POST'})).status,405);
     for(const path of ['/package.json','/unknown','/database/schema.sql','/scripts/migrate.mjs'])assert.equal((await fetch(url+path)).status,404);
-    for(const path of ['/api/me','/api/admin/stats','/api/profiles','/api/devices','/api/auth/sessions','/api/profiles?archived=1','/api/account/activity'])assert.equal((await fetch(url+path)).status,401);
+    for(const path of ['/api/me','/api/account/preferences','/api/admin/stats','/api/profiles','/api/devices','/api/auth/sessions','/api/profiles?archived=1','/api/account/activity'])assert.equal((await fetch(url+path)).status,401);
     for(const path of ['/api/auth/verify-email','/api/auth/reset-password','/api/auth/login']){
       r=await fetch(url+path,{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
       assert.equal(r.status,400);

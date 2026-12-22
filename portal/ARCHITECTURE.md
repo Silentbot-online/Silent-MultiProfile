@@ -1,5 +1,7 @@
 # Silent MultiProfile architecture
 
+The signed-in /dashboard/settings page uses a separate preferences service. The client applies account choices when a workspace loads and uses an allowlisted sign-in destination. Settings never contain URLs or credentials. A composite key binds settings to both numeric account ID and UUID. Server-side transactions recheck the session and account before saving. The optional download checker calls /api/releases and compares a local SHA-256 digest without uploading the file.
+
 The Node entry point is `src/backend/index.mjs`. The HTTP handler in `src/backend/app.mjs` routes JSON requests and serves an explicit list of Vite assets from `dist`. The browser UI comes from `src/frontend`, `src/pages` and `src/components`. Build with `npm run build` before starting the server.
 
 ```mermaid
@@ -28,6 +30,8 @@ JSON requests that change state require `Content-Type: application/json`. Use th
 | POST | /api/forgot | email |
 | POST | /api/reset | token, password, plus an unused backup code if enrolled |
 | GET | /api/me | Signed-in account |
+| GET | /api/account/preferences | Account-scoped settings and revision, defaults if absent |
+| PUT | /api/account/preferences | Validate all ten choices plus revision, return 409 on conflicts and audit successful changes |
 | POST | /api/logout | End current session |
 | PUT | /api/account | name |
 | POST | /api/account/password | currentPassword, password. Signs out all sessions |

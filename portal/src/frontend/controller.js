@@ -183,8 +183,8 @@ function render(){
   if(!me)return authScreen('login');
   const title=({overview:'Dashboard',profiles:'Profile management',browsers:'Browser setup',account:'Account & security'})[view]||sections[view];
   document.title=title+' | Silent MultiProfile';
-  const content={overview,profiles:profileList,account,devices:deviceList,browsers:setupPage,activity:activityView,admin:()=>'<div id="admin-region" class="loading">Loading administration…</div>'};
-  root.innerHTML=`<div class="shell">${sidebar()}<main class="main"><header class="top"><div><div class="eyebrow">SILENT MULTIPROFILE / ${view.toUpperCase()}</div><h1 tabindex="-1">${title}</h1></div>
+  const content={overview,profiles:profileList,account,devices:deviceList,browsers:setupPage,activity:activityView,settings:settingsPage,admin:()=>'<div id="admin-region" class="loading">Loading administration…</div>'};
+  root.innerHTML=`<div class="shell" data-density="${workspacePrefs.density}" data-motion="${workspacePrefs.motion}">${sidebar()}<main class="main"><header class="top"><div><div class="eyebrow">SILENT MULTIPROFILE / ${view.toUpperCase()}</div><h1 tabindex="-1">${title}</h1></div>
     <div class="actions"><span class="pill">● Signed in</span>${button('logout',svg('logout')+' Sign out')}</div></header>
     <div id="status" aria-live="polite">${notice()}</div>${content[view]()}
     <footer class="footer"><span>© 2026 Silent MultiProfile</span><a href="/downloads">Downloads</a><a href="/privacy">Privacy</a><a href="/contact">Support</a></footer></main></div>`;
@@ -195,6 +195,9 @@ function render(){
   if(view==='admin')void adminView();
   if(view==='account')bindMfaSettings();
   if(view==='activity')bindHistory();
+  if(view==='settings')bindWorkspaceSettings();
+  const activeNav=root.querySelector('.nav [aria-current]');
+  if(activeNav&&activeNav.parentElement.scrollWidth>activeNav.parentElement.clientWidth)activeNav.parentElement.scrollLeft=activeNav.offsetLeft-18;
   if(view==='browsers')bindCatalog();
   if(view==='profiles'||view==='overview')bindProfileTable();
 }
@@ -208,6 +211,7 @@ async function initialize(){
   root.innerHTML='<main class="loading" role="status">Opening your workspace…</main>';
   try{
     const result=await api('/api/me');me=result.user;
+    await readWorkspacePreferences();
     if(view==='admin'&&me.role!=='admin'){view='overview';history.replaceState({},'','/dashboard');}
     await loadView();
   }catch(ex){

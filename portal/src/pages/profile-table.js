@@ -160,7 +160,7 @@ function profileRows(){
   const scope=count?count+' selected':list.length+' shown';
   const batch=`<div class="pt-batch" role="group" aria-label="Bulk actions">
     <span id="pt-export-scope">${state.confirm?verb+' '+count+' selected profile'+(count===1?'':'s')+'?':scope}</span>
-    ${state.confirm?'':`<small id="pt-export-hint">CSV includes notes and homepages.</small>
+    ${state.confirm?'':`<small id="pt-export-hint">${typeof workspacePrefs!=='undefined'&&workspacePrefs.protectExports?'Notes and homepages will be blank.':'CSV includes notes and homepages.'}</small>
     <button type="button" id="pt-export" data-pt-bulk="export" aria-describedby="pt-export-scope pt-export-hint" ${list.length?'':'disabled'}>Export CSV</button>`}
     ${count?`<button type="button" data-pt-bulk="${state.confirm?'apply':'ask'}">${state.confirm?'Confirm':verb+' selected'}</button>
     <button type="button" data-pt-bulk="clear">${state.confirm?'Cancel':'Clear selection'}</button>`:''}</div>`;
@@ -176,7 +176,7 @@ function profileList(){
   state.checked.clear();state.confirm=false;
   const sortChoices=[['updated_at:down','Last modified'],['updated_at:up','Least recently modified'],['created_at:down','Newest first'],['created_at:up','Oldest first'],['name:up','Name A–Z'],['name:down','Name Z–A']];
   const sort=state.sort+':'+(state.descending?'down':'up');
-  return `<div class="section pt-title"><h2>${archiveMode?'Archived':'Saved'} profiles</h2></div><div id="editor"></div>
+  return `<div class="section pt-title"><h2>${archiveMode?'Archived':'Saved'} profiles</h2></div>${typeof reviewPanel==='function'?reviewPanel():''}<div id="editor"></div>
     <div class="pt-panel" id="profile-table-panel">
     <div class="pt-tools">
       ${button('new',svg('plus')+' New profile','','pt-new')}
@@ -274,7 +274,7 @@ function bindProfileTable(){
     if(!action||pending)return;
     if(action==='export'){
       const rows=profileExportRows(matchingProfiles());
-      if(rows.length)downloadProfilesCsv(rows);
+      if(rows.length)downloadProfilesCsv(csvRowsForSettings(rows));
       return;
     }
     if(action==='apply'){void applyProfileSelection(panel);return;}

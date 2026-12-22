@@ -1,5 +1,12 @@
 # Changes
 
+## Workspace settings update, December 22, 2026
+
+- Added account-synced startup, new profile, layout and export choices, plus switchable profile review and local file verification.
+- Added a revision check to prevent silent overwrites and an account activity entry for changes.
+- Windows can retain reading size and opt-in private browsing and close-on-return choices per Windows account.
+- Kept release number 1.1.0. Use the release checksums to distinguish installers.
+
 ## Windows installation update, December 22, 2026
 
 - Added a per-user installer for the existing Windows companion and a portable copy for a user-selected drive.

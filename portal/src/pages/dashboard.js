@@ -2,7 +2,7 @@ function overview(){
   const focus=profileFor(sessionHere());
   return `<section class="hero"><div><p class="eyebrow">${focus?'Selected on this device':'Workspace overview'}</p><h2>${focus?esc(focus.name):'Welcome, '+esc(me.name)+'.'}</h2><p>${focus?esc(focus.homepage||'Edit this profile to add a homepage.'):'Your account is connected. Keep your workspace profiles organized and review your account securely from anywhere.'}</p></div>
     <div class="actions">${focus?openLink(focus)+button('edit','Edit profile',focus.id):button('new','Create profile '+svg('right'),'','primary')}</div></section>
-    <div class="grid quick">${[['profiles','Profiles',profiles.length],['devices','Signed-in browsers',devices.length],['account','Account',me.role==='admin'?'Admin':'Verified']].map(([id,title,value])=>`<a href="${route(id)}" data-nav="${id}" class="card"><span>${svg(id)}${title}</span><strong>${value}</strong>${svg('right')}</a>`).join('')}</div>${profileList()}`;
+    <div class="grid quick">${[['profiles','Profiles',profiles.length],['devices','Signed-in browsers',devices.length],['account','Account',me.role==='admin'?'Admin':'Verified']].map(([id,title,value])=>`<a href="${route(id)}" data-nav="${id}" class="card"><span>${svg(id)}${title}</span><strong>${value}</strong>${svg('right')}</a>`).join('')}</div>${toolsOverview()}${profileList()}`;
 }
 
 function deviceList(){

@@ -1,5 +1,26 @@
 # Silent MultiProfile 1.1.0 release roadmap
 
+## Configure your workspace
+
+Sign in and choose [Settings](https://multiprofile.silentbot.online/dashboard/settings) in the workspace. Use **Save settings** after making changes. **Revert** discards your edits. **Restore defaults** previews the original choices and takes effect only after saving.
+
+| Area | Workflow | Scope |
+| --- | --- | --- |
+| Startup | Select the first page after sign-in. A direct link to another dashboard page takes priority. | Account |
+| New profiles | Select a device preset, enable Quick and create a new profile. Disable Quick to choose manually. | Account, with temporary toolbar overrides |
+| Profile order | Choose name, creation or modification order. Adjust the current view using Sort. | Account |
+| Layout | Choose Compact or Comfortable and follow device motion settings or reduce animation. | Signed-in pages only |
+| Overview shortcuts | Show or hide quick links to browser setup, add-ons and account security. | Account |
+| Private profile exports | Blank homepages and notes in new CSV exports. Names and device preferences remain visible. Earlier files stay unchanged. | Account |
+| Profile review | Expand Profile review in Overview or Profiles and edit an entry. The tool checks names and browser choices locally. A homepage is optional. | Active profiles in this account |
+| Download checker | Select a downloaded setup EXE, portable ZIP or Windows source ZIP inside Settings. Compare it with the current release. No selected file is uploaded. | Current device |
+| Windows reading size | Open the Windows sidebar Settings and set reading size, then save. | Windows user |
+| Windows privacy | Choose private browsing by default or close the profile when returning to Workspace. Save settings. A private session does not erase old data or downloaded files. | Windows user |
+
+The add-ons are included with the app. There is no third-party code loader. Open a new dashboard page on a second device to retrieve saved choices. Concurrent saves are checked against a revision. If a newer change is detected, reload the latest settings and apply your edits again.
+
+If the settings service is unavailable, sign-in can continue. Until it recovers new profile exports omit notes and homepages. A release checksum confirms the selected bytes match the server copy. It cannot replace a Windows publisher signature.
+
 ## Start on Windows
 
 1. Open [Downloads](https://multiprofile.silentbot.online/downloads). Choose **Download setup** to install for the signed-in Windows user. For a folder on D, choose **Portable ZIP** and extract it to a new directory on that drive.

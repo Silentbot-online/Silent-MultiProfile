@@ -68,7 +68,7 @@ function authScreen(mode='login'){
         return;
       }
       if(login||change)clearMfaChallenge(form);
-      if(login){const dest=location.pathname==='/login'?new URLSearchParams(location.search).get('next'):null;location.replace(dashboardRoutes.includes(dest)?dest:'/dashboard');return;}
+      if(login){const dest=location.pathname==='/login'?new URLSearchParams(location.search).get('next'):null;location.replace(await signInTarget(dest));return;}
       error=false;
       linkCode='';
       msg=out.message||(change?'Password changed. Sign in with your new password.':'Email verified. Sign in to continue.');

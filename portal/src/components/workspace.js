@@ -1,5 +1,5 @@
 let devices=[], archived=[], activity=[], archiveMode=false, queryText='', deviceFilter='', confirmAction='', pending=false, revision=0;
-const sections={overview:'Overview',profiles:'Profiles',devices:'Devices',browsers:'Browsers',account:'Account',activity:'Activity',admin:'Administration'};
+const sections={overview:'Overview',profiles:'Profiles',devices:'Devices',browsers:'Browsers',account:'Account',activity:'Activity',settings:'Settings',admin:'Administration'};
 const route=id=>id==='overview'?'/dashboard':'/dashboard/'+id;
 const dashboardRoutes=Object.keys(sections).map(route);
 const paths={
@@ -10,6 +10,7 @@ const paths={
   devices:'M12 17H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v2 M6 21h6 M9 17v4 M16 10h6v11h-6z',
   account:'M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM4 21v-2a7 6 0 0 1 7-6h2a7 6 0 0 1 7 6v2',
   activity:'M3 12a9 9 0 1 1 3 6.7 M3 5v7h6 M12 7v5l3 2',
+  settings:'M4 6h7m4 0h5M4 12h2m4 0h10M4 18h10m4 0h2 M15 6a2 2 0 1 1-4 0 2 2 0 0 1 4 0 M10 12a2 2 0 1 1-4 0 2 2 0 0 1 4 0 M18 18a2 2 0 1 1-4 0 2 2 0 0 1 4 0',
   admin:'M12 2 3 6v5q1 8 9 11 8-3 9-11V6l-9-4Z M8 12l3 3 5-6',
   phone:'M6 2h12v20H6Z M11 19h2',tablet:'M4 2h16v20H4Z M11 19h2',
   computer:'M2 4h20v13H2Z M8 21h8 M12 17v4',
@@ -28,7 +29,7 @@ function linkTo(id,label=sections[id]){
   return `<a href="${route(id)}" data-nav="${id}" ${view===id?'aria-current="page"':''}>${svg(id)}<span>${esc(label)}</span></a>`;
 }
 function sidebar(){
-  return `<aside class="sidebar">${brandLink}<nav class="nav" aria-label="Workspace">${['overview','profiles','devices','browsers','account','activity',...(me.role==='admin'?['admin']:[])].map(k=>linkTo(k,k==='admin'?'Admin':sections[k])).join('')}</nav>
+  return `<aside class="sidebar">${brandLink}<nav class="nav" aria-label="Workspace">${['overview','profiles','devices','browsers','account','activity','settings',...(me.role==='admin'?['admin']:[])].map(k=>linkTo(k,k==='admin'?'Admin':sections[k])).join('')}</nav>
     <div class="sidebar-bottom"><span class="avatar">${esc(Array.from(me.name||'U')[0].toUpperCase())}</span><span><strong>${esc(me.name)}</strong><small>${esc(me.email)}</small></span></div></aside>`;
 }
 function safeHome(value){

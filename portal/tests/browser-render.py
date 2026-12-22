@@ -120,6 +120,13 @@ def auth_test(page):
         go(page, path)
         heading(page, title)
         expect(page.get_by_role('link', name='Return to Homepage')).to_have_attribute('href', '/')
+    with page.expect_response(lambda r: r.url == base + '/api/me') as signed_out:
+        go(page, '/dashboard/settings')
+    assert signed_out.value.status == 401
+    expect(page).to_have_url(base + '/login?next=%2Fdashboard%2Fsettings')
+    heading(page, 'Welcome back')
+    expect(page.locator('#workspace-preferences')).to_have_count(0)
+    print('PASS signed-out settings deep link preserves the login destination')
 
 
 def download_test(page):
@@ -281,6 +288,78 @@ def profile_organization_test(page, notes):
     print('PASS exact and Unicode tag filters, bulk tag persistence, selected and filtered CSV exports')
 
 
+def workspace_settings_test(page, login):
+    form = page.locator('#workspace-preferences')
+    settings_link = page.locator('.sidebar [data-nav="settings"]')
+    defaults = dict(start='overview', preset='0', order='updated_at:down',
+                    density='comfortable', motion='system')
+    choices = dict(start='profiles', preset='4', order='name:up',
+                   density='compact', motion='reduced')
+
+    def check_values(values, *, tools, protect):
+        expect(form).to_be_visible()
+        for key, value in values.items():
+            expect(form.locator(f'select[name="{key}"]')).to_have_value(value)
+        expect(form.locator('[name="quick"]')).to_be_checked()
+        expect(form.locator('[name="showTools"]')).to_be_checked(checked=tools)
+        expect(form.locator('[name="protectExports"]')).to_be_checked(checked=protect)
+        layout(page)
+
+    def save():
+        with page.expect_response(lambda r: r.request.method == 'PUT' and
+                                  r.url == base + '/api/account/preferences') as saved:
+            page.locator('#prefs-save').click()
+        assert saved.value.ok, saved.value.status
+        expect(page.locator('#prefs-feedback')).to_have_text(re.compile(r'^Settings saved\.'))
+
+    settings_link.click()
+    expect(page).to_have_url(base + '/dashboard/settings')
+    check_values(defaults, tools=True, protect=False)
+    source = Path(__file__).resolve().parents[1] / 'downloads/portal-windows-source-1.1.0.zip'
+    page.locator('#ws-input').set_input_files(source)
+    expect(page.locator('#ws-digest')).to_contain_text('Match confirmed')
+    wrong = bytearray(source.read_bytes())
+    wrong[-1] ^= 1
+    page.locator('#ws-input').set_input_files(dict(name=source.name, mimeType='application/zip', buffer=bytes(wrong)))
+    expect(page.locator('#ws-digest')).to_contain_text('No match')
+    form.locator('[name=fileCheck]').uncheck()
+    page.locator('#prefs-revert').click()
+    expect(form.locator('[name=fileCheck]')).to_be_checked()
+    print('PASS Windows source checksum, same-size mismatch and settings revert')
+    for key, value in choices.items():
+        form.locator(f'select[name="{key}"]').select_option(value=value)
+    form.locator('[name="showTools"]').uncheck()
+    form.locator('[name="protectExports"]').check()
+    save()
+    page.reload()
+    check_values(choices, tools=False, protect=True)
+    expect(page.locator('.shell[data-density="compact"][data-motion="reduced"]')).to_be_visible()
+
+    # Use a new session to check that the account owns the saved startup choice.
+    page.locator('header [data-op="logout"]').click()
+    heading(page, 'Welcome back')
+    login()
+    expect(page).to_have_url(base + '/dashboard/profiles')
+    heading(page, 'Profile management')
+    expect(page.locator('#pt-sort')).to_have_value('name:up')
+    expect(page.locator('#pt-preset')).to_have_value('4')
+    expect(page.locator('#pt-quick')).to_be_checked()
+    page.locator('.pt-new').click()
+    editor = page.locator('#profile-form')
+    for key, value in [('device_type', 'phone'), ('os', 'Android'), ('browser', 'Chrome')]:
+        expect(editor.locator(f'[name="{key}"]')).to_have_value(value)
+    page.locator('#close-profile').click()
+    expect(editor).to_have_count(0)
+    settings_link.click()
+    check_values(choices, tools=False, protect=True)
+    page.locator('#prefs-defaults').click()
+    check_values(defaults, tools=True, protect=False)
+    save()
+    page.reload()
+    check_values(defaults, tools=True, protect=False)
+    print('PASS settings save, reload, fresh sign-in, Android profile defaults and reset')
+
+
 def profile_test(page):
     go(page, '/dashboard/profiles')
     heading(page, 'Profile management')
@@ -301,7 +380,9 @@ def profile_test(page):
     save = form.get_by_role('button', name='Save profile', exact=True)
     save.click()
     expect(page.locator('#status')).to_contain_text('saved.')
-    page.locator('[data-op="edit"]').first.click()
+    page.locator('.ws-review summary').click()
+    expect(page.locator('.ws-review')).to_contain_text('Optional homepage missing')
+    page.locator('.ws-review [data-op="edit"]').first.click()
     expect(system).to_have_value('ChromeOS')
     expect(browser.locator('option')).to_have_count(1)
     system.select_option(value='Windows')
@@ -330,6 +411,26 @@ def profile_test(page):
     expect(page.locator('#launch-plan')).to_contain_text('Edge')
     layout(page)
     print('PASS profile create, edit, reset, device assignment and saved browser')
+    go(page, '/dashboard/settings')
+    for key in ('profileReview', 'fileCheck'):
+        page.locator('#workspace-preferences [name=' + key + ']').uncheck()
+    page.locator('#workspace-preferences [name=protectExports]').check()
+    page.locator('#prefs-save').click()
+    expect(page.locator('#prefs-feedback')).to_contain_text('Settings saved.')
+    expect(page.locator('#ws-verify')).to_be_hidden()
+    go(page, '/dashboard/profiles')
+    expect(page.locator('#pt-export-hint')).to_contain_text('will be blank')
+    expect(page.locator('.ws-review')).to_have_count(0)
+    redacted = exported_profiles(page)
+    assert len(redacted) == 2 and all(not row['notes'] and not row['homepage'] for row in redacted)
+    go(page, '/dashboard/settings')
+    page.locator('#prefs-defaults').click()
+    page.locator('#prefs-save').click()
+    expect(page.locator('#prefs-feedback')).to_contain_text('Settings saved.')
+    go(page, '/dashboard/profiles')
+    expect(page.locator('.ws-review')).to_have_count(1)
+    assert any(row['notes'] == notes for row in exported_profiles(page))
+    print('PASS switching both add-ons, private export and unchanged stored notes')
 
 
 def captured_code(kind):
@@ -361,6 +462,7 @@ def account_test(page):
     heading(page, 'Welcome back')
     submit(email=email, password=password)
     heading(page, 'Dashboard')
+    workspace_settings_test(page, lambda: submit(email=email, password=password))
     profile_test(page)
     go(page, '/dashboard/account')
     heading(page, 'Account & security')
@@ -421,6 +523,9 @@ def main():
                         if r.status >= 400 and r.url.startswith(base + '/') else None)
                 try:
                     auth_test(page)
+                    # Only the intentional signed-out settings visit may return 401.
+                    assert errors == [('/api/me', 401)], errors
+                    errors.clear()
                     download_test(page)
                     directory_test(page)
                     print("PASS", name, "browser search, platform filters and update links")
