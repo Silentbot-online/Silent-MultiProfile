@@ -51,6 +51,15 @@ Separate tests covered the web controls, profile refresh, stale selections, unau
 - Hostinger staging build `01a29daf-18ce-77be-82aa-c84b7d2013ad` passed readiness, HTTPS and isolated database and captured-mail tests with exit code 0.
 - Production build `01a29db0-ec56-7af9-856d-1aeff28024d5` passed schema, SMTP, package and HTTPS checks with JavaScript bundle `ccf283b39e52`. SMTP readiness does not establish delivery to a recipient. No production database restore or migration was performed.
 
+## After publication
+
+[Independent release checks](https://github.com/Silentbot-online/Silent-MultiProfile/actions/runs/51055782616)
+
+- All 30 public HTTP checks returned the expected status and response type. The production JavaScript and CSS matched the deployed archive, including their references on five pages.
+- A fresh Windows worker downloaded the three files from production, verified the sizes and digests, and launched the portable executable against the live portal. The five browser messages, sign-out, private mode guard, embedded profile view, and responsive preview controls passed.
+- WinGet returned package details for all five browsers and WebView2. The independent download job verified the publisher signatures of all six vendor installers. This check did not install or update those packages on a personal computer. Silent MultiProfile itself remains an unsigned preview.
+- Firefox and WebKit passed the archive’s public account, download and browser directory checks at four viewport sizes per engine. These are browser layout checks. They do not establish physical mobile device compatibility.
+
 ## File integrity
 
 | File | SHA-256 |
