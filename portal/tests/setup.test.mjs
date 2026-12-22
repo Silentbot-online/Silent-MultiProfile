@@ -212,3 +212,14 @@ test('public dashboard samples and the installer allowlist contain no account da
   for(const f of release.files)f.url='https://example.org/file.exe';
   assert.equal(view('showcaseDownloads('+JSON.stringify(release)+')'),'');
 });
+
+test('the six workflow illustrations are static and link only to first-party destinations',async()=>{
+  const html=await readFile(new URL('../index.html',import.meta.url),'utf8');
+  const section=html.split('<section id="features"')[1].split('</section>')[0];
+  assert.equal((section.match(/class="domain-art"/g)||[]).length,6);
+  assert.equal((section.match(/<summary>How it works<\/summary>/g)||[]).length,6);
+  assert.deepEqual([...section.matchAll(/href="([^"]+)"/g)].map(m=>m[1]),[
+    '/login','/verify-email','/dashboard/profiles','/resend','/dashboard/activity','/start'
+  ]);
+  assert.doesNotMatch(section,/<script|<iframe|<image|<form|<input|<foreignObject|onload=|onclick=/i);
+});

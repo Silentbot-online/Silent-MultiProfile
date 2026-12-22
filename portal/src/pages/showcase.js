@@ -62,7 +62,7 @@ function showcaseMarkup(){
       </div>
       <div id="showcase-screen" aria-live="polite" aria-atomic="true">${showcaseScreen('overview')}</div>
     </div>
-    <div class="tour-links"><a href="/dashboard">Open my dashboard ${svg('right')}</a><a href="#downloads">Get the apps ${svg('download')}</a></div>
+    <div class="tour-links"><a href="/dashboard">Open my dashboard ${svg('right')}</a><a href="#downloads">Get the apps ${svg('download')}</a><a href="#features">Explore six domains ${svg('profiles')}</a></div>
   </div></section>
   <section class="mp-get" id="downloads" aria-labelledby="apps-title"><div class="wrap">
     <div class="subtitle">Windows &amp; Android</div>

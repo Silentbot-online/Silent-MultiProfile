@@ -7,6 +7,19 @@
 3. Leave the homepage empty and choose **Save & open**, or use **Play** on a saved profile. The [start page](https://multiprofile.silentbot.online/start) shows the IP as seen by the portal, the connection source, browser family, device type, window size, language and time zone. Hide, reveal, copy or refresh the address. A gateway may report a shared IP. Browser labels are estimates. The page sends no profile name, account ID or device report with its address check.
 4. Enter an HTTPS homepage in Edit to launch that page instead. Clear it to restore the default. Web and Android users stay in the current browser or app. Windows users choose **This app** for WebView2 or **Selected browser** for an installed browser in its own window.
 
+## Six modular domains
+
+Open [Features](https://multiprofile.silentbot.online/#features) and expand **How it works** on any card. The six diagrams use example data. They never read an account or run a connection check on the homepage.
+
+| Domain | Destination |
+| --- | --- |
+| Authentication | Sign in with an existing account |
+| Verification | Confirm an email using its code |
+| Profiles & Devices | Create or edit a profile, then assign it to a device |
+| Communication | Request a new verification email |
+| Administration | Review your account activity |
+| Maintenance | Check your current connection and device |
+
 ## Presets, pins and optional add-ons
 
 1. In [Profiles](https://multiprofile.silentbot.online/dashboard/profiles), choose **My presets**. Give your preset a name and select a device, platform and browser. Saving enables Quick with that preset for the current view. The named configuration stays in your account. Settings still controls the built-in preset selected on a fresh visit.

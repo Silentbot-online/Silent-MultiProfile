@@ -99,3 +99,5 @@
   #showcase-screen li b{grid-column:3;grid-row:1/3;font-size:11px}
 }
 @media(forced-colors:active){.tour-rail button[aria-pressed=true]{border:2px solid Highlight}}
+
+.mp-tour .tour-links{flex-wrap:wrap}
