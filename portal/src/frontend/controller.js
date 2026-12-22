@@ -12,6 +12,106 @@ async function loadView(message=''){
     if(stamp===revision||!me)flash(ex.message,true);
   }
 }
+// The original form stays in the DOM. No form fields are copied to URLs, storage or history.
+let portalGuide=null;
+function closePortalGuide(){
+  if(!portalGuide)return;
+  const {panel,title,trigger,y}=portalGuide;
+  portalGuide=null;
+  panel.remove();root.hidden=false;root.inert=false;
+  document.title=title;
+  window.scrollTo(0,y);
+  if(trigger.isConnected)trigger.focus({preventScroll:true});
+}
+function showPortalGuide(trigger,content){
+  if(!content)return;
+  if(!portalGuide){
+    const panel=document.createElement('main');
+    panel.id='smp-guide';panel.setAttribute('aria-labelledby','smp-heading');
+    portalGuide={panel,trigger,title:document.title,y:window.scrollY};
+    history.pushState({smpGuide:true},'');
+    root.inert=true;root.hidden=true;
+    document.body.appendChild(panel);
+  }
+  const [title,body]=content;
+  const panel=portalGuide.panel;
+  document.title=title+' | Silent MultiProfile';
+  panel.innerHTML=`<div class="smp-guide-wrap">
+    <button type="button" class="btn ghost" id="smp-return">&larr; Back</button>
+    <article><h1 id="smp-heading" tabindex="-1">${esc(title)}</h1>${body}</article>
+  </div>`;
+  window.scrollTo(0,0);
+  panel.querySelector('h1').focus({preventScroll:true});
+}
+function returnFromGuide(){
+  if(history.state?.smpGuide)history.back();
+  else closePortalGuide();
+}
+function launcherGuide(){
+  return ['Windows browser setup',`
+    <h2>Browse inside Silent MultiProfile</h2>
+    <p>Open in app uses the embedded Edge WebView2 browser. Your selected profile keeps its local data separately. Choose Workspace to return to the portal.</p>
+    <h2>Set up an installed browser</h2>
+    <p>Choose a browser below for installation and update instructions. Installing a browser does not change the embedded engine.</p>
+    <div class="smp-setup-buttons">${nativeBrowsers.map(name=>publisherGuideButton(name,'Windows')).join('')}</div>
+    ${desktopPortal()?'':'<p>Save your edits first. On the Downloads page, verify the unsigned setup package and its SHA-256 checksum before installing. Keep Windows protections enabled.</p>'}`];
+}
+function bindPortalGuides(){
+  window.addEventListener('popstate',closePortalGuide);
+  document.addEventListener('keydown',event=>{
+    if(portalGuide&&event.key==='Escape'&&!event.defaultPrevented){event.preventDefault();returnFromGuide();}
+  });
+  document.addEventListener('click',event=>{
+    if(event.defaultPrevented||event.button!==0||event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;
+    const button=event.target.closest('button');
+    if(button){
+      if(button.id==='smp-return'){returnFromGuide();return;}
+      if(button.dataset.installGuide){
+        showPortalGuide(button,publisherGuide(button.dataset.installGuide,button.dataset.platform));
+        return;
+      }
+      if(!event.isTrusted||!desktopPortal())return;
+      if(button.dataset.openProfile&&root.contains(button)){
+        void openDesktopProfile(Number(button.dataset.openProfile));
+        return;
+      }
+      const name=button.dataset.nativeSetup;
+      if(!portalGuide?.panel.contains(button)||!nativeBrowsers.includes(name))return;
+      const status=portalGuide.panel.querySelector('#smp-setup-status');
+      try{
+        window.chrome.webview.postMessage('setup:'+name);
+        status.textContent='Requested Windows setup. Review the publisher and confirm installation only if you wish to proceed.';
+      }catch{status.textContent='The Windows connection is unavailable. Reopen Silent MultiProfile and try again.';}
+      return;
+    }
+    const link=event.target.closest('a[href]');
+    if(!link||link.hasAttribute('download'))return;
+    const url=new URL(link.href);
+    const here=url.origin===location.origin;
+    const editing=!!document.querySelector('#editor form');
+    const home=link.hasAttribute('data-profile-home');
+    if(here&&!home){
+      if((portalGuide||link.closest('.auth-panel,.shell'))&&['/privacy','/terms','/contact','/about'].includes(url.pathname)){
+        event.preventDefault();showPortalGuide(link,publicInfo(url.pathname));return;
+      }
+      if(url.pathname==='/downloads'&&(url.hash==='#launcher'||url.hash==='#emulators'||editing)){
+        event.preventDefault();
+        showPortalGuide(link,url.hash==='#emulators'?
+          ['Mobile setup',setupGuides().replace('id="emulators"','')]:launcherGuide());
+        return;
+      }
+    }
+    if(editing&&(home||!here||!portalGuide)){
+      event.preventDefault();
+      showPortalGuide(link,['Finish editing first','<p>Save or cancel your changes before leaving the profile editor. Use Back to return to your draft.</p>']);
+      return;
+    }
+    if(desktopPortal()&&!here){
+      event.preventDefault();
+      showPortalGuide(link,['External destination','<p>This link is outside the workspace. Use the following address on the intended device.</p><p><code>'+esc(url.href)+'</code></p>']);
+    }
+  });
+}
 function failure(e){
   if(!me)return flash(e.message,true);
   error=true;msg=e.message;
@@ -31,7 +131,7 @@ async function operation(btn){
   pending=true;btn.disabled=true;
   try{
     let message='';
-    if(op==='logout'){await api('/api/logout',{method:'POST',body:{}});location.replace('/login');return;}
+    if(op==='logout'){await api('/api/logout',{method:'POST',body:{}});notifyDesktopSignout();location.replace('/login');return;}
     if(op==='select'){
       const profileId=sessionHere()?.profileId===Number(id)?null:Number(id);
       await api('/api/devices/current/profile',{method:'PUT',body:{profileId}});
@@ -68,7 +168,7 @@ async function saveSettings(event){
       if(body.password!==body.confirmation)throw Error('The new passwords do not match.');
       delete body.confirmation;
       await api('/api/account/password',{method:'POST',body});
-      form.reset();location.replace('/login?changed=1');return;
+      form.reset();notifyDesktopSignout();location.replace('/login?changed=1');return;
     }
     if(kind==='rename'){
       await api('/api/devices/'+form.dataset.id,{method:'PUT',body});

@@ -79,7 +79,8 @@ test('official directory covers publisher platforms with per-browser update guid
     assert.equal((markup.match(/class="browser-update"/g)||[]).length,count,system);
     assert.equal((markup.match(/class="setup-link browser-launcher"/g)||[]).length,system==='Windows'?5:0,system);
     assert.doesNotMatch(markup,/undefined|javascript:|file:\/\//i);
-    for(const match of markup.matchAll(/<a [^>]*target="_blank"[^>]*>/g))assert.match(match[0],/rel="noopener noreferrer"/);
+    assert.doesNotMatch(markup,/target="_blank"/);
+    for(const match of markup.matchAll(/<a [^>]*href="https:[^>]+>/g))assert.match(match[0],/rel="noopener noreferrer"/);
   }
   assert.match(view('catalogRows("Windows","Opera")'),/href="\/downloads#launcher"/);
   assert.doesNotMatch(view('catalogRows("Windows","Samsung")'),/browser-launcher/);
@@ -111,4 +112,36 @@ test('Android and iOS use the correct store IDs and Safari uses Apple software u
   assert.match(noMatch,/No browsers found/);
   assert.match(noMatch,/id="browser-clear"/);
   assert.doesNotMatch(noMatch,/<img>|data-browser=/);
+});
+
+test('portal links keep one window and desktop guides only expose supported installation choices',()=>{
+  assert.doesNotMatch(bundle,/target=["']_blank|window\.open\s*\(/);
+  const p='({id:12,name:"Alpha",homepage:"https://example.org/"})';
+  assert.match(view('openLink('+p+')'),/href="https:\/\/example.org\/" rel="noopener noreferrer" data-profile-home/);
+  const desktop=code=>view("globalThis.window={__SMP_DESKTOP__:true};location.origin='https://multiprofile.silentbot.online';"+code);
+  assert.match(desktop('openLink('+p+')'),/data-open-profile="12"/);
+  assert.doesNotMatch(desktop('openLink('+p+')'),/href=|https:\/\//);
+  const cards=desktop('catalog("Windows")');
+  assert.doesNotMatch(cards,/href="https:|data-native-setup=/);
+  for(const browser of ['Chrome','Edge','Opera','Brave','Firefox']){
+    assert.ok(cards.includes('data-install-guide="'+browser+'"'));
+    const steps=desktop('publisherGuide("'+browser+'","Windows")[1]');
+    assert.ok(steps.includes('data-native-setup="'+browser+'"'));
+    assert.match(steps,/WebView2/);
+  }
+  for(const args of ['"Safari","iOS"','"Samsung Internet","Windows"','"Chrome","Android"']){
+    assert.doesNotMatch(desktop('publisherGuide('+args+')[1]'),/data-native-setup|href=/);
+  }
+  assert.equal(view("globalThis.window={__SMP_DESKTOP__:true};location.origin='https://example.org';desktopPortal()"),false);
+});
+test('desktop profile messages identify a saved account and profile without passing private fields',()=>{
+  const encode=(homepage,id=12,owner=7)=>view('desktopProfileMessage('+JSON.stringify(owner)+','+
+    JSON.stringify({id,homepage,notes:'private note',name:'Private name'})+')');
+  assert.equal(encode('https://example.org'),'profile:7:12:https://example.org/');
+  assert.equal(encode(''),'profile:7:12:about:blank');
+  assert.equal(encode('',0),'');
+  assert.equal(encode('',4,-5),'');
+  for(const url of ['javascript:alert(1)','file:///tmp/test','https://x:y@example.org','https://example.org/?token=example','https://example.org/#reset=example']){
+    assert.equal(encode(url),'');
+  }
 });

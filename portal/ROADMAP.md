@@ -5,16 +5,16 @@
 1. Open [Downloads](https://multiprofile.silentbot.online/downloads). Choose **Download setup** to install for the signed-in Windows user. For a folder on D, choose **Portable ZIP** and extract it to a new directory on that drive.
 2. Compare the file's SHA-256 with the full value on the site. Both Windows packages are unsigned previews. Stop if the checksum differs or local security policy blocks an unsigned program.
 3. Choose **Install** and then **Open app**. The installed copy is also available from Start. The portable copy runs from its extracted folder.
-4. [Create a portal account](https://multiprofile.silentbot.online/register), confirm the email and sign in. If you use an authenticator, have a fresh code available. Sign in to Windows and the web portal separately.
-5. On the web, open **Profiles** and choose **New profile**. Save the name and your preferred platform, browser and optional homepage. Use **Refresh** in the companion, select that profile and choose an installed browser. The companion shows local availability. A profile preference does not install a browser.
-6. Sign out of the companion. Use **Devices** on the web to revoke another session if the PC is unavailable. Close any open browser windows separately.
+4. In **Workspace**, create or sign in to your account. Complete email verification or the authenticator challenge when prompted. The app opens a private sign-in session. For recovery mail, use your usual mailbox.
+5. Under **Profiles**, choose **New profile**, enter a name, platform and optional homepage, then save. Choose **Open in app** to use the profile. The profile uses Edge WebView2 regardless of the saved platform and browser preference. Enter a web address in the lower bar if you did not set a homepage.
+6. Choose **Workspace** to return without closing the profile. Choose **Profile view** to go back. Only one profile is open at a time. **Close profile** finishes browsing. Sign out before leaving the PC. **Devices** lets you manage portal sessions.
 
 ## Browser setup
 
-1. Open **Downloads**. Search by browser name and select the platform on which you will browse. Use the linked publisher page or app store and follow **How to update**.
-2. In **Profiles**, set the saved platform and browser. Use **Browser setup** to select an active device session and save the assignment. Refresh that device to view the assignment.
-3. On Windows, install the browser from its publisher, finish first-run setup, then use **Rescan browsers**. The companion verifies Chrome, Edge, Firefox, Brave and Opera in supported locations. Select the browser, confirm its version and choose **Open browser**.
-4. Other devices use their installed browser directly. A saved preference cannot install software or open a window on another device. The web portal's Open tab action shares the current browser's storage.
+1. From the sidebar choose **Browser setup**. Pick Chrome, Edge, Firefox, Opera, Brave or WebView2. Choose **Check version** to query the Windows package catalog. To reach the same panel from a Windows card, open its guide, then select **Windows setup**.
+2. Choose **Download and install** for an absent package or **Update** for an existing one. Review Windows and publisher prompts. Choose **Rescan PC** after completing setup. No web page has authority to install software. Availability depends on Microsoft App Installer, the Microsoft WinGet source, your PC and your account permissions.
+3. Use **Settings** to adjust viewing size, start the next profile in private mode or check services. Installing a browser does not change the engine of the embedded view or add its extensions. Private mode leaves previously saved files intact.
+4. From a regular browser, **Downloads** offers publisher and app store links in the same tab. Use the appropriate device for Safari, mobile installations and OS updates. A device assignment is a reference to a signed-in session. It never starts software remotely.
 
 ## Organize profiles
 

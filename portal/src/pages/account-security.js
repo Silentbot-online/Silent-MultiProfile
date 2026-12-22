@@ -104,6 +104,7 @@ function bindMfaSettings(){
         if(out.ok!==true)throw Error('The server did not confirm this change. Refresh your account before retrying.');
         if(!setup){
           close();
+          notifyDesktopSignout();
           location.replace('/login');
         }else if(id===setupId&&card.isConnected&&me){
           step('enable',out);

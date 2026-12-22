@@ -368,3 +368,26 @@ select.field{font:inherit;color-scheme:dark;min-width:0}
   .pt-panel .pt-tag-tools input{max-width:none;flex-basis:calc(100% - 46px)}
   .pt-panel .pt-tag-tools button{flex:1}
 }
+
+/* Reading a policy or setup instructions keeps the original form mounted. */
+#root[hidden]{display:none!important}
+#smp-guide{min-height:100vh;min-height:100dvh;background:#0f172b;color:#e7eefb;overflow-wrap:anywhere;padding:24px 18px 56px}
+#smp-guide .smp-guide-wrap{max-width:760px;margin:auto}
+#smp-return{position:sticky;top:12px;background:#1b2946;border-color:#425477;box-shadow:0 4px 16px #070b1e30;z-index:1}
+#smp-guide article{padding-top:24px}
+#smp-guide h1{font-size:clamp(1.65rem,4vw,2.35rem);line-height:1.2;margin:0 0 20px;letter-spacing:-.03em}
+#smp-guide h2{font-size:1.2rem;letter-spacing:-.01em;margin:28px 0 8px}
+#smp-guide :is(p,li,summary){font-size:1rem;color:#d0d9ed;line-height:1.75}
+#smp-guide :is(li,details){margin-bottom:10px}
+#smp-guide a{color:#8ce5d9;text-underline-offset:4px}
+#smp-guide .smp-setup-buttons{display:flex;flex-wrap:wrap;gap:10px}
+#smp-guide :focus-visible{outline:3px solid #74dcd0;outline-offset:4px}
+#smp-guide :is(button,.vendor-link){min-height:44px;white-space:normal;max-width:100%}
+#smp-guide .vendor-link,.shell button.vendor-link,.public-site button.vendor-link{
+  display:inline-flex;align-items:center;justify-content:center;gap:6px;
+  font:inherit;cursor:pointer;padding:9px 13px;border:1px solid #455472;background:#1d2d4d;color:#cbeafe;border-radius:10px;
+}
+#smp-guide .vendor-link:hover,.shell button.vendor-link:hover,.public-site button.vendor-link:hover{background:#2e4166}
+.mp-edit-card .profile-recommend button.vendor-link{border-color:#b6c3ee;background:#edf2ff;color:#2a428d}
+.mp-edit-card .profile-recommend button.vendor-link:hover{background:#dce6ff}
+.pt-panel button.pt-play{padding:0}

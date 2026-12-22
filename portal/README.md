@@ -2,6 +2,10 @@
 
 This is the web release for multiprofile.silentbot.online, derived from the verified 1.0.5 Hostinger upload. The Enterprise label on the homepage is the supplied brand text. The API and package versions identify the deployed code.
 
+## Windows workspace
+
+Use the [workflow and roadmap](ROADMAP.md) to install this unsigned x64 preview or extract the portable ZIP on D. The [Windows source guide](windows/README.md) covers the WebView2 SDK, native setup, recovery and signing. The app hosts the portal and one separate profile view. The optional WinGet panel manages local packages independently of profile browsing. No database migration is needed for this update.
+
 ## Run
 
 Use Node 22 and npm. Set the variables described in .env.example in the server process. For local work use NODE_ENV=development and APP_URL=http://127.0.0.1:3000. Provide a dedicated test database and mailbox to exercise full account flows. Without them, the public pages still work and readiness returns HTTP 503. The server never reads an environment file implicitly.

@@ -1,44 +1,51 @@
-# Silent MultiProfile Setup for Windows
+# Silent MultiProfile Setup for Windows x64
 
-This folder builds the per-user installer for the 1.1.0 Windows companion. The installer and launcher are unsigned previews. Use a Windows PC with .NET Framework 4.8 and Windows Installer. A separate browser must already be installed to open browser windows. A portal sign-in needs an internet connection and a verified account.
+Setup installs the unsigned 1.1.0 desktop preview for the current Windows user. It needs Windows x64 with .NET Framework 4.8 and Windows Installer. **Microsoft Edge WebView2 Evergreen Runtime** is required to display the portal and profile pages. The installer includes the application's SDK components. It does not install the runtime, full browsers or WinGet.
 
-## Install and sign in
+## Verify and install
 
-1. Download Silent-MultiProfile-Setup-1.1.0.exe from [Downloads](https://multiprofile.silentbot.online/downloads). In PowerShell run the command below from the download folder. Compare the full SHA-256 with the published value. Stop if the hashes differ or your Windows security policy blocks installation.
-2. Close any running copy. Open Setup as your normal user and review the destination. Select **Install** or **Cancel**. Setup uses Windows Installer and adds a **Silent MultiProfile** link to your Start menu. No separate download or administrator access is requested.
-3. Select **Open app** or choose **Done** to open it later from Start. Use your verified email and password. If enabled, enter an authenticator code or one unused backup code.
-4. Choose an existing profile or create a new one in the web portal. Refresh the companion, choose a supported locally installed browser, and select **Open browser**. If a browser is missing, install it from its publisher, finish its setup and rescan.
+1. Obtain `Silent-MultiProfile-Setup-1.1.0.exe` and the SHA-256 for the same build from a trusted release. In the download folder run the command below. Stop if the full digest differs, the source is uncertain or your Windows policy blocks unsigned software. A checksum by itself cannot verify the publisher.
+2. Close all copies of the app. Run Setup under your own Windows account. Check the destination, then choose **Install** or **Cancel**.
+3. Choose **Open app** to start now or **Done** to finish. You can reopen **Silent MultiProfile** from Start. Sign in under **Workspace**. Follow the [desktop guide](../README.md) to open a saved profile, manage local software or inspect SDK license notices.
 
-~~~powershell
+```powershell
 Get-FileHash -Algorithm SHA256 -LiteralPath .\Silent-MultiProfile-Setup-1.1.0.exe
-~~~
+```
 
-The default location is %LOCALAPPDATA%\Programs\Silent MultiProfile. For a portable installation on another drive, extract the separate preview ZIP to your own folder, for example D:\Apps\SilentMultiProfile. Do not extract the portable ZIP into the managed installation directory.
+Setup uses `%LOCALAPPDATA%\Programs\Silent MultiProfile`. If you prefer drive D, use the separate portable ZIP and extract it into a fresh folder such as `D:\Apps\SilentMultiProfile`. Keep portable copies outside the managed installation folder.
 
-## Repair and removal
+## Upgrade or repair
 
-Close the companion. Reopen a verified copy of Setup and select **Repair or update** to reinstall the same Windows product. Setup checks the existing launcher against its installation record. If it finds an unrelated installation, changed executable or redirected location, it stops. Review the destination before taking further action. A missing Windows Installer source may require running the original verified Setup again.
+Close the current profile, sign out and exit the app. Verify the new setup package even if both builds say 1.1.0. Open Setup and choose **Repair or update**. Reopen from Start. Confirm that **Workspace** and **Browser setup** appear.
 
-To remove the installed program, close it and use Windows **Settings → Apps → Installed apps → Silent MultiProfile → Uninstall**. Windows Installer removes its own executable, installation record and Start menu shortcut. Keep backups of local browser data. Browser workspaces, any manually created shortcuts, portable copies, and records in the web portal are managed separately.
+The desktop now uses Microsoft Edge WebView2 inside the app. Native browsers remain independent applications. Profiles saved in your portal account carry over. Cookies, logins and history from earlier native browser windows are not imported. You may need to sign in again to websites.
 
-## Build from source
+## Troubleshooting
 
-From the repository root run the following commands in PowerShell with the 64-bit .NET Framework compiler and standard Windows Installer tools available. The first command uses the exact checked preview ZIP in the repository. The alternative commands compile the launcher from reviewed source and package that local build. In the standalone Windows source archive, start in the extracted folder and omit the windows path component.
+| Symptom | Next action |
+| --- | --- |
+| Workspace could not start | Choose **Runtime setup**, select **WebView2** and check its installed version. Install or update it if available. Restart the app. If necessary use Microsoft's [Evergreen Runtime installer](https://developer.microsoft.com/microsoft-edge/webview2/). |
+| Verified desktop components could not load | Check that the current user's local application data directory is writable on a fixed drive. Redirected paths and linked folders can fail validation. Repair from a verified installer. If the problem persists, ask your administrator to inspect the SDK cache. Do not substitute DLLs from another program. |
+| WinGet unavailable or package unavailable | Check Microsoft App Installer, publisher support and organizational policy. Only the WebView2 runtime powers the embedded pages. A complete Chrome, Firefox or Edge installation cannot replace it. |
+| Portal offline or sign-in unavailable | Use **Settings → Check services**, confirm network access and try **Reload workspace**. If necessary sign in to the portal from another device and revoke the affected session under **Devices**. |
+| Setup cannot confirm ownership or reports a conflicting shortcut | Check **Installed apps**, the existing destination and the Start menu shortcut. Close running copies and use the original verified installer for repair if Windows requests it. Preserve unrelated files. |
+| Windows requests a restart | Save your work and restart before opening the app or trying another installation. |
 
-~~~powershell
-.\windows\setup\build.ps1 -OutputDirectory .\dist\setup
+## Uninstall
 
-# Alternative build from the Windows sources
-.\windows\build.ps1
-.\windows\setup\build.ps1 -LauncherPath .\windows\dist\Silent-MultiProfile-Windows.exe -OutputDirectory .\dist\setup
-~~~
+Close the app and choose **Settings → Apps → Installed apps → Silent MultiProfile → Uninstall** in Windows. Windows Installer removes its executable, installation record and Start menu shortcut. Portal records, portable copies, SDK cache, local profile folders, downloaded files and separately installed browsers remain. See [Storage and privacy](../README.md#storage-and-privacy) before deciding what to retain.
 
-Setup embeds a compressed MSI with a per-user installation scope. The build checks the launcher identity, round-trips the cabinet, and runs the setup executable with --self-test to check its embedded package. The output SHA-256 changes when rebuilt because each MSI has a fresh package identifier. Publish the final reviewed binary and its own digest together. A matching checksum alone does not authenticate the publisher.
+## Build the installer
 
-The ci-install.ps1 integration test is intended only for a clean GitHub-hosted Windows runner. Pass -Installer with the exact packaged EXE. It exercises the Cancel, Install, Open app, Repair and Done controls, checks the installed file and shortcut, runs the launcher's offline checks and verifies removal while preserving an unrelated test file. No live account is required. Check the completed job results for actual coverage.
+Start in the Windows source folder containing `DesktopShell.cs` and the `setup` subfolder. Use PowerShell on Windows x64 with the .NET Framework compiler, Windows Installer automation, `makecab.exe` and `expand.exe`. Use the [offline SDK build command](../README.md#build-from-the-windows-source-folder) instead of the first command when needed.
 
-## Release roadmap
+```powershell
+.\build.ps1
+$launcher = (Resolve-Path -LiteralPath '.\dist\Silent-MultiProfile-Windows.exe').Path
+.\setup\build.ps1 -LauncherPath $launcher -OutputDirectory (Join-Path $PWD 'dist')
+Get-FileHash -Algorithm SHA256 -LiteralPath .\dist\Silent-MultiProfile-Setup-1.1.0.exe
+```
 
-- For each package, verify the embedded payload and execute the install, repair and uninstall test on a disposable Windows image.
-- Before wider distribution, test accessibility, high DPI, restricted accounts and an upgrade from a prior installer. Verify portal sign-in and sign-out with an authorized test account.
-- When a publisher certificate is available, sign the launcher before packaging, sign and timestamp the final installer, then publish the new checksums and verification evidence. Require a separate migration plan for a future version change.
+The build checks the launcher identity, verifies the compressed payload, embeds a per-user MSI and runs the setup executable's package integrity check. Each rebuilt MSI has a new package identifier. Distribute the exact tested files with their own checksums.
+
+Use `setup\ci-install.ps1` only on a clean GitHub-hosted Windows runner. It exercises cancellation, installation, first launch, repair and uninstall while checking that an unrelated file survives. The optional `-PreviousInstaller` path exercises the pinned earlier build. Use `-ExpectedLauncherHash` to compare the installed executable with the reviewed portable payload. These checks are separate from portal sign-in, runtime navigation and native browser installation tests.

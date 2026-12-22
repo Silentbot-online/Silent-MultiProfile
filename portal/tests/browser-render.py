@@ -43,6 +43,37 @@ def go(page, path):
     assert response and response.status == 200 and response.url == base + path, path
 
 
+def guide_round_trip(page, trigger, title, *, nested_firefox=False, escape=False):
+    original_url, original_title = page.url, page.title()
+    tabs = page.context.pages
+    root = page.locator('#root')
+    panel = page.locator('#smp-guide')
+    trigger.click()
+    expect(panel.locator('#smp-heading')).to_have_text(title)
+    expect(root).to_be_hidden()
+    assert root.evaluate('el => el.inert')
+    assert page.url == original_url and page.context.pages == tabs
+    layout(page)
+    if nested_firefox:
+        panel.locator('button[data-install-guide="Firefox"][data-platform="Windows"]').click()
+        expect(panel.locator('#smp-heading')).to_have_text('Mozilla Firefox for Windows')
+        expect(panel.get_by_role('heading', name='Updates', exact=True)).to_be_visible()
+        expect(panel.locator('[data-native-setup]')).to_have_count(0)
+        # Only inspect the publisher address, never leave this local test portal.
+        assert urlsplit(panel.locator('a.vendor-link').get_attribute('href')).hostname == 'www.firefox.com'
+        layout(page)
+    if escape:
+        page.keyboard.press('Escape')
+    else:
+        panel.locator('#smp-return').click()
+    expect(panel).to_have_count(0)
+    expect(root).to_be_visible()
+    assert not root.evaluate('el => el.inert')
+    expect(trigger).to_be_focused()
+    assert (page.url, page.title(), page.context.pages) == (original_url, original_title, tabs)
+    layout(page)
+
+
 def auth_test(page):
     go(page, '/')
     expect(page.locator('.landing-hero h1')).to_contain_text('Digital Identity Management')
@@ -65,11 +96,22 @@ def auth_test(page):
             agree = page.locator('[name="agree"]')
             expect(agree).not_to_be_checked()
             assert agree.evaluate('el => el.required && el.validity.valueMissing')
-            for path in ('/terms', '/privacy'):
+            name = page.locator('#auth-form [name=name]')
+            email = page.locator('#auth-form [name=email]')
+            name.fill('Unsaved registration')
+            email.fill('draft@stage.invalid')
+            for path, legal_title in [('/terms', 'Terms of Service'), ('/privacy', 'Privacy Policy')]:
                 link = page.locator(f'.agree a[href="{path}"]')
                 expect(link).to_be_visible()
                 expect(link).to_have_attribute('rel', 'noopener')
-            agree.check()
+                guide_round_trip(page, link, legal_title, escape=path == '/privacy')
+                expect(name).to_have_value('Unsaved registration')
+                expect(email).to_have_value('draft@stage.invalid')
+                if path == '/terms':
+                    expect(agree).not_to_be_checked()
+                    agree.check()
+                else:
+                    expect(agree).to_be_checked()
             assert agree.evaluate('el => el.checkValidity()')
         page.get_by_role('link', name='Back to sign in', exact=True).click()
         heading(page, 'Welcome back')
@@ -152,6 +194,14 @@ def directory_test(page):
     expect(search).to_have_value('')
     expect(system).to_have_value('')
     expect(cards).to_have_count(7)
+    system.select_option(value='Windows')
+    search.fill('firefox')
+    guide_round_trip(page, cards.locator('a.browser-launcher'), 'Windows browser setup', nested_firefox=True)
+    expect(system).to_have_value('Windows')
+    expect(search).to_have_value('firefox')
+    expect(cards).to_have_count(1)
+    expect(cards).to_have_attribute('data-browser', 'Firefox')
+    print('PASS single-window setup guide, nested publisher instructions and saved registration draft')
 
 
 def exported_profiles(page):
@@ -256,6 +306,12 @@ def profile_test(page):
     expect(browser.locator('option')).to_have_count(1)
     system.select_option(value='Windows')
     browser.select_option(value='Firefox')
+    guide_round_trip(page, form.locator('#recommend [data-install-guide="Firefox"]'),
+                     'Mozilla Firefox for Windows')
+    expect(form.locator('[name=name]')).to_have_value('QA workspace')
+    expect(form.locator('[name=notes]')).to_have_value(notes)
+    expect(system).to_have_value('Windows')
+    expect(browser).to_have_value('Firefox')
     form.locator('#reset-profile').click()
     expect(system).to_have_value('ChromeOS')
     expect(browser).to_have_value('Chrome')

@@ -136,8 +136,8 @@ function profileRecord(p){
   const id=Number(p.id);
   const selected=!archiveMode&&sessionHere()?.profileId===id;
   const href=safeHome(p.homepage);
-  const launch=!archiveMode&&href?
-    `<a class="pt-play" href="${esc(href)}" target="_blank" rel="noopener noreferrer" aria-label="Open homepage for ${esc(p.name)}" title="Open homepage in this browser"><svg viewBox="0 0 20 20" width="19" height="19" fill="currentColor" aria-hidden="true"><path d="M5 3.5a1 1 0 0 1 1.5-.86l10.5 6.5a1 1 0 0 1 0 1.72l-10.5 6.5a1 1 0 0 1-1.5-.86Z"/></svg></a>`:
+  const launch=!archiveMode&&desktopPortal()?desktopProfileButton(p,true):!archiveMode&&href?
+    `<a class="pt-play" href="${esc(href)}" rel="noopener noreferrer" data-profile-home aria-label="Open homepage for ${esc(p.name)}" title="Open homepage in this window"><svg viewBox="0 0 20 20" width="19" height="19" fill="currentColor" aria-hidden="true"><path d="M5 3.5a1 1 0 0 1 1.5-.86l10.5 6.5a1 1 0 0 1 0 1.72l-10.5 6.5a1 1 0 0 1-1.5-.86Z"/></svg></a>`:
     `<span class="pt-device" title="${archiveMode?'Archived profile':'Add a homepage in Edit to open a tab'}">${svg(deviceTypes.includes(p.device_type)?p.device_type:'computer')}</span>`;
   return `<tr class="${selected?'pt-pinned':''}">
     <td class="pt-mark"><input type="checkbox" value="${id}" data-pt-pick aria-label="Include ${esc(p.name)} in bulk actions" ${profileTableState.checked.has(id)?'checked':''}></td>
@@ -193,7 +193,7 @@ function profileList(){
       <label class="pt-tag-label">Tag <select id="pt-tag" aria-label="Filter profiles by tag"><option value="">All tags</option>${profileTagOptions()}</select></label>
       <button type="button" data-pt-bulk="reset">Clear filters</button>
     </div><div id="profile-list">${profileRows()}</div>
-    <div class="pt-help">Select pins a profile here. Play opens its homepage in this browser. For a separate local browser folder, use the <a href="/downloads">Windows launcher</a>.</div></div>`;
+    <div class="pt-help">Select pins a profile here. ${desktopPortal()?'Open in app uses Edge WebView2 with a separate profile folder, regardless of your installed browser preference.':'Play opens its homepage in this window. Use Back to return. For a separate local browser folder, use the <a href="/downloads">Windows launcher</a>.'}</div></div>`;
 }
 async function applyProfileSelection(panel){
   if(pending||!profileTableState.confirm)return;

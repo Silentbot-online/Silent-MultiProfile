@@ -13,6 +13,8 @@ async function api(endpoint,{method='GET',body}={}){
     if(expired){
       me=null;view='overview';profiles=[];devices=[];archived=[];activity=[];
       clearProfileView();
+      closePortalGuide();
+      notifyDesktopSignout();
       history.replaceState({},'','/login');
     }
     throw Object.assign(Error(expired?'Session expired. Sign in again.':data.error||'Request failed'),{status:resp.status});
@@ -43,11 +45,11 @@ function authScreen(mode='login'){
     ${proof?(linkCode?'':'<label>One-time code<input class="field" name="token" autocomplete="one-time-code" spellcheck="false" autocapitalize="none" maxlength="64" required></label>'):'<label>Email address<input class="field" type="email" name="email" maxlength="191" autocomplete="username" required></label>'}
     ${hasPassword?`<label>${login?'Password':'Password (12+ characters)'}<input class="field" type="password" name="password" minlength="${login?1:12}" maxlength="${login?256:72}" autocomplete="${login?'current-password':'new-password'}" required></label>`:''}
     ${signup||change?'<label>Confirm password<input class="field" type="password" name="confirmation" minlength="12" maxlength="256" autocomplete="new-password" required></label>':''}
-    ${signup?'<label class="agree"><input type="checkbox" name="agree" required><span>I agree to the <a href="/terms" target="_blank" rel="noopener">Terms of Service</a> and have read the <a href="/privacy" target="_blank" rel="noopener">Privacy Policy</a>.</span></label>':''}
+    ${signup?'<label class="agree"><input type="checkbox" name="agree" required><span>I agree to the <a href="/terms" rel="noopener">Terms of Service</a> and have read the <a href="/privacy" rel="noopener">Privacy Policy</a>.</span></label>':''}
     <button class="btn" type="submit">${submit} <span aria-hidden="true">→</span></button></form>
     <div class="auth-links">${login?'<a href="/register">Create an account</a><a href="/forgot-password">Forgot password?</a><a href="/resend">Resend verification</a>':'<a href="/login">Back to sign in</a>'}
     ${mode==='resend'?'<a href="/verify-email">I have a code</a>':mode==='forgot'?'<a href="/reset-password">I have a code</a>':mode==='verify'?'<a href="/resend">Resend verification</a>':change?'<a href="/forgot-password">Request a new link</a>':''}</div>
-    ${login?'<nav class="access-legal" aria-label="Terms and privacy"><a href="/terms" target="_blank" rel="noopener">Terms &amp; Conditions</a><span aria-hidden="true">&middot;</span><a href="/privacy" target="_blank" rel="noopener">Privacy Policy</a></nav>':''}
+    ${login?'<nav class="access-legal" aria-label="Terms and privacy"><a href="/terms" rel="noopener">Terms &amp; Conditions</a><span aria-hidden="true">&middot;</span><a href="/privacy" rel="noopener">Privacy Policy</a></nav>':''}
     <p class="small muted">© 2026 Silent MultiProfile · Secure access</p></div></section></main>`;
   root.querySelector('#auth-form').addEventListener('submit',async event=>{
     event.preventDefault();
@@ -82,7 +84,13 @@ function authScreen(mode='login'){
     }
   });
 }
+function notifyDesktopSignout(){
+  if(typeof desktopPortal==='function'&&desktopPortal()){
+    try{window.chrome?.webview?.postMessage('signed-out');}catch{/* The native window may already be closing. */}
+  }
+}
 /* dashboard code */
+if(root&&document.addEventListener&&typeof window!=='undefined')bindPortalGuides();
 const current=location.pathname.replace(/\/+$/,'')||'/';
 const routes={'/login':'login','/register':'register','/forgot':'forgot','/forgot-password':'forgot','/resend':'resend','/resend-verification':'resend','/verify-email':'verify','/reset-password':'reset'};
 const query=new URLSearchParams(location.search), fragment=new URLSearchParams(location.hash.slice(1));
@@ -97,7 +105,8 @@ if(verify||reset){
 }else if(routes[current])authScreen(routes[current]);
 else if(current==='/downloads')void showDownloads();
 else if(current==='/dashboard'||current.startsWith('/dashboard/'))void initialize();
-else {
+else showPublicInfo();
+function publicInfo(path){
   const pages={
   "/contact": [
     "Contact & support",
@@ -127,9 +136,13 @@ else {
     "<p>Effective 22 December 2026 · Silent MultiProfile Platform</p><h2>1. Acceptance of Terms</h2><p>By creating an account or accessing the Silent MultiProfile service, you agree to comply with and be bound by these Terms of Service. If you disagree with any portion of these terms, you may not access or use the application.</p><h2>2. Acceptable Use Policy</h2><p>The software is intended for legitimate testing, multi-account management, digital marketing operations, and privacy enhancement. You agree not to use the service for</p><ul><li>Distributed denial of service (DDoS) attacks, automated brute force attacks, or vulnerability exploitation.</li><li>Unauthorized intrusion into computer systems or data harvesting in violation of applicable laws.</li><li>Distribution of malware, ransomware, or deceptive phishing campaigns.</li></ul><h2>3. Hosting Environment &amp; Execution Constraints</h2><p>For service or access questions, contact Silent MultiProfile support.</p><h2>4. Termination</h2><p>Administrators reserve the right to suspend or terminate accounts found violating acceptable use policies or generating anomalous activity patterns.</p><p><a href=\"/privacy\">View Privacy Policy &rarr;</a></p>"
   ]
 };
+  return Object.hasOwn(pages,path)?pages[path]:null;
+}
+function showPublicInfo(){
   document.querySelector?.('.mast nav a[href=\"'+current+'\"]')?.setAttribute('aria-current','page');
-  if(Object.hasOwn(pages,current)){
-    const [title,content]=pages[current];
+  const page=publicInfo(current);
+  if(page){
+    const [title,content]=page;
     document.title=title+' | Silent MultiProfile';
     document.querySelector('.landing-hero').innerHTML='<div class="info"><h1>'+title+'</h1>'+content+'<a href="/">Return to Homepage</a></div>';
     document.querySelector('#features').remove();document.querySelector('.join').remove();

@@ -35,9 +35,50 @@ function safeHome(value){
   try{const u=new URL(value);if(['https:','http:'].includes(u.protocol)&&!u.username&&!u.password)return u.href;}catch{}
   return '';
 }
+function desktopPortal(){
+  return typeof window!=='undefined'&&window.__SMP_DESKTOP__===true&&
+    (location.origin==='https://multiprofile.silentbot.online'||
+      (location.protocol==='http:'&&['localhost','127.0.0.1'].includes(location.hostname)));
+}
+function desktopProfileMessage(owner,p){
+  if(!Number.isSafeInteger(owner)||owner<1||!Number.isSafeInteger(p?.id)||p.id<1)return '';
+  const url=p.homepage?safeHome(p.homepage):'about:blank';
+  if(!url)return '';
+  const parsed=new URL(url);
+  for(const key of [...parsed.searchParams.keys(),...new URLSearchParams(parsed.hash.slice(1).split('?').pop()).keys()]){
+    if(/^(?:password|passwd|pwd|pass|secret|token|access_token|refresh_token|id_token|api[_-]?key|auth|session(?:_?id)?|cookies?|verify|reset)$/i.test(key))return '';
+  }
+  return 'profile:'+owner+':'+p.id+':'+url;
+}
+function desktopProfileButton(p,compact=false){
+  return `<button type="button" class="${compact?'pt-play':'btn launch'}" data-open-profile="${Number(p.id)}" aria-label="Open in app: ${esc(p.name)}" title="Open in app using Edge WebView2">${compact?svg('right'):'Open in app '+svg('open')}</button>`;
+}
+async function openDesktopProfile(id){
+  if(!desktopPortal()||!me||pending)return;
+  const owner=Number(me.id);
+  const selected=profiles.find(p=>Number(p.id)===id);
+  if(!selected)return failure(Error('Refresh your profiles and select a saved profile.'));
+  pending=true;
+  try{
+    const [account,list]=await Promise.all([api('/api/me'),api('/api/profiles')]);
+    const latest=list.profiles.find(p=>Number(p.id)===id);
+    if(!me||Number(me.id)!==owner||Number(account.user.id)!==owner||!latest||
+        latest.homepage!==selected.homepage||latest.name!==selected.name){
+      throw Error('This profile changed. Refresh the workspace and review it before opening.');
+    }
+    const message=desktopProfileMessage(owner,{id,homepage:latest.homepage});
+    if(!message)throw Error('Choose a public web address without credentials or private codes, or leave the homepage empty.');
+    if(!window.chrome?.webview?.postMessage)throw Error('The desktop connection is unavailable. Reopen Silent MultiProfile.');
+    window.chrome.webview.postMessage(message);
+    const status=document.getElementById('status');
+    if(status)status.textContent='Requested '+latest.name+' in the app using Edge WebView2.';
+  }catch(ex){failure(ex);}
+  finally{pending=false;}
+}
 function openLink(p){
+  if(desktopPortal()&&p)return desktopProfileButton(p);
   const href=safeHome(p?.homepage);
-  return href?`<a class="btn launch" href="${esc(href)}" target="_blank" rel="noopener noreferrer" aria-label="Open homepage for ${esc(p.name)}">Open tab ${svg('open')}</a>`:'';
+  return href?`<a class="btn launch" href="${esc(href)}" rel="noopener noreferrer" data-profile-home aria-label="Open homepage for ${esc(p.name)}">Open homepage ${svg('open')}</a>`:'';
 }
 const button=(op,label,id='',cls='ghost')=>`<button type="button" class="btn ${cls}" data-op="${op}" data-id="${esc(id)}">${label}</button>`;
 function confirmButton(op,id,label,question){

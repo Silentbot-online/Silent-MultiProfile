@@ -159,16 +159,16 @@ internal static class BrowserPackages
     {
         switch (code)
         {
-            case NoMatch: return new Result("No matching WinGet package. Use the publisher's setup or update help.");
+            case NoMatch: return new Result("No matching WinGet package. Check that this package is available for your PC.");
             case NoUpdate: case 0x8A15004F: return new Result("WinGet found no applicable update. Check the browser's update page.", true);
-            case 0x8A150041: case 0x8A150046: return new Result("WinGet requires your agreement. Review the terms in WinGet or use the publisher's page.");
-            case 0x8A150061: case 0x8A15010D: return new Result("WinGet reports an existing installation. Rescan browsers before updating.");
+            case 0x8A150041: case 0x8A150046: return new Result("WinGet requires your agreement. Review the terms in WinGet.");
+            case 0x8A150061: case 0x8A15010D: return new Result("WinGet reports an existing installation. Choose Rescan PC before updating.");
             case 0x8A150101: case 0x8A150111: return new Result("Close the browser and try again.");
             case 0x8A150102: return new Result("Another installation is running. Wait until it finishes.");
             case 0x8A150109: case 0x8A15010A: return new Result("Windows needs a restart. Save your work, restart and rescan.");
-            case 0x8A15010C: case 0x800704C7: return new Result("Installation canceled. Rescan browsers to check the current version.");
+            case 0x8A15010C: case 0x800704C7: return new Result("Installation canceled. Choose Rescan PC to check the current version.");
             case 0x8A15010F: return new Result("Installation blocked by policy. Contact your administrator.");
-            default: return new Result("WinGet returned 0x" + code.ToString("X8") + ". Check App Installer or use the publisher's page.");
+            default: return new Result("WinGet returned 0x" + code.ToString("X8") + ". Check App Installer.");
         }
     }
 
@@ -220,30 +220,30 @@ internal static class BrowserPackages
         string before = InstalledVersion(name);
         string status = before == null ? name + " not verified on this PC. " : name + " " + before + " installed. ";
         if (action == "Install" && before != null) return new Result(status + "Use Update to check for a newer version.");
-        if (action == "Update" && before == null) return new Result(status + "Install it first or use the publisher's page.");
+        if (action == "Update" && before == null) return new Result(status + "Install it first.");
         string file = FindWinGet();
-        if (file == null) return new Result(status + "WinGet unavailable. Update Microsoft App Installer or use the publisher's page.", false, true);
+        if (file == null) return new Result(status + "WinGet unavailable. Update Microsoft App Installer.", false, true);
         Browser.ValidatePath(file);
         using (var locked = File.Open(file, FileMode.Open, FileAccess.Read, FileShare.Read))
         {
             if (!Browser.TrustedPublisher(file, locked, "Microsoft Corporation"))
-                return new Result(status + "WinGet signature not verified. Use the publisher's page.", false, true);
+                return new Result(status + "WinGet signature not verified. Check App Installer before trying again.", false, true);
             string output;
             uint code = Invoke(file, SourceQuery, false, out output);
             if (code != 0) return Failure(code);
-            if (!OfficialSource(output)) return new Result(status + "Microsoft WinGet source not verified. Use the publisher's page.", false, true);
+            if (!OfficialSource(output)) return new Result(status + "Microsoft WinGet source not verified. Check App Installer before trying again.", false, true);
             if (action == "Check")
             {
                 code = Invoke(file, Arguments(name, "Check"), false, out output);
                 if (code != 0) return Failure(code);
                 if (before == null) return new Result(status + "Listed in WinGet. Choose Install to start setup.", true);
                 code = Invoke(file, Arguments(name, "Installed"), false, out output);
-                if (code == NoMatch) return new Result(status + "WinGet cannot match this installation. Use Update help.", true);
+                if (code == NoMatch) return new Result(status + "WinGet cannot match this installation. Review the version in Browser setup.", true);
                 if (code != 0) return Failure(code);
                 code = Invoke(file, Arguments(name, "Available"), false, out output);
                 if (code != 0 && code != NoMatch && code != NoUpdate) return Failure(code);
                 bool update = code == 0 && output.IndexOf(PackageId(name), StringComparison.OrdinalIgnoreCase) >= 0;
-                return new Result(status + (update ? "WinGet lists an update." : "No update listed by WinGet. Check Update help for vendor updates."), true);
+                return new Result(status + (update ? "WinGet lists an update." : "No update listed by WinGet. Check the installed version below."), true);
             }
             code = Invoke(file, Arguments(name, action), true, out output);
             if (code != 0) return Failure(code);
@@ -252,7 +252,7 @@ internal static class BrowserPackages
         if (after == null) return new Result("WinGet finished. Finish setup and check " + name + " again.");
         if (before == after) return new Result("Version unchanged. Close active windows and check again.");
         return new Result(name + " " + after + " verified. " + (name == "WebView2" ?
-            "Reopen the application to use the runtime." : "Choose it in the installed browser list."), true);
+            "Reopen the application to use the runtime." : "The installed version is shown in Browser setup."), true);
     }
 
     internal static Task<Result> Run(string name, string action)
@@ -266,10 +266,10 @@ internal static class BrowserPackages
             catch (System.ComponentModel.Win32Exception e)
             {
                 return new Result(e.NativeErrorCode == 5 ?
-                    "Windows denied access to WinGet. Check your device policy or use the publisher's page." :
+                    "Windows denied access to WinGet. Check your device policy." :
                     "WinGet could not start (Windows error " + e.NativeErrorCode + "). Check Microsoft App Installer.", false, true);
             }
-            catch (Exception) { return new Result("WinGet could not be verified or started. Check Microsoft App Installer or use the publisher's page.", false, true); }
+            catch (Exception) { return new Result("WinGet could not be verified or started. Check Microsoft App Installer.", false, true); }
             finally { Interlocked.Exchange(ref busy, 0); }
         });
     }

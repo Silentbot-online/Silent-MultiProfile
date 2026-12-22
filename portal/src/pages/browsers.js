@@ -1,4 +1,4 @@
-// This directory opens the publisher's own downloads. Only the local launcher checks this PC.
+// Web pages link to publishers. Desktop guides request a native panel, never an installation.
 const browserCatalogue={
   Chrome:{
     color:'cyan',help:'Google Chrome',local:true,
@@ -73,7 +73,37 @@ function browserUpdate(name,system){
   if(system==='Linux')return {steps:'For a package installation, use your distribution’s software updater. For a manual installation, follow the publisher’s instructions.',url:v.linux||v.guide,label:v.linux?'Linux installation guide':'Publisher help'};
   return {steps:v.steps,url:v.guide,label:name==='Samsung Internet'?'Windows release notes':name==='Brave'?'Brave release notes':'Update guide'};
 }
-const vendorLink=(source,css='')=>source?`<a class="vendor-link ${css}" href="${esc(source.url)}" target="_blank" rel="noopener noreferrer">${esc(source.label)} ${svg('open')}</a>`:'';
+function publisherGuideButton(name,os,css='',label=''){
+  if(!browserSource(name,os))return '';
+  return `<button type="button" class="vendor-link ${css}" data-install-guide="${esc(name)}" data-platform="${esc(os)}">${esc(label||browserCatalogue[name].help+' setup')} ${svg('right')}</button>`;
+}
+function vendorLink(source,css='',name='',os=''){
+  if(!source)return '';
+  if(desktopPortal()){
+    if(!name)return '';
+    const label=css==='browser-help'?'Update instructions':css==='browser-store'?prettyOS(os)+' setup':'Set up '+browserCatalogue[name].help;
+    return publisherGuideButton(name,os,css,label);
+  }
+  return `<a class="vendor-link ${css}" href="${esc(source.url)}" rel="noopener noreferrer">${esc(source.label)} ${svg('open')}</a>`;
+}
+const nativeBrowsers=['Chrome','Firefox','Brave','Edge','Opera'];
+function publisherGuide(name,os){
+  const source=browserSource(name,os);
+  if(!source)return null;
+  const item=browserCatalogue[name];
+  const setup=os==='Windows'&&nativeBrowsers.includes(name)&&desktopPortal();
+  const hint=setup?'Choose Windows setup below. Check the package, then choose Download and install or Update. Complete any Windows prompts and choose Rescan PC.':
+    name==='Safari'?'Safari comes with supported Apple devices. Use the system updater.':
+    os==='ChromeOS'?'The built-in Chrome browser updates with the Chromebook.':
+    os==='Android'||os==='iOS'?'On the device, search '+source.label+' for '+item.help+'. Check the publisher before installing.':
+    'On the target device, use the official '+item.help+' download from '+new URL(source.url).hostname+'. Complete installation before selecting the browser.';
+  return [item.help+' for '+prettyOS(os),`
+    <h2>Installation</h2><p>${esc(hint)}</p>
+    ${setup?`<button type="button" class="btn" data-native-setup="${esc(name)}">Windows setup for ${esc(item.help)}</button><p role="status" id="smp-setup-status"></p>`:''}
+    <h2>Updates</h2><p>${esc(browserUpdate(name,os).steps)}</p>
+    ${desktopPortal()?'<p>Open in app always uses Edge WebView2. Setting up a Windows browser is separate and never changes the embedded browser.</p>':
+      '<p>Save any profile edits before following a publisher link. Use Back to return to Silent MultiProfile.</p>'+vendorLink(source)}`];
+}
 const prettyOS=name=>name==='MacOS'?'macOS':name;
 const profileID=id=>'P-'+String(id).padStart(4,'0');
 const deviceID=d=>'S-'+String(d.id).replace(/^smp:/,'').slice(0,8).toUpperCase();
@@ -101,7 +131,7 @@ function quickSetup(p){
   const link=sourceForProfile(p);
   return `<details class="quick-setup"><summary>Browser &amp; device setup</summary>
     <div class="setup-inner"><p>${esc(p.browser)} · ${esc(prettyOS(p.os))} · ${esc(p.device_type)}</p>
-    ${link?vendorLink(link):'<span>Choose a browser available on this platform under Edit.</span>'}
+    ${link?vendorLink(link,'',p.browser,p.os):'<span>Choose a browser available on this platform under Edit.</span>'}
     <a class="setup-link" href="/dashboard/browsers?profile=${Number(p.id)}">Assign a device and see launch options ${svg('right')}</a></div></details>`;
 }
 function launchInstructions(p){
@@ -111,8 +141,8 @@ function launchInstructions(p){
   return `<div class="launch-plan">
       <div class="plan-summary"><span class="glyph">${svg(p.device_type)}</span><div><strong>${esc(p.name)}</strong>
       <span>${profileID(p.id)} · ${esc(p.browser)} · ${esc(prettyOS(p.os))} · ${esc(p.device_type)}</span></div></div>
-      <p>${!link?'This browser and platform are not listed together. Edit the profile to choose a supported pair.':windows?'In the Windows launcher, sign in and refresh your profiles. Select this profile and check the installed browser before opening it. Each profile uses a separate local folder.':'On the target device, install or update this browser and sign into the portal there. Use Open tab from that browser. The tab shares its existing cookies.'}</p>
-      <div class="setup-links">${vendorLink(link)}${windows?'<a class="setup-link" href="/downloads#launcher">Windows launcher</a>':''}
+      <p>${desktopPortal()?'Open in app uses Edge WebView2. Choose browser setup below for a separate installation on the target device.':!link?'This browser and platform are not listed together. Edit the profile to choose a supported pair.':windows?'In the Windows app, sign in and choose Open in app. Each saved profile uses its own local Edge WebView2 folder. Browser setup manages Windows installations separately.':'On the target device, install or update this browser and sign into the portal there. Use Open homepage from that browser. It shares existing storage. Use Back to return.'}</p>
+      <div class="setup-links">${vendorLink(link,'',p.browser,p.os)}${windows?'<a class="setup-link" href="/downloads#launcher">Windows launcher</a>':''}
       <a class="setup-link" href="/dashboard/profiles">Manage profiles</a>${openLink(p)}</div></div>`;
 }
 function catalogMatches(system='',query=''){
@@ -135,8 +165,8 @@ function catalogRows(system='',query='',matches=catalogMatches(system,query)){
     const item=browserCatalogue[name], os=system||item.platforms[0];
     const launcher=item.local&&os==='Windows';
     const update=browserUpdate(name,os);
-    const stores=system||name==='Safari'?'':['Android','iOS'].map(mobile=>vendorLink(browserSource(name,mobile),'browser-store')).join('');
-    const note=launcher?'Open profiles with the Windows launcher.':
+    const stores=system||name==='Safari'?'':['Android','iOS'].map(mobile=>vendorLink(browserSource(name,mobile),'browser-store',name,mobile)).join('');
+    const note=launcher?(desktopPortal()?'Set up a Windows browser separately. In-app profiles use Edge WebView2.':'Manage this browser in the Windows app. Profiles open in Edge WebView2.'):
       name==='Safari'?'Included with supported Apple devices.':
       os==='ChromeOS'?'Chrome updates with your Chromebook.':
       name==='Samsung Internet'?'Install Samsung Browser and open it manually on your device.':
@@ -146,12 +176,12 @@ function catalogRows(system='',query='',matches=catalogMatches(system,query)){
         <div><h3>${esc(item.help)}</h3><small>${item.platforms.map(prettyOS).join(' · ')}</small></div></div>
       <p>${esc(note)}</p>
       <div class="browser-actions">
-        ${vendorLink(browserSource(name,os),'browser-get')}
+        ${vendorLink(browserSource(name,os),'browser-get',name,os)}
         ${stores?`<div class="setup-links">${stores}</div>`:''}
         ${launcher?'<a class="setup-link browser-launcher" href="/downloads#launcher">Windows launcher '+svg('right')+'</a>':''}
       </div>
       <details class="browser-update"><summary>How to update</summary>
-        <p>${esc(update.steps)}</p>${vendorLink(update,'browser-help')}
+        <p>${esc(update.steps)}</p>${vendorLink(update,'browser-help',name,os)}
       </details></article>`;
   }).join('');
 }
@@ -163,7 +193,7 @@ function catalog(system=''){
       <label>Search browsers<span class="browser-searchbox">${svg('search')}<input class="field" type="text" role="searchbox" id="browser-search" placeholder="Name or publisher" autocomplete="off" spellcheck="false" aria-controls="vendor-grid"></span></label>
       <label>Platform<select class="field" id="system-filter" aria-controls="vendor-grid"><option value="">All platforms</option>${platforms.map(os=>`<option value="${os}" ${os===system?'selected':''}>${prettyOS(os)}</option>`).join('')}</select></label>
     </div></div>
-    <p class="hint">Select your platform for installation and update instructions. Downloads open on the publisher’s site or in your app store. Availability depends on your device and region.</p>
+    <p class="hint">Select your platform for installation and update instructions. ${desktopPortal()?'Read setup instructions here. Windows setup always asks you to choose before installing.':'Downloads open on the publisher’s site or in your app store.'} Availability depends on your device and region.</p>
     <span id="browser-count" role="status" aria-live="polite" aria-atomic="true">${catalogCount(matches.length)}</span>
     <div id="vendor-grid" class="vendor-grid">${catalogRows(system,'',matches)}</div></section>`;
 }
@@ -171,7 +201,7 @@ function setupGuides(){
   const external=(url,label)=>vendorLink({url,label});
   return `<section id="emulators" class="setup-guides"><span class="kicker">Mobile testing</span><h2>Real devices and virtual devices</h2>
     <p class="hint">Choosing a phone in a profile saves a preference. To run mobile apps, start a virtual device or sign in on your phone.</p>
-    <details><summary>Android Emulator</summary><p>Install Android Studio, open Device Manager, create a virtual phone or tablet and choose a system image. Start it from Device Manager or select a detected virtual device in the Windows launcher. Open the browser inside Android, then visit multiprofile.silentbot.online and sign in.</p><div class="setup-links">${external('https://developer.android.com/studio','Android Studio')}${external('https://developer.android.com/studio/run/managing-avds','Create a device')}</div></details>
+    <details><summary>Android Emulator</summary><p>Install Android Studio, open Device Manager, create a virtual phone or tablet and choose a system image. Start it from Device Manager. Open the browser inside Android, then visit multiprofile.silentbot.online and sign in.</p><div class="setup-links">${external('https://developer.android.com/studio','Android Studio')}${external('https://developer.android.com/studio/run/managing-avds','Create a device')}</div></details>
     <details><summary>iPhone and iPad Simulator on a Mac</summary><p>Install Xcode on a supported Mac. Install the desired simulator runtime, start the simulator and open the portal in Safari.</p>${external('https://developer.apple.com/xcode/','Get Xcode')}</details>
     <details><summary>Preview a phone or tablet screen</summary><p>Use the responsive preview in your browser’s developer tools. It changes the test viewport and does not run a mobile operating system.</p><div class="setup-links">${external('https://developer.chrome.com/docs/devtools/device-mode/','Chrome')}${external('https://learn.microsoft.com/en-us/microsoft-edge/devtools/device-mode/','Edge')}${external('https://firefox-source-docs.mozilla.org/devtools-user/responsive_design_mode/','Firefox')}</div></details>
     <details><summary>Install the portal on your phone</summary><p>On iPhone or iPad, use Safari’s Share menu and choose Add to Home Screen. On Android, use the browser menu and choose Install app or Add to Home screen when available. Internet access is required.</p></details>
@@ -239,15 +269,16 @@ function downloadPanel(release){
   const buttons=button(setup,'Download setup')+button(portable,'Portable ZIP')+button(source,'Download source');
   return `<div class="release-line"><span class="kicker">Windows${executable?' · Unsigned preview':''}</span><span class="version-tag">v${esc(release.version)}</span></div>
     <h2>Silent MultiProfile for Windows</h2>
-    <p>Open saved profiles with Chrome, Edge, Firefox, Brave or Opera installed on this PC. Each profile uses a separate local folder. Requires .NET Framework 4.8 and a verified portal account.</p>
+    <p>Open saved profiles in one window with Edge WebView2. Each profile has its own local folder. Requires x64 Windows, .NET Framework 4.8, WebView2 Runtime and a verified account. Browser setup uses WinGet for separate Windows installations.</p>
     ${executable?'<p class="unsigned">This Windows preview is unsigned. Verify the SHA-256 checksum and review the source before running it. If Windows blocks the app, leave protection enabled.</p>':''}
     <div class="download-items">${buttons||'<p>Downloads are unavailable. Please check again later.</p>'}</div>
     ${buttons?`<details><summary>Install and open a profile</summary><ol>
-      ${setup?'<li>Choose <strong>Download setup</strong>. Run the verified EXE and select Install. Open Silent MultiProfile from the Start menu. Setup applies to your Windows account.</li>':''}
+      ${setup?'<li>Choose <strong>Download setup</strong>. Run the verified EXE and select Install or Repair or update. Open Silent MultiProfile from the Start menu. Setup applies to your Windows account.</li>':''}
       ${portable?`<li>${setup?'For a portable copy instead, choose':'Choose'} <strong>Portable ZIP</strong>. Extract the ZIP to a folder you control, such as a folder on drive D. Open Silent-MultiProfile-Windows.exe.</li>`:''}
       ${!executable?'<li>Extract the source ZIP and follow its Windows build guide.</li>':''}
-      <li>Sign in and complete two-step verification if enabled. <a href="/dashboard/profiles">Create a profile</a> in the portal or refresh your saved profiles in the app.</li>
-      <li>Select the profile and an installed browser. If a browser is missing, <a href="#catalog">get it from the publisher</a> and choose <strong>Rescan browsers</strong>. Confirm the homepage, then choose <strong>Open browser</strong>.</li>
+      <li>Sign in and complete two-step verification if enabled. <a href="/dashboard/profiles">Create a profile</a> or choose an existing one.</li>
+      <li>Choose <strong>Open in app</strong> in Profiles. Choose <strong>Workspace</strong> to return or <strong>Close profile</strong> to finish.</li>
+      <li>To manage a separate installation, choose <strong>Browser setup</strong>. Select Chrome, Edge, Firefox, Brave, Opera or WebView2. Check the version, choose <strong>Download and install</strong> or <strong>Update</strong>, complete any Windows prompts, then choose <strong>Rescan PC</strong>.</li>
     </ol></details>`:''}
     ${executable?`<details><summary>Updates and removal</summary>
       <p>Check this page for updates. Compare the checksum of your original download, since a new build may keep the same version. Close the launcher before updating.</p>
@@ -260,7 +291,7 @@ async function showDownloads(){
   document.title='Downloads & updates | Silent MultiProfile';
   const main=document.querySelector('.public-site main');
   main.innerHTML=`<div class="wrap downloads"><section class="download-title"><span class="kicker">SilentBot workspace</span><h1>Downloads &amp; updates</h1>
-    <p>Get the Windows launcher or choose a browser below, then <a href="/dashboard/browsers">connect it to a saved profile</a>.</p></section>
+    <p>Get the Windows app, review browser setup or <a href="/dashboard/browsers">assign a device to a profile</a>.</p></section>
     <section class="launcher" id="launcher" aria-live="polite">Checking release files…</section>
     ${catalog()}${setupGuides()}</div>`;
   bindCatalog();

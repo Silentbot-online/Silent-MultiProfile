@@ -23,6 +23,31 @@ jobs:
           $launcher = (Resolve-Path './windows/dist/Silent-MultiProfile-Windows.exe').Path
           & ./windows/setup/build.ps1 -LauncherPath $launcher -OutputDirectory (Join-Path $PWD 'windows/dist')
           python release-tools/windows-downloads.py --setup windows/dist/Silent-MultiProfile-Setup-1.1.0.exe
+      - name: Launch single-file app, exercise WebView2 and verify the package catalog
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $dir = Join-Path $env:RUNNER_TEMP 'SingleFile'
+          New-Item -Type Directory -Path $dir | Out-Null
+          $exe = Join-Path $dir 'Silent-MultiProfile-Windows.exe'
+          Copy-Item -LiteralPath './windows/dist/Silent-MultiProfile-Windows.exe' -Destination $exe
+          function Test-DesktopAction([string[]]$Parameters){
+            $out=Join-Path $dir 'report.txt'
+            $err=Join-Path $dir 'issues.txt'
+            $proc=Start-Process -FilePath $exe -WorkingDirectory $dir -WindowStyle Normal -ArgumentList $Parameters -RedirectStandardOutput $out -RedirectStandardError $err -PassThru
+            if(!$proc.WaitForExit(150000)){throw "Test timed out: $Parameters"}
+            Get-Content -LiteralPath $out | ForEach-Object { Write-Host $_ }
+            if($proc.ExitCode -ne 0){
+              Get-Content -LiteralPath $err | Select-Object -First 6
+              throw "Test failed: $Parameters, code $($proc.ExitCode)"
+            }
+          }
+          Test-DesktopAction @('--test-shell')
+          winget source export winget --disable-interactivity
+          foreach($name in @('Chrome','Edge','Firefox','Brave','Opera','WebView2')){
+            Test-DesktopAction @('--check-packages',$name)
+            Write-Host "PASS verified app WinGet query $name"
+          }
       - name: Verify all download digests
         shell: powershell
         run: |
@@ -59,7 +84,7 @@ jobs:
         uses: actions/checkout@v6
         with:
           repository: Silentbot-online/Silent-MultiProfile
-          ref: 6d63b75f114ddb77ffb506fabc4ca46527557dd5
+          ref: ba958615dd3b8cabdf7bbfb12aa466323edd1fa0
           path: baseline
           sparse-checkout: portal/downloads
           persist-credentials: false

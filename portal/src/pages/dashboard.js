@@ -68,8 +68,8 @@ function showModal(profile=null,initialPreset=null){
       markPreset();
       const source=browserSource(browser.value,os.value);
       const tip=bg.querySelector('#recommend');
-      tip.innerHTML=source?vendorLink(source)+'<span>Install on the target device.</span>':'<span>Check availability before saving this browser and platform combination.</span>';
-      if(device_type.value==='phone'||device_type.value==='tablet')tip.innerHTML+=' <a class="setup-link" target="_blank" rel="noopener" href="/downloads#emulators">Mobile setup</a>';
+      tip.innerHTML=source?publisherGuideButton(browser.value,os.value)+'<span>Install on the target device.</span>':'<span>Check availability before saving this browser and platform combination.</span>';
+      if(device_type.value==='phone'||device_type.value==='tablet')tip.innerHTML+=' <a class="setup-link" rel="noopener" href="/downloads#emulators">Mobile setup</a>';
     };
     const syncBrowsers=(preserve=false)=>{
       const valid=browsers.filter(item=>browserSource(item,os.value));
@@ -105,7 +105,7 @@ function showModal(profile=null,initialPreset=null){
     e.preventDefault();const save=e.target.querySelector('[type=submit]');
     if(save.disabled)return;
     const openAfter=e.submitter?.id==='save-open';
-    if(openAfter&&!safeHome(form.elements.homepage.value.trim())){
+    if(openAfter&&(!desktopPortal()||form.elements.homepage.value.trim())&&!safeHome(form.elements.homepage.value.trim())){
       bg.querySelector('#modal-error').textContent='Enter an HTTP or HTTPS homepage to open after saving.';
       form.elements.homepage.focus();return;
     }
@@ -127,8 +127,9 @@ function showModal(profile=null,initialPreset=null){
           await loadView();if(me)failure(Error(warning));return;
         }
       }
-      if(openAfter){location.assign(safeHome(body.homepage.trim()));return;}
+      if(openAfter&&!desktopPortal()){location.assign(safeHome(body.homepage.trim()));return;}
       await loadView('Profile '+profileID(id)+(target?' saved and assigned.':' saved.'));
+      if(openAfter&&desktopPortal()&&e.isTrusted&&me&&!error)await openDesktopProfile(id);
     }catch(ex){
       if(!me){bg.remove();return flash(ex.message,true);}
       if(slot)for(const item of bg.querySelectorAll('button'))item.disabled=false;
