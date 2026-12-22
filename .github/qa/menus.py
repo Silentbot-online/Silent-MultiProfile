@@ -57,6 +57,45 @@ def check_role(browser, role):
             heading(page, 'Dashboard')
             assert not errors, errors
             print('PASS', role, width, len(menu), 'menu destinations and guide return')
+        # Check the guide deep links, overview quick tools and Finish setup controls.
+        for section, title in menu.items():
+            if section == 'overview':
+                continue
+            page.locator('#wb-help').click()
+            panel = page.locator('.wb-manual')
+            item = panel.locator('details').filter(has=page.locator('[data-nav="' + section + '"]'))
+            expect(item).to_have_count(1)
+            if item.get_attribute('open') is None:
+                item.locator('summary').click()
+            item.locator('[data-nav]').click()
+            heading(page, title)
+            expect(page).to_have_url(base + '/dashboard/' + section)
+            page.locator('.sidebar [data-nav="overview"]').click()
+            heading(page, 'Dashboard')
+        print('PASS', role, 'guide links', len(menu) - 1)
+        shortcuts = {
+            'profiles#presets': '#preset-panel', 'settings#ws-addons': '#ws-addons',
+            'settings#ws-verify': '#ws-verify', 'activity': '#history-category'
+        }
+        for path, target in shortcuts.items():
+            link = '/dashboard/' + path
+            page.locator('.ws-tools a[href="' + link + '"]').click()
+            expect(page).to_have_url(base + link)
+            expect(page.locator(target)).to_be_visible()
+            page.locator('.sidebar [data-nav="overview"]').click()
+            heading(page, 'Dashboard')
+        print('PASS', role, '4 overview shortcuts')
+        for section in ('devices', 'browsers', 'account'):
+            page.locator('.wb-path [data-step="' + section + '"]').click()
+            heading(page, menu[section])
+            page.locator('.sidebar [data-nav="overview"]').click()
+            heading(page, 'Dashboard')
+        for section in ('profiles', 'devices', 'browsers', 'account'):
+            page.locator('.sidebar [data-nav="settings"]').click()
+            page.locator('.ws-jump a[href="#ws-guide"]').click()
+            page.locator('#ws-guide a[href="/dashboard/' + section + '"]').click()
+            heading(page, menu[section])
+        print('PASS', role, 'setup checklist links and 4 Finish setup buttons')
         page.locator('header [data-op="logout"]').click()
         heading(page, 'Welcome back')
         assert not errors, errors
