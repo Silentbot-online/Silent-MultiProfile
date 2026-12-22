@@ -17,6 +17,52 @@ function Install-VerifiedBrowser([string]$Url, [string]$Digest, [string]$Publish
     if ($process.ExitCode -ne 0) { throw "$name returned $($process.ExitCode)" }
     Write-Output "PASS installed $Browser on the disposable worker"
 }
+# Probe the shipping two-step download on a worker where this vendor has
+# not yet been installed. Windows PowerShell supplies the app's .NET Framework.
+if ($Browser -in @('Brave','Opera')) {
+    $releasePath = Join-Path (Split-Path -Parent $PSScriptRoot) 'downloads'
+    $release = Get-Content -Raw -LiteralPath (Join-Path $releasePath 'manifest.json') | ConvertFrom-Json
+    $preview = $release.files | Where-Object { $_.file -eq 'portal-windows-preview-1.1.0.zip' }
+    $archive = Join-Path $releasePath $preview.file
+    if ((Get-FileHash -LiteralPath $archive).Hash -ne $preview.sha256) { throw 'Download probe archive mismatch' }
+    $probeDir = Join-Path $env:RUNNER_TEMP 'DownloadCheck'
+    Expand-Archive -LiteralPath $archive -DestinationPath $probeDir
+    $probeExe = Join-Path $probeDir 'Silent-MultiProfile-Windows.exe'
+    if ((Get-FileHash -LiteralPath $probeExe).Hash -ne $release.launcherSha256) { throw 'Download probe executable mismatch' }
+    $env:SMP_TEST_PREVIEW = $probeExe
+    $env:SMP_TEST_VENDOR = $Browser
+    & "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command {
+        $ErrorActionPreference = 'Stop'
+        $vendor = $env:SMP_TEST_VENDOR
+        $publisher = if ($vendor -eq 'Opera') { 'Opera Norway AS' } else { 'Brave Software, Inc.' }
+        $type = [Reflection.Assembly]::LoadFile($env:SMP_TEST_PREVIEW).GetType('BrowserPackages',$true)
+        $fields = [Reflection.BindingFlags]'Instance,NonPublic'
+        $run = $type.GetMethod('Run',[Reflection.BindingFlags]'Static,NonPublic')
+        $stop = [Threading.CancellationTokenSource]::new(240000)
+        try {
+            $job = $run.Invoke($null,@($vendor,'Download',[System.Progress[string]]::new(),$stop.Token))
+            $result = $job.GetAwaiter().GetResult()
+            $package = $result.GetType().GetField('Package',$fields).GetValue($result)
+            if (!$package) {
+                $why = $result.GetType().GetField('Message',$fields).GetValue($result)
+                throw "$vendor did not stage the installer. $why"
+            }
+            try {
+                $path = $package.GetType().GetField('path',$fields).GetValue($package)
+                $hash = $package.GetType().GetField('hash',$fields).GetValue($package)
+                $signature = Get-AuthenticodeSignature -LiteralPath $path
+                if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.GetNameInfo(0,$false) -ne $publisher) {
+                    throw "Unexpected $vendor publisher"
+                }
+                if ((Get-FileHash -Algorithm SHA256 -LiteralPath $path).Hash -ne $hash) { throw 'Catalog hash mismatch' }
+                Write-Output "PASS $vendor app download, SHA-256 and publisher $publisher"
+            } finally { $package.Dispose() }
+            if (Test-Path -LiteralPath (Split-Path -Parent $path)) { throw "Staged $vendor folder was not discarded" }
+            Write-Output "PASS $vendor discarded without installing"
+        } finally { $stop.Dispose() }
+    }
+    if ($LASTEXITCODE -ne 0) { throw "$Browser staging test failed" }
+}
 # Pinned x64 vendor downloads and hashes from microsoft/winget-pkgs.
 if ($Browser -eq 'Opera') {
     Install-VerifiedBrowser 'https://get.geo.opera.com/pub/opera/desktop/142.0.6098.45/win/Opera_142.0.6098.45_Setup_x64.exe' '12B108B1A5DE07219CB82ACD012973F998637180B1E8C5534CB60AE47A6059FC' 'Opera Norway AS' '/silent /allusers=0 /launchbrowser=0 /setdefaultbrowser=0 /pintotaskbar=0'

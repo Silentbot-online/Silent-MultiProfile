@@ -1,12 +1,13 @@
 async function loadView(message=''){
   const stamp=++revision;
   try{
-    const [saved,old,sessions,events]=await Promise.all([
+    const [saved,old,sessions,events,tools]=await Promise.all([
       api('/api/profiles'),api('/api/profiles?archived=1'),api('/api/devices'),
-      view==='activity'?api('/api/account/activity'):Promise.resolve({activity:[]})
+      view==='activity'?api('/api/account/activity'):Promise.resolve({activity:[]}),
+      ['overview','profiles','settings','devices'].includes(view)?api(toolsEndpoint).catch(e=>{if(!me)throw e;return null;}):null
     ]);
     if(stamp!==revision||!me)return;
-    profiles=saved.profiles; archived=old.profiles;devices=sessions.devices;resetHistory(events);
+    profiles=saved.profiles; archived=old.profiles;devices=sessions.devices;resetHistory(events);acceptProfileTools(tools);
     confirmAction='';flash(message);
   }catch(ex){
     if(stamp===revision||!me)flash(ex.message,true);
@@ -49,12 +50,33 @@ function returnFromGuide(){
 }
 function launcherGuide(){
   return ['Windows browser setup',`
-    <h2>Browse inside Silent MultiProfile</h2>
+    <h2>Open a saved profile</h2>
+    <p>${nativeLauncher()?'In Profiles, choose This app or Selected browser before pressing Play. Installed browsers use their own windows. Choose Setup on any profile to see both options.':'To open the selected Windows browser, close the old app and use Repair or update in the latest 1.1.0 installer.'}</p>
     <p>Open in app uses the embedded Edge WebView2 browser. Your selected profile keeps its local data separately. Choose Workspace to return to the portal.</p>
     <h2>Set up an installed browser</h2>
     <p>Choose a browser below for installation and update instructions. Installing a browser does not change the embedded engine.</p>
     <div class="smp-setup-buttons">${nativeBrowsers.map(name=>publisherGuideButton(name,'Windows')).join('')}</div>
-    ${desktopPortal()?'':'<p>Save your edits first. On the Downloads page, verify the unsigned setup package and its SHA-256 checksum before installing. Keep Windows protections enabled.</p>'}`];
+    ${desktopPortal()?'':'<p>Save your edits first. On the Downloads page, review the unsigned Windows preview before installing. Keep Windows protections enabled.</p>'}`];
+}
+function workspaceGuide(){
+  // Show guidance without navigating away from draft edits or verification forms.
+  const editing=!!document.querySelector('#editor form, #mp-import-form, .mfa-enrollment, [data-form="preferences"]');
+  const entries=[
+    ['profiles','Create and organize profiles','Choose New profile, name it and select a device type, system and browser. Leave Homepage empty for Connection & device. Use Quick for a preset, or Multiple to preview a batch before saving.'],
+    ['devices','Assign a sign-in','In Devices, find This device and select a saved profile. Rename sessions you recognize and sign out of sessions you no longer use.'],
+    ['browsers','Choose how profiles open','In the Windows app choose This app for the embedded view or Selected browser for its own window. In the web portal a profile opens its homepage in your current browser. A saved preference does not install a browser.'],
+    ['account','Protect your account','Set up your authenticator in Account and keep your recovery codes somewhere private. Review recent sign-ins in Activity.'],
+    ['activity','Review activity','Filter your account history to find profile changes and recent sign-ins. Return to Devices to end a session.'],
+    ['settings','Customize the workspace','Choose a startup page, Quick preset, layout density and optional tools. Save the settings to use them on your other signed-in devices.'],
+    ...(me?.role==='admin'?[['admin','Review administration','Inspect account totals and recent audit events.']]:[])
+  ];
+  return ['Workspace guide',`<section class="wb-manual">
+    <p>${editing?'Use Back to return to your work.':'Open a section below or use Back to return to the workspace.'}</p>
+    ${entries.map(([key,title,explanation],i)=>`<details ${i===0?'open':''}><summary>${i+1}. ${title}</summary><p>${explanation}</p>${editing?'':linkTo(key,'Go to '+sections[key])}</details>`).join('')}
+    <h2>Product roadmap</h2><p>Available now · Saved browser preferences, device assignment, download checks and two-step verification.</p>
+    <p>Planned · Windows publisher signing and wider device testing. Shared workspaces are under consideration.</p>
+    ${editing?'':'<nav aria-label="More resources"><a href="/downloads">Downloads</a><a href="/start">Connection &amp; device</a><a href="/contact">Support</a></nav>'}
+  </section>`];
 }
 function bindPortalGuides(){
   window.addEventListener('popstate',closePortalGuide);
@@ -65,6 +87,7 @@ function bindPortalGuides(){
     if(event.defaultPrevented||event.button!==0||event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;
     const button=event.target.closest('button');
     if(button){
+      if(button.id==='wb-help'&&me&&button.closest('.shell')){showPortalGuide(button,workspaceGuide());return;}
       if(button.id==='smp-return'){returnFromGuide();return;}
       if(button.dataset.installGuide){
         showPortalGuide(button,publisherGuide(button.dataset.installGuide,button.dataset.platform));
@@ -72,7 +95,7 @@ function bindPortalGuides(){
       }
       if(!event.isTrusted||!desktopPortal())return;
       if(button.dataset.openProfile&&root.contains(button)){
-        void openDesktopProfile(Number(button.dataset.openProfile));
+        void openDesktopProfile(Number(button.dataset.openProfile),button.dataset.embedded==='true');
         return;
       }
       const name=button.dataset.nativeSetup;
@@ -122,7 +145,9 @@ async function operation(btn){
   const op=btn.dataset.op,id=btn.dataset.id;
   if(pending)return;
   const profile=profiles.find(p=>String(p.id)===id);
-  if(op==='new'||op==='edit'){showModal(profile,op==='new'?quickProfilePreset():null);return;}
+  if(op==='new'||op==='edit'){
+    if(!document.getElementById('preset-panel')?.hidden&&document.getElementById('preset-panel'))document.getElementById('preset-close').click();
+    showModal(profile,op==='new'?quickProfilePreset():null);return;}
   if(op==='archive-mode'){archiveMode=!archiveMode;queryText=deviceFilter='';confirmAction='';flash('');return;}
   if(['archive','revoke','others','cancel'].includes(op)){
     confirmAction=op==='cancel'?'':op+':'+id;flash('');
@@ -183,8 +208,8 @@ function render(){
   if(!me)return authScreen('login');
   const title=({overview:'Dashboard',profiles:'Profile management',browsers:'Browser setup',account:'Account & security'})[view]||sections[view];
   document.title=title+' | Silent MultiProfile';
-  const content={overview,profiles:profileList,account,devices:deviceList,browsers:setupPage,activity:activityView,admin:()=>'<div id="admin-region" class="loading">Loading administration…</div>'};
-  root.innerHTML=`<div class="shell">${sidebar()}<main class="main"><header class="top"><div><div class="eyebrow">SILENT MULTIPROFILE / ${view.toUpperCase()}</div><h1 tabindex="-1">${title}</h1></div>
+  const content={overview,profiles:profileList,account,devices:deviceList,browsers:setupPage,activity:activityView,settings:settingsPage,admin:()=>'<div id="admin-region" class="loading">Loading administration…</div>'};
+  root.innerHTML=`<div class="shell" data-density="${workspacePrefs.density}" data-motion="${workspacePrefs.motion}">${sidebar()}<main class="main"><header class="top"><div><div class="eyebrow">SILENT MULTIPROFILE / ${view.toUpperCase()}</div><h1 tabindex="-1">${title}</h1></div>
     <div class="actions"><span class="pill">● Signed in</span>${button('logout',svg('logout')+' Sign out')}</div></header>
     <div id="status" aria-live="polite">${notice()}</div>${content[view]()}
     <footer class="footer"><span>© 2026 Silent MultiProfile</span><a href="/downloads">Downloads</a><a href="/privacy">Privacy</a><a href="/contact">Support</a></footer></main></div>`;
@@ -195,6 +220,10 @@ function render(){
   if(view==='admin')void adminView();
   if(view==='account')bindMfaSettings();
   if(view==='activity')bindHistory();
+  if(view==='settings'){bindWorkspaceSettings();bindAddonCenter();}
+  if(view==='devices'){void bindNetworkPanel();bindLayout();}
+  const activeNav=root.querySelector('.nav [aria-current]');
+  if(activeNav&&activeNav.parentElement.scrollWidth>activeNav.parentElement.clientWidth)activeNav.parentElement.scrollLeft=activeNav.offsetLeft-18;
   if(view==='browsers')bindCatalog();
   if(view==='profiles'||view==='overview')bindProfileTable();
 }
@@ -208,6 +237,7 @@ async function initialize(){
   root.innerHTML='<main class="loading" role="status">Opening your workspace…</main>';
   try{
     const result=await api('/api/me');me=result.user;
+    await readWorkspacePreferences();
     if(view==='admin'&&me.role!=='admin'){view='overview';history.replaceState({},'','/dashboard');}
     await loadView();
   }catch(ex){

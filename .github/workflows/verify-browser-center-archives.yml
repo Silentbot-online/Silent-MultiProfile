@@ -83,7 +83,7 @@ jobs:
                           page.set_default_timeout(12000)
                           errors = []
                           page.on('pageerror', lambda exc: errors.append(type(exc).__name__))
-                          for test in ('auth_test', 'download_test', 'directory_test'):
+                          for test in ('auth_test', 'start_and_showcase_test', 'download_test', 'directory_test'):
                               tests[test](page)
                               print('PASS', engine, label, test)
                           assert not errors, errors
@@ -108,7 +108,29 @@ jobs:
         env:
           SMOKE_BASE_URL: https://multiprofile.silentbot.online
           SMOKE_EXPECT_DEGRADED: '0'
-        run: node scripts/smoke.mjs
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'JS'
+          try {
+            const r = await fetch(process.env.SMOKE_BASE_URL + '/api/live', {redirect:'error', signal:AbortSignal.timeout(15000)});
+            console.log('HTTPS preflight with bundled roots', r.status);
+          } catch(e) {
+            console.log('HTTPS preflight with bundled roots', e.name, e.cause?.code, e.cause?.message?.slice(0,130));
+          }
+          JS
+          curl --silent --show-error --fail --max-time 20 --output /dev/null --write-out 'System HTTPS %{response_code} TLS %{ssl_verify_result}\n' "$SMOKE_BASE_URL/api/live"
+          node --use-system-ca --dns-result-order=ipv4first --input-type=module <<'JS'
+          try {
+            const r = await fetch(process.env.SMOKE_BASE_URL + '/api/live', {redirect:'error', signal:AbortSignal.timeout(15000)});
+            console.log('System trust store HTTPS status', r.status);
+            if (r.status!==200) process.exitCode=1;
+          } catch(e) {
+            console.error('HTTPS check failed', e.name, e.cause?.code, e.cause?.message?.slice(0,130));
+            process.exitCode=1;
+          }
+          JS
+          node --use-system-ca --dns-result-order=ipv4first scripts/smoke.mjs
       - name: Compare Hostinger assets directly against the approved ZIP
         run: |
           sha256sum -c BROWSER-CENTER-SHA256SUMS.txt
@@ -126,10 +148,50 @@ jobs:
                   tag = hashlib.sha256(data).hexdigest()[:12]
                   url = '/' + name + '?v=' + tag
                   assert read(url) == data, name
-                  for path in ('/', '/login', '/dashboard/profiles', '/dashboard/browsers', '/downloads'):
+                  for path in ('/', '/login', '/dashboard/profiles', '/dashboard/browsers', '/downloads', '/start'):
                       assert url.encode() in read(path), path
-                  print('PASS live asset and 5 page references', name, tag)
+                  print('PASS live asset and 6 page references', name, tag)
           PY
+  live-profile-start:
+    if: github.ref == 'refs/heads/release/portal-devices-1.1.0' && (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[check live]'))
+    runs-on: windows-latest
+    timeout-minutes: 14
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [Chrome, Edge, Firefox, Brave, Opera]
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22.24.0
+      - name: Test profile isolation on a disposable machine and open the default start page
+        shell: powershell
+        working-directory: portal
+        env:
+          VENDOR: ${{ matrix.browser }}
+        run: |
+          $ErrorActionPreference='Stop'
+          & ./release-tools/test-browsers.ps1 -Browser $env:VENDOR
+          $exe=Join-Path $env:RUNNER_TEMP 'CompanionTest\Silent-MultiProfile-Windows.exe'
+          $manifest=Get-Content -LiteralPath 'downloads/manifest.json' -Raw | ConvertFrom-Json
+          if((Get-FileHash -LiteralPath $exe).Hash -ne $manifest.launcherSha256){throw 'Unverified launcher'}
+          $type=[Reflection.Assembly]::LoadFile($exe).GetType("Browser+Selection",$true)
+          $flags=[Reflection.BindingFlags]'Instance,NonPublic'
+          $message='open:93:31:'+$env:VENDOR+':about:blank'
+          $request=$type.GetMethod("Parse",[Reflection.BindingFlags]'Static,NonPublic').Invoke($null,@($message))
+          if (!$request -or $type.GetField('Homepage',$flags).GetValue($request) -cne 'https://multiprofile.silentbot.online/start') { throw 'Incorrect browser start URL' }
+          $browser=$type.GetMethod("Start",$flags).Invoke($request,$null)
+          if(!$browser -or $browser.GetType().GetProperty("Name",$flags).GetValue($browser,$null) -cne $env:VENDOR) { throw 'Wrong browser launched' }
+          $process=@{Chrome='chrome'; Edge='msedge'; Firefox='firefox'; Brave='brave'; Opera='opera'}[$env:VENDOR]
+          for ($i=0;$i -lt 65;$i++){
+            $found=Get-Process -Name $process -ErrorAction SilentlyContinue | Where-Object {$_.MainWindowTitle -like '*Connection & device*Silent MultiProfile*'}
+            if ($found) { Write-Output "PASS $env:VENDOR opened the live connection and device start page"; break }
+            Start-Sleep -Seconds 1
+          }
+          if (!$found) { throw 'The expected title did not appear in the selected browser' }
   live-windows:
     if: github.ref == 'refs/heads/release/portal-devices-1.1.0' && (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[check live]'))
     runs-on: windows-latest
@@ -143,26 +205,34 @@ jobs:
         run: |
           $ErrorActionPreference='Stop'
           $manifest = Get-Content -LiteralPath portal/downloads/manifest.json -Raw | ConvertFrom-Json
-          if($manifest.files.Count -ne 3){ throw 'Expected three downloads' }
+          if($manifest.files.Count -ne 4){ throw 'Expected four build artifacts' }
           $dir = Join-Path $env:RUNNER_TEMP 'VerifiedDownloads'
           New-Item -Type Directory -Path $dir | Out-Null
           foreach($entry in $manifest.files) {
-            if($entry.file -notin @('Silent-MultiProfile-Setup-1.1.0.exe','portal-windows-preview-1.1.0.zip','portal-windows-source-1.1.0.zip')){throw 'Unexpected file'}
+            if($entry.file -notin @('Silent-MultiProfile-Setup-1.1.0.exe','portal-windows-preview-1.1.0.zip','portal-windows-source-1.1.0.zip','Silent-MultiProfile-1.1.0.apk')){throw 'Unexpected file'}
             $out = Join-Path $dir $entry.file
             $url = 'https://multiprofile.silentbot.online/downloads/'+$entry.file
+            if ($entry.file.EndsWith('.zip')) {
+              $response=Invoke-WebRequest -Uri $url -Method Head -SkipHttpErrorCheck -MaximumRedirection 0 -TimeoutSec 30
+              if([int]$response.StatusCode -ne 404){throw 'Unexpected public archive'}
+              Write-Host "PASS private artifact not served by portal $($entry.file)"
+              continue
+            }
             Invoke-WebRequest -Uri $url -OutFile $out -MaximumRedirection 0 -TimeoutSec 60
             if((Get-FileHash -LiteralPath $out).Hash -ne $entry.sha256 -or (Get-Item -LiteralPath $out).Length -ne $entry.bytes){throw 'Hostinger file does not match'}
             if((Get-FileHash -LiteralPath (Join-Path 'portal/downloads' $entry.file)).Hash -ne $entry.sha256){throw 'Repository file mismatch'}
             Write-Host "PASS published file $($entry.file) $($entry.sha256)"
           }
-          $portable = Join-Path $dir 'portal-windows-preview-1.1.0.zip'
+          $portable = Join-Path 'portal/downloads' 'portal-windows-preview-1.1.0.zip'
+          $preview = $manifest.files | Where-Object {$_.file -eq 'portal-windows-preview-1.1.0.zip'}
+          if ((Get-FileHash -LiteralPath $portable).Hash -ne $preview.sha256) { throw 'Repository launcher mismatch' }
           $extract = Join-Path $dir 'Extracted'
           Expand-Archive -LiteralPath $portable -DestinationPath $extract
           $found = @(Get-ChildItem -LiteralPath $extract -Recurse -File -Filter 'Silent-MultiProfile-Windows.exe')
           if($found.Count -ne 1 -or (Get-FileHash -LiteralPath $found[0].FullName).Hash -ne $manifest.launcherSha256){throw 'Portable payload mismatch'}
           New-Item -Type Directory -Path ./windows/dist -Force | Out-Null
           Copy-Item $found[0].FullName './windows/dist/Silent-MultiProfile-Windows.exe'
-      - name: Open verified download against live portal and query package manager
+      - name: Open verified installer payload against live portal and query package manager
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'

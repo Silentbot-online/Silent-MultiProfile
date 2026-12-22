@@ -10,6 +10,9 @@ using System.Security.Cryptography.X509Certificates;
 // A portal profile contributes only its numeric IDs and one validated URL.
 internal sealed class Browser
 {
+    // Public, account-independent destination for profiles with no saved homepage.
+    internal const string StartPage = Program.Portal + "start";
+
     private sealed class Vendor
     {
         internal readonly string Name, Relative, Publisher, Product, Download;
@@ -103,6 +106,33 @@ internal sealed class Browser
     [DllImport("wintrust.dll", ExactSpelling = true)]
     [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
     private static extern int WinVerifyTrust(IntPtr window, ref Guid action, ref TrustData data);
+    [DllImport("wintrust.dll", ExactSpelling = true)]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    private static extern IntPtr WTHelperProvDataFromStateData(IntPtr state);
+    [DllImport("wintrust.dll", ExactSpelling = true)]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    private static extern IntPtr WTHelperGetProvSignerFromChain(IntPtr provider, uint index, bool counter, uint counterIndex);
+    [DllImport("wintrust.dll", ExactSpelling = true)]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    private static extern IntPtr WTHelperGetProvCertFromChain(IntPtr signer, uint index);
+
+    // Windows Installer packages are compound documents. Read the certificate
+    // from the verified WinTrust chain instead of parsing them as PE files.
+    private static bool InstallerPublisher(IntPtr state, string publisher)
+    {
+        if (state == IntPtr.Zero) return false;
+        var data = WTHelperProvDataFromStateData(state);
+        if (data == IntPtr.Zero) return false;
+        var chain = WTHelperGetProvSignerFromChain(data, 0, false, 0);
+        if (chain == IntPtr.Zero) return false;
+        var leaf = WTHelperGetProvCertFromChain(chain, 0);
+        if (leaf == IntPtr.Zero || Marshal.ReadInt32(leaf) < 2 * IntPtr.Size) return false;
+        // CRYPT_PROVIDER_CERT begins with cbStruct, then aligned PCCERT_CONTEXT.
+        var cert = Marshal.ReadIntPtr(leaf, IntPtr.Size);
+        if (cert == IntPtr.Zero) return false;
+        using (var signer = new X509Certificate2(cert))
+            return String.Equals(signer.GetNameInfo(X509NameType.SimpleName, false), publisher, StringComparison.OrdinalIgnoreCase);
+    }
 
     // Use the Windows Authenticode policy and cached URL data. No interactive
     // trust prompts or certificate downloads during local inventory.
@@ -124,6 +154,20 @@ internal sealed class Browser
             Marshal.StructureToPtr(file, memory, false);
             var data = new TrustData { Size = (uint)Marshal.SizeOf(typeof(TrustData)),
                 UI = 2, Choice = 1, Info = memory, Flags = 0x1000 };
+            if (String.Equals(Path.GetExtension(path), ".msi", StringComparison.OrdinalIgnoreCase))
+            {
+                data.StateAction = 1;
+                try
+                {
+                    return WinVerifyTrust(new IntPtr(-1), ref action, ref data) == 0 &&
+                        InstallerPublisher(data.StateAction == 1 ? data.State : IntPtr.Zero, publisher);
+                }
+                finally
+                {
+                    data.StateAction = 2;
+                    WinVerifyTrust(new IntPtr(-1), ref action, ref data);
+                }
+            }
             if (WinVerifyTrust(new IntPtr(-1), ref action, ref data) != 0) return false;
             using (var signer = new X509Certificate2(X509Certificate.CreateFromSignedFile(path)))
             {
@@ -194,6 +238,46 @@ internal sealed class Browser
         return list;
     }
 
+    // A saved profile can select a verified browser, never a command or an executable path.
+    internal sealed class Selection
+    {
+        internal readonly string Name, Homepage;
+        internal readonly long Account, Profile;
+        private Selection(string name, long account, long profile, string homepage)
+        {
+            Name = name; Account = account; Profile = profile; Homepage = homepage;
+        }
+        private static bool ValidId(string value, out long id)
+        {
+            return long.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out id) &&
+                id > 0 && id <= 9007199254740991L && value == Id(id);
+        }
+        internal static Selection Parse(string message)
+        {
+            if (String.IsNullOrEmpty(message) || message.Length > 2100) return null;
+            var fields = message.Split(new [] {':'}, 5);
+            long account, profile;
+            if (fields.Length != 5 || fields[0] != "open" ||
+                !ValidId(fields[1], out account) || !ValidId(fields[2], out profile) ||
+                !Array.Exists(Vendors, v => v.Name == fields[3]) || String.IsNullOrWhiteSpace(fields[4]))
+                return null;
+            try
+            {
+                // Older workspace builds use about:blank as their empty-home marker.
+                string url = fields[4] == "about:blank" ? StartPage : fields[4];
+                Home(url);
+                return new Selection(fields[3], account, profile, url);
+            }
+            catch (ArgumentException) { return null; }
+        }
+        internal Browser Start()
+        {
+            var selected = Detect().Find(b => b.Name == Name);
+            if (selected != null) selected.Launch(Account, Profile, Homepage, 0, 0);
+            return selected;
+        }
+    }
+
     private static string Id(long value)
     {
         if (value <= 0) throw new ArgumentOutOfRangeException("value");
@@ -221,7 +305,7 @@ internal sealed class Browser
 
     private static string Home(string raw)
     {
-        if (String.IsNullOrWhiteSpace(raw)) return "about:blank";
+        if (String.IsNullOrWhiteSpace(raw)) return StartPage;
         Uri uri;
         if (raw.Length > 500 || raw != raw.Trim() || raw.IndexOfAny(new [] {'"', '\\', '\r', '\n', '\t', '\0'}) >= 0 ||
             !Uri.TryCreate(raw, UriKind.Absolute, out uri) ||
@@ -272,9 +356,27 @@ internal sealed class Browser
         {
             try { Home(value); return false; } catch (ArgumentException) { }
         }
-        if (Home("") != "about:blank" || Home("https://example.org") != "https://example.org/") return false;
+        if (Home("") != "https://multiprofile.silentbot.online/start" || Home(null) != StartPage ||
+            Home(" ") != StartPage || Home("https://example.org") != "https://example.org/") return false;
         try { Id(0); return false; } catch (ArgumentOutOfRangeException) { }
         if (Vendors.Length != 5 || Guides.Count != 7) return false;
+        foreach (var vendor in Vendors)
+        {
+            string command = "open:91:21:" + vendor.Name + ":";
+            var blank = Selection.Parse(command + "about:blank");
+            var start = Selection.Parse(command + StartPage);
+            string url = "https://example.org:8443/a:b?x=1";
+            var link = Selection.Parse(command + url);
+            if (blank == null || blank.Homepage != StartPage || start == null || start.Homepage != StartPage ||
+                link == null || link.Name != vendor.Name || link.Account != 91 || link.Profile != 21 ||
+                link.Homepage != url || Home(link.Homepage) != url) return false;
+        }
+        foreach (string bad in new [] { null, "", "open:0:1:Chrome:about:blank", "open:2:01:Edge:about:blank",
+            "open:2:-1:Firefox:about:blank", "open:9007199254740992:1:Brave:about:blank",
+            "open:2:1:Opera:", "open:1:2:Safari:about:blank", "open:1:2:chrome.exe:about:blank",
+            "open:1:2:Firefox:javascript:void(0)", "open:1:2:Edge:https://u@example.org/",
+            "open:1:2:Chrome:file:///C:/", "open:1:2:Brave:--invalid", "profile:1:2:Chrome:about:blank" })
+            if (Selection.Parse(bad) != null) return false;
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var guide in Guides)
         {
@@ -299,7 +401,8 @@ internal sealed class Browser
             string args = Arguments(item, @"C:\Example Profile", Home(""), 390, 844);
             if ((item.Name != "Firefox") != args.Contains(" --no-first-run ")) return false;
             if (!args.StartsWith(item.Name == "Firefox" ? "-no-remote -profile " : "--user-data-dir=") ||
-                !args.EndsWith("\"about:blank\"") || !DownloadUrl(item.Name).StartsWith("https://")) return false;
+                !args.EndsWith("\"" + StartPage + "\"", StringComparison.Ordinal) ||
+                !DownloadUrl(item.Name).StartsWith("https://")) return false;
         }
         return true;
     }

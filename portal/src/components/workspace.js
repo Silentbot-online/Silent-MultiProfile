@@ -1,5 +1,5 @@
 let devices=[], archived=[], activity=[], archiveMode=false, queryText='', deviceFilter='', confirmAction='', pending=false, revision=0;
-const sections={overview:'Overview',profiles:'Profiles',devices:'Devices',browsers:'Browsers',account:'Account',activity:'Activity',admin:'Administration'};
+const sections={overview:'Overview',profiles:'Profiles',devices:'Devices',browsers:'Browsers',account:'Account',activity:'Activity',settings:'Settings',admin:'Administration'};
 const route=id=>id==='overview'?'/dashboard':'/dashboard/'+id;
 const dashboardRoutes=Object.keys(sections).map(route);
 const paths={
@@ -10,6 +10,7 @@ const paths={
   devices:'M12 17H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v2 M6 21h6 M9 17v4 M16 10h6v11h-6z',
   account:'M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM4 21v-2a7 6 0 0 1 7-6h2a7 6 0 0 1 7 6v2',
   activity:'M3 12a9 9 0 1 1 3 6.7 M3 5v7h6 M12 7v5l3 2',
+  settings:'M4 6h7m4 0h5M4 12h2m4 0h10M4 18h10m4 0h2 M15 6a2 2 0 1 1-4 0 2 2 0 0 1 4 0 M10 12a2 2 0 1 1-4 0 2 2 0 0 1 4 0 M18 18a2 2 0 1 1-4 0 2 2 0 0 1 4 0',
   admin:'M12 2 3 6v5q1 8 9 11 8-3 9-11V6l-9-4Z M8 12l3 3 5-6',
   phone:'M6 2h12v20H6Z M11 19h2',tablet:'M4 2h16v20H4Z M11 19h2',
   computer:'M2 4h20v13H2Z M8 21h8 M12 17v4',
@@ -28,32 +29,63 @@ function linkTo(id,label=sections[id]){
   return `<a href="${route(id)}" data-nav="${id}" ${view===id?'aria-current="page"':''}>${svg(id)}<span>${esc(label)}</span></a>`;
 }
 function sidebar(){
-  return `<aside class="sidebar">${brandLink}<nav class="nav" aria-label="Workspace">${['overview','profiles','devices','browsers','account','activity',...(me.role==='admin'?['admin']:[])].map(k=>linkTo(k,k==='admin'?'Admin':sections[k])).join('')}</nav>
+  return `<aside class="sidebar">${brandLink}<nav class="nav" aria-label="Workspace">${['overview','profiles','devices','browsers','account','activity','settings',...(me.role==='admin'?['admin']:[])].map(k=>linkTo(k,k==='admin'?'Admin':sections[k])).join('')}</nav>
+    <button type="button" id="wb-help" class="wb-guide" aria-label="Workspace guide"><span><span class="wb-wide">Workspace </span>Guide</span>${svg('open')}</button>
     <div class="sidebar-bottom"><span class="avatar">${esc(Array.from(me.name||'U')[0].toUpperCase())}</span><span><strong>${esc(me.name)}</strong><small>${esc(me.email)}</small></span></div></aside>`;
 }
 function safeHome(value){
   try{const u=new URL(value);if(['https:','http:'].includes(u.protocol)&&!u.username&&!u.password)return u.href;}catch{}
   return '';
 }
+// Never add user or profile identifiers to the start URL.
+const profileStartURL='https://multiprofile.silentbot.online/start';
+function profileHome(value){
+  return value?safeHome(value):'/start';
+}
 function desktopPortal(){
   return typeof window!=='undefined'&&window.__SMP_DESKTOP__===true&&
     (location.origin==='https://multiprofile.silentbot.online'||
       (location.protocol==='http:'&&['localhost','127.0.0.1'].includes(location.hostname)));
 }
-function desktopProfileMessage(owner,p){
+function nativeLauncher(){
+  return desktopPortal()&&window.__SMP_NATIVE_LAUNCH__===true;
+}
+// Stored only in this page session. A different account gets the embedded default.
+const launchChoices=new Map();
+function preferEmbedded(){
+  if(!nativeLauncher())return false;
+  const owner=String(me?.id||'');
+  if(launchChoices.has(owner))return launchChoices.get(owner)==='embedded';
+  try{return sessionStorage.getItem('launch.mode.'+owner)!=='installed';}catch{return true;}
+}
+function chooseLaunchMode(value){
+  const owner=String(me?.id||'');
+  const mode=value==='installed'?'installed':'embedded';
+  launchChoices.set(owner,mode);
+  try{sessionStorage.setItem('launch.mode.'+owner,mode);}catch{}
+}
+function selectedBrowser(p){
+  return nativeLauncher()&&nativeBrowsers.includes(p.browser)?p.browser:'';
+}
+function desktopProfileMessage(owner,p,embedded=false){
   if(!Number.isSafeInteger(owner)||owner<1||!Number.isSafeInteger(p?.id)||p.id<1)return '';
-  const url=p.homepage?safeHome(p.homepage):'about:blank';
+  const url=p.homepage?safeHome(p.homepage):profileStartURL;
   if(!url)return '';
   const parsed=new URL(url);
   for(const key of [...parsed.searchParams.keys(),...new URLSearchParams(parsed.hash.slice(1).split('?').pop()).keys()]){
     if(/^(?:password|passwd|pwd|pass|secret|token|access_token|refresh_token|id_token|api[_-]?key|auth|session(?:_?id)?|cookies?|verify|reset)$/i.test(key))return '';
   }
+  const browser=embedded?'':selectedBrowser(p);
+  if(browser)return 'open:'+owner+':'+p.id+':'+browser+':'+url;
   return 'profile:'+owner+':'+p.id+':'+url;
 }
-function desktopProfileButton(p,compact=false){
-  return `<button type="button" class="${compact?'pt-play':'btn launch'}" data-open-profile="${Number(p.id)}" aria-label="Open in app: ${esc(p.name)}" title="Open in app using Edge WebView2">${compact?svg('right'):'Open in app '+svg('open')}</button>`;
+function desktopProfileButton(p,compact=false,embedded=false){
+  const browser=embedded?'':selectedBrowser(p);
+  const label=browser?'Open in '+browser:'Open in app';
+  const title=browser?label+' on this PC in a separate window':'Open in app using Edge WebView2';
+  return `<button type="button" class="${compact?'pt-play':'btn launch'}" data-open-profile="${Number(p.id)}"${embedded?' data-embedded="true"':''} aria-label="${label}: ${esc(p.name)}" title="${title}">${compact?svg('right'):label+' '+svg('open')}</button>`;
 }
-async function openDesktopProfile(id){
+async function openDesktopProfile(id,embedded=false){
   if(!desktopPortal()||!me||pending)return;
   const owner=Number(me.id);
   const selected=profiles.find(p=>Number(p.id)===id);
@@ -63,22 +95,24 @@ async function openDesktopProfile(id){
     const [account,list]=await Promise.all([api('/api/me'),api('/api/profiles')]);
     const latest=list.profiles.find(p=>Number(p.id)===id);
     if(!me||Number(me.id)!==owner||Number(account.user.id)!==owner||!latest||
-        latest.homepage!==selected.homepage||latest.name!==selected.name){
+        latest.homepage!==selected.homepage||latest.name!==selected.name||latest.browser!==selected.browser||
+        latest.os!==selected.os||latest.device_type!==selected.device_type){
       throw Error('This profile changed. Refresh the workspace and review it before opening.');
     }
-    const message=desktopProfileMessage(owner,{id,homepage:latest.homepage});
+    const message=desktopProfileMessage(owner,{id,homepage:latest.homepage,browser:latest.browser},embedded);
     if(!message)throw Error('Choose a public web address without credentials or private codes, or leave the homepage empty.');
     if(!window.chrome?.webview?.postMessage)throw Error('The desktop connection is unavailable. Reopen Silent MultiProfile.');
     window.chrome.webview.postMessage(message);
     const status=document.getElementById('status');
-    if(status)status.textContent='Requested '+latest.name+' in the app using Edge WebView2.';
+    if(status)status.textContent='Requested '+latest.name+(message.startsWith('open:')?' in '+latest.browser+'. Check the Windows status bar for details.':' in the app using Edge WebView2.');
   }catch(ex){failure(ex);}
   finally{pending=false;}
 }
 function openLink(p){
-  if(desktopPortal()&&p)return desktopProfileButton(p);
-  const href=safeHome(p?.homepage);
-  return href?`<a class="btn launch" href="${esc(href)}" rel="noopener noreferrer" data-profile-home aria-label="Open homepage for ${esc(p.name)}">Open homepage ${svg('open')}</a>`:'';
+  if(!p)return '';
+  if(desktopPortal())return desktopProfileButton(p);
+  const href=profileHome(p.homepage),label=p.homepage?'Open homepage':'Open start page';
+  return href?`<a class="btn launch" href="${esc(href)}" rel="noopener noreferrer" data-profile-home aria-label="${label} for ${esc(p.name)}">${label} ${svg('open')}</a>`:'';
 }
 const button=(op,label,id='',cls='ghost')=>`<button type="button" class="btn ${cls}" data-op="${op}" data-id="${esc(id)}">${label}</button>`;
 function confirmButton(op,id,label,question){

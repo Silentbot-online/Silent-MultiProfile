@@ -17,13 +17,15 @@ const manifest=JSON.parse(readFileSync(new URL('../downloads/manifest.json',impo
 assert.equal(createHash('sha256').update(readFileSync(exe)).digest('hex'),manifest.launcherSha256);
 const ps=`
 $ErrorActionPreference="Stop"
-$type=[Reflection.Assembly]::LoadFile($env:PREVIEW_FILE).GetType("Browser",$true)
+$type=[Reflection.Assembly]::LoadFile($env:PREVIEW_FILE).GetType("Browser+Selection",$true)
 $flags=[Reflection.BindingFlags]'Instance,NonPublic'
-$all=$type.GetMethod("Detect",[Reflection.BindingFlags]'Static,NonPublic').Invoke($null,$null)
-$browser=$all | Where-Object { $type.GetProperty("Name",$flags).GetValue($_,$null) -eq $env:TEST_BROWSER } | Select-Object -First 1
+$message='open:'+$env:TEST_USER+':'+$env:TEST_PROFILE+':'+$env:TEST_BROWSER+':'+$env:TEST_URL
+$request=$type.GetMethod("Parse",[Reflection.BindingFlags]'Static,NonPublic').Invoke($null,@($message))
+if (!$request) { throw 'Launcher rejected the selected browser request' }
+$browser=$type.GetMethod("Start",$flags).Invoke($request,$null)
 if (!$browser) { Write-Output 'Unavailable';exit 3 }
+if ($browser.GetType().GetProperty("Name",$flags).GetValue($browser,$null) -cne $env:TEST_BROWSER) { throw 'Wrong installed browser selected' }
 Write-Output $browser.ToString()
-$type.GetMethod("Launch",$flags).Invoke($browser,@([long]$env:TEST_USER,[long]$env:TEST_PROFILE,$env:TEST_URL,[int]820,[int]620))
 `;
 let test;
 const server=http.createServer((req,res)=>{
@@ -56,8 +58,10 @@ const authority='127.0.0.1:'+server.address().port;
 let runs=0;
 try{
   for(const name of required?[required]:['Chrome','Edge','Brave']){
-    const one=randomUUID();
-    for(const [user,id,before,after] of [[91,21,null,one],[91,22,null,randomUUID()],[92,21,null,randomUUID()],[91,21,one,one]]){
+    const cases=[[91,21,randomUUID()],[91,22,randomUUID()],[92,21,randomUUID()]];
+    const first=cases.map(([user,id,key])=>[user,id,null,key]);
+    const reuse=cases.map(([user,id,key])=>[user,id,key,key]);
+    for(const [user,id,before,after] of [...first,...reuse]){
       const result=new Promise(complete=>{test={nonce:randomUUID(),before,after,complete};});
       console.log('Launching '+name+' for '+user+'/'+id);
       const launch=spawn('powershell.exe',['-NoProfile','-NonInteractive','-Command',ps],{
@@ -65,14 +69,14 @@ try{
         env:{...process.env,PREVIEW_FILE:exe,TEST_BROWSER:name,TEST_USER:user,TEST_PROFILE:id,TEST_URL:'http://'+authority+'/'+test.nonce}
       });
       const [status]=await once(launch,'exit');
-      if(status===3 && after===one && !before){console.log(name+' unavailable');break;}
+      if(status===3 && after===cases[0][2] && !before && !required){console.log(name+' unavailable');break;}
       assert.equal(status,0,'Preview launch process failed');
       let timer;
       try{
         assert.equal(await Promise.race([result,new Promise(resolve=>{timer=setTimeout(()=>resolve('timeout'),35000)})]),true,name+' failed marker verification at '+user+'/'+id);
       }finally{clearTimeout(timer);}
       console.log('PASS '+name+' '+user+'/'+id+(before?' reopened':' new'));
-      if(name==='Firefox'&&!before&&after===one){
+      if(name==='Firefox'&&!before){
         // Close only this temporary test window before reopening the Firefox folder.
         const close=spawn('powershell.exe',['-NoProfile','-NonInteractive','-Command',`
           $app=Get-Process firefox -ErrorAction Stop | Where-Object { $_.MainWindowTitle.Contains($env:TEST_TITLE) }
@@ -83,5 +87,6 @@ try{
       if(before)runs++;
     }
   }
-  assert.ok(runs>0,'No supported browser verified');
+  assert.ok(runs>=3,'No supported browser verified');
+  if(required)assert.equal(runs,3);
 }finally{server.close();server.closeAllConnections();}

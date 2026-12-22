@@ -1,0 +1,102 @@
+name: Test Silent MultiProfile Android preview
+on:
+  push:
+    branches: ['release/portal-devices-1.1.0','ci/android-portal-1.1.0']
+    paths: ['portal/android/**', '.github/workflows/multiprofile-android.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: portal/android
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Verify release identity, signature and navigation rules
+        run: |
+          set -euo pipefail
+          base64 -d release.apk.b64 > "$RUNNER_TEMP/release.apk"
+          sha256sum -c <(echo "$(cut -d' ' -f1 SHA256SUMS)  $RUNNER_TEMP/release.apk")
+          sdk="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)"
+          "$sdk/apksigner" verify --verbose --print-certs "$RUNNER_TEMP/release.apk" | tee "$RUNNER_TEMP/check"
+          grep -Fi 'certificate SHA-256 digest: a6a2ed279e6e2d58902dd58d8f50f14f4997623fd812e4a865f619176813eb15' "$RUNNER_TEMP/check"
+          "$sdk/aapt2" dump badging "$RUNNER_TEMP/release.apk" | grep -F "package: name='online.silentbot.multiprofile' versionCode='10100' versionName='1.1.0'"
+          javac -d "$RUNNER_TEMP/test" src/Navigation.java test/NavigationTest.java
+          java -cp "$RUNNER_TEMP/test" online.silentbot.multiprofile.NavigationTest
+      - name: Install the signed APK and open the live login page on Android 15
+        shell: bash
+        run: |
+          set -euo pipefail
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
+          image='system-images;android-35;google_apis;x86_64'
+          sudo apt-get -qq update
+          sudo apt-get -qq install -y libpulse0 libxkbcommon-x11-0 libxcb-cursor0 libnss3 libxcomposite1 libxcursor1 libxi6 libxtst6 libxrandr2 libgl1 libegl1
+          sdkmanager --install "$image" 'emulator' > "$RUNNER_TEMP/sdk.log" || { tail -c 500 "$RUNNER_TEMP/sdk.log"; exit 1; }
+          test -s "$ANDROID_HOME/system-images/android-35/google_apis/x86_64/system.img"
+          export ANDROID_AVD_HOME="$HOME/.android/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo no | avdmanager create avd --force -n smpqa -k "$image" -d pixel_6
+          avdmanager list avd
+          test -s "$ANDROID_AVD_HOME/smpqa.ini" || { find "$HOME" -name 'smpqa.ini' 2>/dev/null; exit 1; }
+          sudo chown "$(id -un)" /dev/kvm
+          emulator -version
+          emulator -accel-check
+          emulator -list-avds
+          adb start-server
+          dns=$(awk '/^nameserver / && $2 !~ /^127\./ && $2 ~ /^[0-9.]+$/ {print $2; exit}' /run/systemd/resolve/resolv.conf /etc/resolv.conf 2>/dev/null || true)
+          dnsopt=()
+          if [ -n "$dns" ]; then dnsopt=(-dns-server "$dns"); fi
+          curl -fsS --max-time 20 https://multiprofile.silentbot.online/login > /dev/null
+          emulator "${dnsopt[@]}" -avd smpqa -port 5554 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader -memory 3072 -no-metrics -feature -Vulkan > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          pid=$!
+          trap 'tail -12 "$RUNNER_TEMP/emulator.log"; adb emu kill || true' EXIT
+          for i in {1..105}; do
+            kill -0 "$pid" || exit 1
+            if timeout 6 adb -e shell getprop sys.boot_completed 2>/dev/null | grep -q 1; then break; fi
+            sleep 3
+          done
+          adb devices
+          adb -e shell getprop sys.boot_completed | grep -q 1
+          adb shell wm dismiss-keyguard
+          for attempt in {1..25}; do
+            if timeout 6 adb shell 'ping -c1 -W1 multiprofile.silentbot.online' 2>&1 | grep -F 'PING '; then
+              echo 'PASS Android DNS resolution'
+              break
+            fi
+            sleep 2
+          done
+          timeout 8 adb shell 'ping -c1 -W1 multiprofile.silentbot.online' || true
+          adb shell date -u
+          adb shell dumpsys webviewupdate | head -10 || true
+          adb install "$RUNNER_TEMP/release.apk"
+          app=online.silentbot.multiprofile
+          adb shell input keyevent KEYCODE_WAKEUP
+          adb shell am start -W -n "$app/.MainActivity"
+          for attempt in {1..10}; do
+            sleep 3
+            timeout 16 adb shell uiautomator dump /sdcard/smp.xml >/dev/null || continue
+            adb exec-out cat /sdcard/smp.xml > "$RUNNER_TEMP/smp.xml"
+            if grep -iq 'Welcome back' "$RUNNER_TEMP/smp.xml" && grep -iq 'Email address' "$RUNNER_TEMP/smp.xml"; then
+              echo 'PASS Android 15 signed install, WebView startup and live login form'
+              adb shell am force-stop "$app"
+              adb install -r "$RUNNER_TEMP/release.apk"
+              adb uninstall "$app"
+              echo 'PASS Android same-package reinstall and uninstall'
+              exit 0
+            fi
+            if grep -qi 'Return to sign in' "$RUNNER_TEMP/smp.xml"; then
+              grep -o 'text="[^"]*"' "$RUNNER_TEMP/smp.xml" | head -18 || true
+              adb shell am force-stop "$app"
+              sleep 4
+              adb shell am start -W -n "$app/.MainActivity"
+            fi
+          done
+          adb logcat -d -s chromium ConnectivityService | tail -15 || true
+          adb shell pidof "$app" || adb logcat -d -b crash | tail -35
+          grep -o 'text="[^"]*"' "$RUNNER_TEMP/smp.xml" | head -30 || true
+          exit 1

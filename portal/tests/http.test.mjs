@@ -23,19 +23,59 @@ async function launchTCP(overrides={}){
   }
   child.kill();throw Error('Server did not become ready');
 }
+test('browser start page and request-only connection report work without an account',async()=>{
+  const {child,url,fetch}=await launch();
+  try{
+    for(const path of ['/start','/start/']){
+      const page=await fetch(url+path);
+      assert.equal(page.status,200);
+      assert.match(page.headers.get('content-type'),/text\/html/);
+      assert.equal(page.headers.get('x-robots-tag'),'noindex, nofollow');
+      assert.equal(page.headers.get('cache-control'),'no-store');
+      assert.equal(page.headers.get('referrer-policy'),'no-referrer');
+      assert.match(page.headers.get('permissions-policy'),/geolocation=\(\)/);
+      assert.doesNotMatch(page.headers.get('content-security-policy'),/https?:/);
+      assert.equal(page.headers.get('set-cookie'),null);
+      const html=await page.text();
+      assert.match(html,/<title>Connection &amp; device \| Silent MultiProfile<\/title>/);
+      assert.match(html,/name="robots" content="noindex, nofollow"/);
+      assert.match(html,/<main>/);
+      assert.match(html,/\/app\.js\?v=[a-f0-9]{12}/);
+      assert.match(html,/\/style\.css\?v=[a-f0-9]{12}/);
+      assert.doesNotMatch(html,/landing-hero|fonts\.googleapis|fonts\.gstatic/);
+    }
+    assert.equal((await fetch(url+'/start',{method:'POST'})).status,405);
+    const report=await fetch(url+'/api/connection');
+    assert.equal(report.status,200);
+    assert.equal(report.headers.get('cache-control'),'no-store');
+    assert.equal(report.headers.get('cross-origin-resource-policy'),'same-origin');
+    assert.equal(report.headers.get('set-cookie'),null);
+    const value=await report.json();
+    assert.deepEqual(value,value.source==='local'?{address:'127.0.0.1',source:'local'}:{address:null,source:'unavailable'});
+    const relay=await fetch(url+'/api/connection',{headers:{'X-Forwarded-For':'192.0.2.11, 198.51.100.6'}});
+    assert.deepEqual(await relay.json(),{address:'198.51.100.6',source:'relay'});
+    assert.equal((await fetch(url+'/api/connection?address=192.0.2.11')).status,400);
+  }finally{if(child.close)await new Promise(resolve=>child.close(resolve));else {child.kill('SIGTERM');await Promise.race([once(child,'exit'),delay(2000)]);}}
+});
 test('actual HTTP app serves assets, never leaks backend and validates requests',async()=>{
   const {child,url,fetch}=await launch();
   try{
     let r=await fetch(url+'/');assert.equal(r.status,200);assert.match(r.headers.get('content-type'),/text\/html/);assert.match(await r.text(),/Digital Identity Management/);
-    for(const route of ['/login','/register','/forgot','/resend','/forgot-password','/reset-password','/verify-email','/resend-verification','/login/','/dashboard/devices','/dashboard/profiles','/dashboard/account','/dashboard/admin','/dashboard/activity','/privacy','/terms','/about','/contact']){r=await fetch(url+route);assert.equal(r.status,200);assert.match(r.headers.get('content-type'),/text\/html/);}
+    for(const route of ['/login','/register','/forgot','/resend','/forgot-password','/reset-password','/verify-email','/resend-verification','/login/','/dashboard/devices','/dashboard/profiles','/dashboard/account','/dashboard/admin','/dashboard/activity','/dashboard/settings','/privacy','/terms','/about','/contact']){r=await fetch(url+route);assert.equal(r.status,200);assert.match(r.headers.get('content-type'),/text\/html/);}
     r=await fetch(url+'/style.css');assert.equal(r.status,200);assert.match(r.headers.get('content-type'),/text\/css/);
     r=await fetch(url+'/app.js');assert.equal(r.status,200);assert.match(r.headers.get('content-type'),/javascript/);
     r=await fetch(url+'/dashboard');assert.equal(r.status,200);assert.match(r.headers.get('content-type'),/text\/html/);
     for(const path of ['/downloads','/dashboard/browsers']){r=await fetch(url+path);assert.equal(r.status,200);assert.match(await r.text(),/app\.js/);}
     const catalogue=await (await fetch(url+'/api/releases')).json();
     assert.equal(catalogue.version,'1.1.0');
-    assert.deepEqual(catalogue.files.map(x=>x.kind).sort(),['windows-preview','windows-setup','windows-source']);
+    assert.deepEqual(catalogue.files.map(x=>x.kind).sort(),['android-apk','windows-setup']);
     assert.equal(catalogue.files.find(x=>x.kind==='windows-setup').url,'/downloads/Silent-MultiProfile-Setup-1.1.0.exe');
+    assert.equal(catalogue.files.find(x=>x.kind==='android-apk').url,'/downloads/Silent-MultiProfile-1.1.0.apk');
+    for(const kind of ['source','preview'])for(const method of ['GET','HEAD']){
+      const stale=await fetch(url+'/downloads/portal-windows-'+kind+'-1.1.0.zip',{method});
+      assert.equal(stale.status,404);
+      assert.equal(stale.headers.has('content-disposition'),false);
+    }
     for(const file of catalogue.files){
       const setup=file.kind==='windows-setup';
       const head=await fetch(url+file.url,{method:'HEAD'});
@@ -45,19 +85,21 @@ test('actual HTTP app serves assets, never leaks backend and validates requests'
       assert.equal(head.headers.get('etag'),'"'+file.sha256+'"');
       const download=await fetch(url+file.url);
       assert.equal(download.status,200);
-      assert.equal(download.headers.get('content-type'),setup?'application/octet-stream':'application/zip');
+      assert.equal(download.headers.get('content-type'),setup?'application/octet-stream':'application/vnd.android.package-archive');
+      assert.equal(head.headers.get('content-type'),download.headers.get('content-type'));
       assert.equal(download.headers.get('content-disposition'),'attachment; filename="'+file.file+'"');
       assert.equal(download.headers.get('x-content-type-options'),'nosniff');
       assert.match(download.headers.get('cache-control'),/no-cache/);
       const bytes=Buffer.from(await download.arrayBuffer());
       assert.equal(bytes.length,file.bytes);
       assert.equal(bytes.subarray(0,2).toString(),setup?'MZ':'PK');
+      if(!setup)assert.ok(bytes.includes('AndroidManifest.xml')&&bytes.includes('classes.dex'));
       assert.equal(createHash('sha256').update(bytes).digest('hex'),file.sha256);
     }
     for(const path of ['/downloads/portal-missing.zip','/downloads/manifest.json','/windows/Browser.cs','/downloads/portal-1.1.0.exe','/downloads/Silent-MultiProfile-Setup-1.1.0.exe.bak','/downloads/Silent-MultiProfile-Setup-1.0.0.exe'])assert.equal((await fetch(url+path)).status,404);
     assert.equal((await fetch(url+'/downloads/Silent-MultiProfile-Setup-1.1.0.exe',{method:'POST'})).status,405);
     for(const path of ['/package.json','/unknown','/database/schema.sql','/scripts/migrate.mjs'])assert.equal((await fetch(url+path)).status,404);
-    for(const path of ['/api/me','/api/admin/stats','/api/profiles','/api/devices','/api/auth/sessions','/api/profiles?archived=1','/api/account/activity'])assert.equal((await fetch(url+path)).status,401);
+    for(const path of ['/api/me','/api/account/profile-tools','/api/account/preferences','/api/account/network-references','/api/admin/stats','/api/profiles','/api/devices','/api/auth/sessions','/api/profiles?archived=1','/api/account/activity'])assert.equal((await fetch(url+path)).status,401);
     for(const path of ['/api/auth/verify-email','/api/auth/reset-password','/api/auth/login']){
       r=await fetch(url+path,{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
       assert.equal(r.status,400);
@@ -118,3 +160,34 @@ async function launch(overrides={}){
   });
   return {child,url,fetch};
 }
+
+test('company pages and public reference documents are usable before JavaScript',async()=>{
+  const {child,url,fetch}=await launch();
+  try{
+    for(const [route,type] of [['/about','AboutPage'],['/contact','ContactPage']]){
+      const r=await fetch(url+route);
+      assert.equal(r.status,200);
+      assert.ok(r.headers.get('link').includes(route+'.md'));
+      const html=await r.text();
+      assert.match(html,/class="company-page"/);
+      assert.equal((html.match(/<main\b/g)||[]).length,1);
+      assert.equal((html.match(/rel="canonical"/g)||[]).length,1);
+      assert.equal((html.match(/name="description"/g)||[]).length,1);
+      assert.doesNotMatch(html,/landing-hero|domain-card/);
+      const graph=JSON.parse(html.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/)[1])['@graph'];
+      assert.equal(graph.find(n=>n['@type']===type).url,'https://multiprofile.silentbot.online'+route);
+      const support=graph.find(n=>n['@type']==='Organization');
+      assert.equal(support.email,'support@silentbot.online');
+      assert.equal(support.telephone,'+15304816886');
+      const md=await fetch(url+route+'.md');
+      assert.match(md.headers.get('content-type'),/text\/markdown/);
+      const body=await md.text();
+      assert.match(body,/^# /);
+      assert.doesNotMatch(body,/<script|<a href=|<br>/i);
+      if(type==='ContactPage')assert.match(body,/Silicon Tower, Tech Avenue/);
+    }
+    assert.match(await (await fetch(url+'/llms.txt')).text(),/contact\.md/);
+    assert.equal((await fetch(url+'/about.md',{method:'HEAD'})).status,200);
+    assert.equal((await fetch(url+'/dashboard.md')).status,404);
+  }finally{if(child.close)await new Promise(resolve=>child.close(resolve));else {child.kill('SIGTERM');await Promise.race([once(child,'exit'),delay(2000)]);}}
+});

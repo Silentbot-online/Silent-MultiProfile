@@ -1,21 +1,26 @@
 {
   "version": "1.1.0",
-  "launcherSha256": "df4cc4024ff79232bb420094ddeba18c4ad1aaf0594145347c8d45fd54fe4138",
+  "launcherSha256": "e38eba6b4eddecbc2f91feec91af76548110b2d8a1a5215eff54799910cedfed",
   "files": [
     {
       "file": "portal-windows-source-1.1.0.zip",
-      "bytes": 57507,
-      "sha256": "f360db5571efeace0a316cace486786532fd228ac4258c096a08c58d958e7f57"
+      "bytes": 110521,
+      "sha256": "a5ae8c32588ed84ec21087e1fd07b124d7d27da612e3f3745e283353ab41b7eb"
     },
     {
       "file": "portal-windows-preview-1.1.0.zip",
-      "bytes": 324140,
-      "sha256": "5ed902eec08b8877ee3f7244d35eb66054662909c41bc07f7b793c2532b85f0c"
+      "bytes": 424841,
+      "sha256": "86c250b12b2e4cb4759f4f01133b0a3f9e1af3dd4f9011b3e34228d372ba0864"
     },
     {
       "file": "Silent-MultiProfile-Setup-1.1.0.exe",
-      "bytes": 352256,
-      "sha256": "9ed8fa6874f4e3006ce876b17eb35d09c7fdeb8aa8f2a1aad9cad470dfe3c88e"
+      "bytes": 540672,
+      "sha256": "b4ecbcd0d410431f3e75a207882407aa5a6cd30bbab230d229f9f027ce36f286"
+    },
+    {
+      "file": "Silent-MultiProfile-1.1.0.apk",
+      "bytes": 53742,
+      "sha256": "abf106cbd78c00304ff430bde2d2981119341a3a66ad4e1762f2ec148c40321a"
     }
   ]
 }

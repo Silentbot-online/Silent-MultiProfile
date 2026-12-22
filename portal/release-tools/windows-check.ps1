@@ -10,7 +10,8 @@ $package = Get-Content -LiteralPath 'downloads\manifest.json' -Raw | ConvertFrom
 $preview = $package.files | Where-Object { $_.file -eq 'portal-windows-preview-1.1.0.zip' }
 $source = $package.files | Where-Object { $_.file -eq 'portal-windows-source-1.1.0.zip' }
 $setup = $package.files | Where-Object { $_.file -eq 'Silent-MultiProfile-Setup-1.1.0.exe' }
-if (!$setup -or !$preview -or !$source -or $package.files.Count -ne 3) { throw 'Missing Windows package' }
+$android = $package.files | Where-Object { $_.file -eq 'Silent-MultiProfile-1.1.0.apk' }
+if (!$setup -or !$preview -or !$source -or !$android -or $package.files.Count -ne 4) { throw 'Missing Windows package' }
 $setupPath = Join-Path $env:RUNNER_TEMP $setup.file
 $result = Invoke-WebRequest -UseBasicParsing -Uri ($base + '/downloads/' + $setup.file) -OutFile $setupPath -PassThru
 if ($result.StatusCode -ne 200 -or (Get-FileHash -LiteralPath $setupPath).Hash -ne $setup.sha256 -or
@@ -33,10 +34,15 @@ foreach ($item in @($preview, $source)) {
     } else {
         $exe = Join-Path $dir 'Silent-MultiProfile-Windows.exe'
     }
-    $live = Invoke-WebRequest -UseBasicParsing -Uri ($base + '/downloads/' + $item.file) -OutFile ($dir + '.zip') -PassThru
-    if ($live.StatusCode -ne 200 -or (Get-FileHash -LiteralPath ($dir + '.zip')).Hash -ne $item.sha256) { throw 'Release ZIP mismatch' }
-    Write-Output ('PASS target ZIP ' + $item.file)
+    try {
+        Invoke-WebRequest -UseBasicParsing -Uri ($base + '/downloads/' + $item.file) -Method Head | Out-Null
+        throw 'Unexpected public archive'
+    } catch { if ([int]$_.Exception.Response.StatusCode -ne 404) { throw } }
+    Write-Output ('PASS blocked public ZIP ' + $item.file)
 }
+$apkPath = Join-Path $env:RUNNER_TEMP $android.file
+Invoke-WebRequest -UseBasicParsing -Uri ($base + '/downloads/' + $android.file) -OutFile $apkPath
+if ((Get-FileHash -LiteralPath $apkPath).Hash -ne $android.sha256) { throw 'Android release mismatch' }
 if ((Get-FileHash -LiteralPath $exe).Hash -ne $package.launcherSha256) { throw 'Preview executable mismatch' }
 foreach ($check in @('--self-test', '--check-live', '--list-browsers')) {
     $proc = Start-Process -FilePath $exe -ArgumentList $check -WindowStyle Hidden -Wait -PassThru

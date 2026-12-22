@@ -34,9 +34,9 @@ test('profile matching validates the platform, device and URL',()=>{
 test('landing page has four summary cards, six features and working account targets',async()=>{
   const text=await readFile(new URL('../dist/index.html',import.meta.url),'utf8');
   assert.equal(text.split('id="features"')[0].match(/<article>/g).length,4);
-  assert.equal(text.split('id="features"')[1].match(/<article>/g).length,6);
+  assert.equal((text.split('id="features"')[1].split('</section>')[0].match(/<article class="domain-card" id=/g)||[]).length,6);
   assert.equal(text.match(/href="\/register"/g).length,4);
-  assert.equal(text.match(/href="\/login"/g).length,4);
+  assert.equal(text.match(/href="\/login"/g).length,5);
   for(const page of ['about','terms','privacy','contact'])assert.ok(text.includes('href="/'+page+'"'));
   assert.match(text,/href="\/silentbot\.png" type="image\/png"/);
 });

@@ -1,7 +1,11 @@
+import {companyDocument,publicText} from './company.mjs';
+import {handleProfileTools} from '../services/profile-tools.mjs';
 import {mfaRoutes,handleMfa,mfaInfo,sessionMatches,verifyFactor,endEnrollment,cancelPending,canReset} from '../services/mfa.mjs';
 import {getRelease,sendDownload} from '../services/releases.mjs';
 import {handleDevice,isDeviceRoute,newState,readSession,parseState} from '../services/devices.mjs';
 import {handleAccount,accountName} from '../services/account.mjs';
+import {connectionReport,handleNetworkReference} from '../services/network-reference.mjs';
+import {handlePreferences} from '../services/preferences.mjs';
 import {handleProfile,isProfileRoute} from '../services/profiles.mjs';
 import {randomUUID} from 'node:crypto';
 import { readFile } from 'node:fs/promises';
@@ -154,6 +158,11 @@ async function handleApi(req,res,url){
     if(!originBase || (origin && origin!==originBase))return response(res,403,{error:'Origin rejected'});
     if(!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type']||''))return response(res,415,{error:'JSON required'});
   }
+  if(p==='/api/connection'&&method==='GET'){
+    if(url.search)return response(res,400,{error:'This check only reports your own request.'});
+    res.setHeader('Cross-Origin-Resource-Policy','same-origin');
+    return response(res,200,connectionReport(req));
+  }
   if(p==='/api/releases'&&method==='GET')return response(res,200,await getRelease());
   if(p==='/api/live'&&method==='GET')return response(res,200,{ok:true,status:'alive',release:'1.1.0'});
   if(p==='/api/health'&&method==='GET'){
@@ -258,7 +267,10 @@ async function handleApi(req,res,url){
   }
   const isAccount=(method==='GET'&&p==='/api/account/activity')||(method==='PUT'&&p==='/api/account')||(method==='POST'&&p==='/api/account/password');
   const factorRequest=method==='POST'&&mfaRoutes.has(p);
-  const known=isAccount||factorRequest||isDeviceRoute(p,method)||isProfileRoute(p,method)||(method==='GET'&&['/api/me','/api/admin/stats'].includes(p))||(method==='POST'&&p==='/api/logout');
+  const preferences=p==='/api/account/preferences'&&['GET','PUT'].includes(method);
+  const networkRefs=p==='/api/account/network-references'&&['GET','PUT'].includes(method);
+  const profileTools=p==='/api/account/profile-tools'&&['GET','PUT'].includes(method);
+  const known=profileTools||networkRefs||preferences||isAccount||factorRequest||isDeviceRoute(p,method)||isProfileRoute(p,method)||(method==='GET'&&['/api/me','/api/admin/stats'].includes(p))||(method==='POST'&&p==='/api/logout');
   if(!known)return response(res,404,{error:'Unknown endpoint'});
   const user=await getAuth(req);
   if(!user||req.headers['x-portal-account']!==undefined&&req.headers['x-portal-account']!==String(user.user_id))return response(res,401,{error:'Authentication required'});
@@ -268,6 +280,14 @@ async function handleApi(req,res,url){
   }
   if(p==='/api/me'&&method==='GET')return response(res,200,{user:{id:user.user_id,email:user.email,name:user.full_name,role:user.role,...await mfaInfo(user)}});
   const ctx={p,method,req,res,user,url,readJson,response,clearSession};
+  if(networkRefs){
+    if(method==='PUT'&&!throttle(req,res,p+':'+user.user_id))return;
+    return handleNetworkReference(ctx);
+  }
+  if(profileTools||preferences){
+    if(method==='PUT'&&!throttle(req,res,p+':'+user.user_id))return;
+    return profileTools?handleProfileTools(ctx):handlePreferences(ctx);
+  }
   if(factorRequest){
     if(!throttle(req,res,p+':'+user.user_id))return;
     return handleMfa(ctx);
@@ -289,23 +309,51 @@ async function handleApi(req,res,url){
   }
   return response(res,404,{error:'Unknown endpoint'});
 }
-const pages=new Set(['/', '/index.html','/register','/login','/forgot','/forgot-password','/reset-password','/verify-email','/resend','/resend-verification','/dashboard','/dashboard/devices','/dashboard/account','/dashboard/profiles','/dashboard/admin','/dashboard/browsers','/downloads','/dashboard/activity','/privacy','/contact','/about','/terms']);
+const pages=new Set(['/', '/index.html','/start','/register','/login','/forgot','/forgot-password','/reset-password','/verify-email','/resend','/resend-verification','/dashboard','/dashboard/devices','/dashboard/account','/dashboard/profiles','/dashboard/admin','/dashboard/browsers','/downloads','/dashboard/activity','/dashboard/settings','/privacy','/contact','/about','/terms']);
 const safeFiles=new Set(['/silentbot.png','/logo.svg','/manifest.json','/icon-192.png','/icon-512.png','/touch-180.png','/app.js','/style.css','/favicon.svg','/manifest.webmanifest','/robots.txt','/sitemap.xml']);
 const mime={'.json':'application/manifest+json','.png':'image/png','.xml':'application/xml; charset=utf-8','.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml','.webmanifest':'application/manifest+json','.txt':'text/plain; charset=utf-8'};
+// Reuse the release's versioned JS and CSS without loading third-party fonts
+// or exposing request-specific data in the HTML of a newly opened profile.
+function startDocument(content){
+  return content.toString('utf8')
+    .replace(/<title>[^<]*<\/title>/i,'<title>Connection &amp; device | Silent MultiProfile</title>')
+    .replace(/<meta name="robots"[^>]*>/i,'<meta name="robots" content="noindex, nofollow">')
+    .replace(/<meta name="description"[^>]*>/i,'<meta name="description" content="Check the connection and device used by this browser.">')
+    .replace(/<link\b[^>]*(?:rel="canonical"|href="https?:\/\/)[^>]*>|<meta property="og:[^>]*>|<script type="application\/ld\+json">[\s\S]*?<\/script>/gi,'')
+    .replace(/<main\b[^>]*>[\s\S]*?<\/main>/i,'<main><noscript>Enable JavaScript to check this browser and connection.</noscript></main>');
+}
 async function staticPage(req,res,p){
   if(req.method!=='GET'&&req.method!=='HEAD')return response(res,405,{error:'Method not allowed'});
   if(p.startsWith('/downloads/')&&p!=='/downloads/')return sendDownload(req,res,p);
   const route=p.replace(/\/+$/,'')||'/';
+  const text=publicText(p);
+  if(text!==null){
+    res.writeHead(200,{'Content-Type':p.endsWith('.md')?'text/markdown; charset=utf-8':'text/plain; charset=utf-8',
+      'Content-Security-Policy':"default-src 'none'; frame-ancestors 'none'",'X-Content-Type-Options':'nosniff',
+      'X-Robots-Tag':'noindex, follow','Cache-Control':'public, max-age=300'});
+    return res.end(req.method==='HEAD'?undefined:text);
+  }
   if(!pages.has(route)&&!safeFiles.has(p))return response(res,404,{error:'Not found'});
   const actualFile=path.join(dist,pages.has(route)?'index.html':p.slice(1));
   let content;
   try{content=await readFile(actualFile);}
   catch{return response(res,503,{error:'Frontend build unavailable'});}
   const type=mime[path.extname(actualFile)]||'application/octet-stream';
+  if(route==='/about'||route==='/contact'){
+    content=companyDocument(route,content);
+    res.setHeader('Link','<https://multiprofile.silentbot.online'+route+'.md>; rel="alternate"; type="text/markdown"');
+  }
+  const start=route==='/start';
+  if(start){
+    content=startDocument(content);
+    res.setHeader('Permissions-Policy','camera=(), microphone=(), geolocation=()');
+  }
+  const styles=start?"style-src 'self'; font-src 'self'":"style-src 'self' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com";
   res.writeHead(200,{'Content-Type':type,
     'X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer',
-    'X-Frame-Options':'DENY',...(pages.has(route)&&!['/','/about','/contact','/privacy','/terms','/downloads'].includes(route)?{'X-Robots-Tag':'noindex, nofollow'}:{}),'Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; connect-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'",
-    'Cache-Control':actualFile.endsWith('index.html')?'no-cache':'public, max-age=300'});
+    'X-Frame-Options':'DENY',...(pages.has(route)&&!['/','/about','/contact','/privacy','/terms','/downloads'].includes(route)?{'X-Robots-Tag':'noindex, nofollow'}:{}),
+    'Content-Security-Policy':"default-src 'self'; script-src 'self'; "+styles+"; connect-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'",
+    'Cache-Control':start?'no-store':actualFile.endsWith('index.html')?'no-cache':'public, max-age=300'});
   if(req.method==='HEAD')res.end();else res.end(content);
 }
 export async function handleRequest(req,res){

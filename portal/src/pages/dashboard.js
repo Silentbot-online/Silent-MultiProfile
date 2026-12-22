@@ -1,8 +1,40 @@
+function workspacePath(focus){
+  // A saved browser preference is independent of software installed on a device.
+  const choice=focus&&browserSource(focus.browser,focus.os);
+  const count=devices.length+' sign-in'+(devices.length===1?'':'s');
+  const steps=[
+    ['profiles',profiles.length>0,profiles.length?'Manage profiles':'Create a profile',profiles.length+' saved'],
+    ['devices',!!focus,focus?'Review devices':'Assign a profile',focus?'Assigned here · '+count:count],
+    ['browsers',!!choice,'Browser setup',choice?focus.browser+' preferred':focus?'Check preference':'View options'],
+    ['account',!!me.mfa,'Account security',me.mfa?'Two-factor on':'Two-factor off']
+  ];
+  const done=steps.filter(([,ready])=>ready).length;
+  return `<section class="wb-path" aria-labelledby="wb-path-title">
+    <div class="wb-path-heading"><h2 id="wb-path-title">Workspace setup</h2>
+      <span class="wb-progress">${done} of ${steps.length}<progress aria-label="Workspace setup" value="${done}" max="${steps.length}"></progress></span>
+    </div>
+    <ol>${steps.map(([id,ready,label,status],i)=>{
+      const create=id==='profiles'&&!ready;
+      const tag=create?'button':'a';
+      const attrs=create?'type="button" data-op="new"':`href="${route(id)}" data-nav="${id}"`;
+      return `<li><${tag} ${attrs} data-step="${id}" class="wb-step${ready?' wb-ready':''}">
+        <span class="wb-index" aria-hidden="true">${ready?'<svg width="17" height="17" viewBox="0 0 20 20" fill="none"><path d="m4 10 4 4 8-9" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>':i+1}</span>
+        <span><strong>${label}</strong><small>${esc(status)}</small></span>${svg('right')}
+      </${tag}></li>`;
+    }).join('')}</ol></section>`;
+}
 function overview(){
   const focus=profileFor(sessionHere());
-  return `<section class="hero"><div><p class="eyebrow">${focus?'Selected on this device':'Workspace overview'}</p><h2>${focus?esc(focus.name):'Welcome, '+esc(me.name)+'.'}</h2><p>${focus?esc(focus.homepage||'Edit this profile to add a homepage.'):'Your account is connected. Keep your workspace profiles organized and review your account securely from anywhere.'}</p></div>
-    <div class="actions">${focus?openLink(focus)+button('edit','Edit profile',focus.id):button('new','Create profile '+svg('right'),'','primary')}</div></section>
-    <div class="grid quick">${[['profiles','Profiles',profiles.length],['devices','Signed-in browsers',devices.length],['account','Account',me.role==='admin'?'Admin':'Verified']].map(([id,title,value])=>`<a href="${route(id)}" data-nav="${id}" class="card"><span>${svg(id)}${title}</span><strong>${value}</strong>${svg('right')}</a>`).join('')}</div>${profileList()}`;
+  const address=focus?.homepage&&safeHome(focus.homepage);
+  const intro=focus?(focus.homepage?(address?esc(new URL(address).hostname):'Review the saved homepage'):'Default start page · Connection &amp; device'):
+    profiles.length?'Assign a saved profile to this sign-in to open it from your dashboard.':'Choose a device, browser and start page for your first profile.';
+  const launch=focus&&nativeLauncher()?desktopProfileButton(focus,false,preferEmbedded()):openLink(focus);
+  const action=focus?launch+button('edit','Edit profile',focus.id):profiles.length?
+    `<a class="btn primary" href="${route('devices')}" data-nav="devices">Assign a profile ${svg('right')}</a>`:
+    button('new','Create profile '+svg('right'),'','primary');
+  return `<section class="hero"><div><p class="eyebrow">${focus?'Selected on this device':'Workspace overview'}</p><h2>${focus?esc(focus.name):'Welcome, '+esc(me.name)+'.'}</h2><p>${intro}</p></div>
+    <div class="actions">${action}</div></section>
+    ${workspacePath(focus)}${toolsOverview()}${profileList()}`;
 }
 
 function deviceList(){
@@ -18,6 +50,8 @@ function deviceList(){
         <div class="actions">${d.current?button('logout','Sign out here'):confirmButton('revoke',d.id,'Sign out','End this session?')}</div></article>`;
     }).join('')}</div>
     ${devices.length>1?`<div class="section">${confirmButton('others','all','Sign out other devices','Keep only this browser signed in?')}</div>`:''}
+    ${typeof layoutCheck==='function'?layoutCheck():''}
+    ${typeof networkPanel==='function'?networkPanel():''}
     <section class="card install"><h2>${svg('phone')} Add to home screen</h2>
     <p>On an iPhone or iPad, open this portal in Safari and choose Share → Add to Home Screen. In Android Chrome, open the browser menu and choose Add to Home screen or Install app if available.</p>
     <p>Use your verified account on each device. Profiles sync through your account. Cookies and browser history stay in each browser.</p></section>`;
@@ -41,6 +75,10 @@ const quickDevices=[
   ['iPhone','phone','iOS','Safari'],['iPad','tablet','iOS','Safari'],
   ['Chromebook','laptop','ChromeOS','Chrome']
 ];
+function profilePresets(){
+  if(typeof profileTools==='undefined'||!profileTools)return quickDevices;
+  return quickDevices.concat(profileTools.presets.map(p=>[p.name,p.device_type,p.os,p.browser]));
+}
 function showModal(profile=null,initialPreset=null){
   const bg=document.createElement('div');
   bg.className='card profile-editor mp-edit';
@@ -59,7 +97,7 @@ function showModal(profile=null,initialPreset=null){
     const {browser,os,device_type}=form.elements;
     const markPreset=()=>{
       for(const button of bg.querySelectorAll('[data-preset]')){
-        const [,kind,system,brand]=quickDevices[Number(button.dataset.preset)];
+        const [,kind,system,brand]=profilePresets()[Number(button.dataset.preset)];
         const chosen=kind===device_type.value&&system===os.value&&brand===browser.value;
         button.setAttribute('aria-pressed',String(chosen));
       }
@@ -68,6 +106,10 @@ function showModal(profile=null,initialPreset=null){
       markPreset();
       const source=browserSource(browser.value,os.value);
       const tip=bg.querySelector('#recommend');
+      if(nativeLauncher()){
+        const target=preferEmbedded()?'app':selectedBrowser({browser:browser.value||profile?.browser})||'app';
+        bg.querySelector('#save-open').innerHTML=svg('open')+' Save &amp; open in '+target;
+      }
       tip.innerHTML=source?publisherGuideButton(browser.value,os.value)+'<span>Install on the target device.</span>':'<span>Check availability before saving this browser and platform combination.</span>';
       if(device_type.value==='phone'||device_type.value==='tablet')tip.innerHTML+=' <a class="setup-link" rel="noopener" href="/downloads#emulators">Mobile setup</a>';
     };
@@ -89,13 +131,13 @@ function showModal(profile=null,initialPreset=null){
       syncBrowsers();
     };
     bg.querySelectorAll('[data-preset]').forEach(btn=>btn.onclick=()=>{
-      const [,kind,system,brand]=quickDevices[Number(btn.dataset.preset)];
+      const [,kind,system,brand]=profilePresets()[Number(btn.dataset.preset)];
       device_type.value=kind;os.value=system;
       syncBrowsers();browser.value=brand;update();
     });
     browser.onchange=update;
     if(!profile)os.onchange();else syncBrowsers(true);
-    if(!profile&&Number.isInteger(initialPreset)&&quickDevices[initialPreset]){
+    if(!profile&&Number.isInteger(initialPreset)&&profilePresets()[initialPreset]){
       bg.querySelector('[data-preset="'+initialPreset+'"]').click();
     }
     bindProfileEditor(bg,form,profile,syncBrowsers,update);
@@ -105,7 +147,7 @@ function showModal(profile=null,initialPreset=null){
     e.preventDefault();const save=e.target.querySelector('[type=submit]');
     if(save.disabled)return;
     const openAfter=e.submitter?.id==='save-open';
-    if(openAfter&&(!desktopPortal()||form.elements.homepage.value.trim())&&!safeHome(form.elements.homepage.value.trim())){
+    if(openAfter&&!profileHome(form.elements.homepage.value.trim())){
       bg.querySelector('#modal-error').textContent='Enter an HTTP or HTTPS homepage to open after saving.';
       form.elements.homepage.focus();return;
     }
@@ -116,7 +158,7 @@ function showModal(profile=null,initialPreset=null){
     try{
       const result=await api(profile?'/api/profiles/'+profile.id:'/api/profiles',{method:profile?'PUT':'POST',body});
       bg.remove();queryText=deviceFilter='';archiveMode=false;
-      profileTableState.os=profileTableState.tag='';
+      onlyPinned=false;profileTableState.os=profileTableState.tag='';
       profileTableState.checked.clear();profileTableState.confirm=false;
       const id=Number(result.id),target=f.get('assignTo');
       if(target){
@@ -127,9 +169,9 @@ function showModal(profile=null,initialPreset=null){
           await loadView();if(me)failure(Error(warning));return;
         }
       }
-      if(openAfter&&!desktopPortal()){location.assign(safeHome(body.homepage.trim()));return;}
+      if(openAfter&&!desktopPortal()){location.assign(profileHome((body.homepage||'').trim()));return;}
       await loadView('Profile '+profileID(id)+(target?' saved and assigned.':' saved.'));
-      if(openAfter&&desktopPortal()&&e.isTrusted&&me&&!error)await openDesktopProfile(id);
+      if(openAfter&&desktopPortal()&&e.isTrusted&&me&&!error)await openDesktopProfile(id,preferEmbedded());
     }catch(ex){
       if(!me){bg.remove();return flash(ex.message,true);}
       if(slot)for(const item of bg.querySelectorAll('button'))item.disabled=false;

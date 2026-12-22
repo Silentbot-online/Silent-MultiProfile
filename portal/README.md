@@ -2,9 +2,13 @@
 
 This is the web release for multiprofile.silentbot.online, derived from the verified 1.0.5 Hostinger upload. The Enterprise label on the homepage is the supplied brand text. The API and package versions identify the deployed code.
 
+## Workspace settings
+
+Use the [settings guide](ROADMAP.md#configure-your-workspace) to customize the initial page, profile presets, layout, CSV privacy and built-in tools. Settings persist in a dedicated account table created on the first valid save. The Windows sidebar stores local device preferences separately.
+
 ## Windows workspace
 
-Use the [workflow and roadmap](ROADMAP.md) to install this unsigned x64 preview or extract the portable ZIP on D. The [Windows source guide](windows/README.md) covers the WebView2 SDK, native setup, recovery and signing. The app hosts the portal and one separate profile view. The optional WinGet panel manages local packages independently of profile browsing. No database migration is needed for this update.
+Use the [workflow and roadmap](ROADMAP.md) to install this unsigned x64 preview or extract the portable ZIP on D. The [Windows source guide](windows/README.md) covers the WebView2 SDK, native setup, recovery and signing. The app hosts the portal and one separate profile view. The optional WinGet panel manages local packages independently of profile browsing. No existing table is altered by this update.
 
 ## Run
 

@@ -339,7 +339,7 @@ internal sealed class PortalWindow : Form
             }
             details.Text = PortalClient.Display(p.browser + "   /   " + p.os + "   /   " + p.device_type);
             Uri target;
-            destination.Text = String.IsNullOrEmpty(p.homepage) ? "New tab" :
+            destination.Text = String.IsNullOrWhiteSpace(p.homepage) ? "IP and device details" :
                 Uri.TryCreate(p.homepage,UriKind.Absolute,out target) ? "Open " + target.IdnHost : "Invalid homepage";
             for (int i=0;i<browsers.Items.Count;i++)
                 if (((Browser)browsers.Items[i]).Name == (previous ?? p.browser)) chosen = i;

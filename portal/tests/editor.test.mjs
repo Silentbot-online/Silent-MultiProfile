@@ -64,3 +64,18 @@ test('session expiration clears profile filters, selection and pending confirmat
       queryText,deviceFilter,profileTableState.os,profileTableState.tag].every(value=>!value)
   `),true);
 });
+
+test('pinned profiles sort first and filtering, tags, custom presets and session cleanup stay independent',()=>{
+  const fixture=`
+    profiles=[{id:1,name:'A',notes:'#Ops'},{id:2,name:'B',notes:'#ops #project'}];
+    profileTableState.sort='name';profileTableState.descending=false;
+    acceptProfileTools({revision:1,pins:[2],presets:[{name:'<demo>',os:'Linux',device_type:'laptop',browser:'Firefox'}],addons:['tags','layout']});
+  `;
+  assert.equal(evaluate(fixture+'matchingProfiles().map(p=>p.id).join(",")'),'2,1');
+  assert.equal(evaluate(fixture+'onlyPinned=true;matchingProfiles().length'),1);
+  assert.match(evaluate(fixture+'pinAction(profiles[1])'),/aria-pressed="true"/);
+  assert.match(evaluate(fixture+'tagShelf()'),/<b>2<\/b>/);
+  assert.match(evaluate(fixture+'presetOptions()'),/&lt;demo&gt;/);
+  assert.match(evaluate(fixture+'layoutCheck()'),/layout-readout/);
+  assert.equal(evaluate(fixture+'onlyPinned=true;clearProfileView();profilePresets().length===9&&!onlyPinned&&!hasAddon("tags")'),true);
+});

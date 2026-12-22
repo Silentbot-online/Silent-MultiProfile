@@ -20,14 +20,14 @@ export async function reportReadiness(){
     }
     step='packages';
     const release=await getRelease();
-    if(release.files.length!==3)throw Error();
+    if(release.files.length!==2)throw Error();
     const js=await readFile(new URL('../dist/app.js',import.meta.url));
     const tag=hash(js).slice(0,12);
     console.log('Readiness PASS schema '+(origin===live?'SMTP ':'')+'packages '+tag);
     await new Promise(resolve=>setTimeout(resolve,5000));
     const deadline=AbortSignal.timeout(24000);
-    async function check(route,status,verify){
-      const res=await fetch(origin+route,{redirect:'manual',signal:deadline,headers:{'cache-control':'no-cache'}});
+    async function check(route,status,verify,method='GET'){
+      const res=await fetch(origin+route,{method,redirect:'manual',signal:deadline,headers:{'cache-control':'no-cache'}});
       if(res.status!==status||!await verify(res))throw Error();
     }
     step='public HTTPS';
@@ -53,10 +53,15 @@ export async function reportReadiness(){
     for(const pkg of release.files){
       step=pkg.kind;
       await check(pkg.url,200,async r=>
+        r.headers.get('content-type')===(pkg.kind==='windows-setup'?'application/octet-stream':'application/vnd.android.package-archive')&&
         r.headers.get('content-disposition')==='attachment; filename="'+pkg.file+'"'&&
         hash(Buffer.from(await r.arrayBuffer()))===pkg.sha256);
     }
-    console.log('HTTPS PASS pages bundle health authorization setup and ZIPs '+tag);
+    step='retired ZIPs';
+    for(const kind of ['source','preview'])for(const method of ['GET','HEAD']){
+      await check('/downloads/portal-windows-'+kind+'-1.1.0.zip',404,async r=>!r.headers.has('content-disposition'),method);
+    }
+    console.log('HTTPS PASS pages bundle health authorization EXE APK and retired ZIPs '+tag);
   }catch(err){
     const code=String(err?.cause?.code||err?.code||'CHECK').replace(/[^A-Z_0-9]/g,'').slice(0,40);
     console.error('Readiness CHECK '+step+' '+code);

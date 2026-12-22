@@ -1,5 +1,6 @@
 """Assemble the companion and installer together after building both on Windows."""
 import argparse
+import base64
 import hashlib
 import io
 import json
@@ -16,12 +17,17 @@ launcher = 'Silent-MultiProfile-Windows.exe'
 installer = f'Silent-MultiProfile-Setup-{version}.exe'
 sources = ('Program.cs', 'Browser.cs', 'PortalClient.cs', 'PortalWindow.cs',
            'BrowserPackages.cs', 'EmbeddedSdk.cs', 'DesktopShell.cs',
-           'AndroidDevices.cs', 'build.ps1', 'SamplePage.mjs', 'setup/build.ps1',
+           'AndroidDevices.cs', 'build.ps1', 'PortalIcon.ps1', 'public/icon-192.png', 'SamplePage.mjs', 'setup/build.ps1',
            'setup/Setup.cs', 'setup/ci-install.ps1', 'setup/README.md')
 docs = ('README.md', 'ANDROID.md')
 digest = lambda data: hashlib.sha256(data).hexdigest()
 
 def read_win(f):
+    if f == 'public/icon-192.png':
+        icon = root/f
+        if icon.is_symlink() or not icon.resolve().is_relative_to(root.resolve()):
+            raise ValueError('Unexpected portal icon path')
+        return icon.read_bytes()
     p = win/f
     if p.is_symlink() or not p.resolve().is_relative_to(win.resolve()):
         raise ValueError(f)
@@ -52,8 +58,11 @@ def main():
     parser.add_argument('--launcher', type=Path, default=win/'dist'/launcher)
     args = parser.parse_args()
     app, setup = args.launcher.read_bytes(), args.setup.read_bytes()
+    png = read_win('public/icon-192.png')
     for data in (app, setup):
         check_pe(data)
+        if not png or png not in data:
+            raise ValueError('Missing portal artwork in compiled executable')
     if setup == app:
         raise ValueError('Select an installer and the companion it installs')
     doc_files = {n:read_win(n) for n in docs}
@@ -62,6 +71,15 @@ def main():
         f'portal-windows-preview-{version}.zip': archive({launcher:app, **doc_files}),
         installer: setup
     }
+    android = root / 'android'
+    apk_name = f'Silent-MultiProfile-{version}.apk'
+    apk = base64.b64decode((android/'release.apk.b64').read_bytes().strip(), validate=True)
+    if (android/'SHA256SUMS').read_text().strip() != digest(apk)+'  '+apk_name:
+        raise ValueError('Android release checksum mismatch')
+    with zipfile.ZipFile(io.BytesIO(apk)) as z:
+        if z.testzip() or not {'AndroidManifest.xml','classes.dex','resources.arsc'} <= set(z.namelist()):
+            raise ValueError('Incomplete Android application')
+    payload[apk_name] = apk
     entries = [dict(file=n, bytes=len(data), sha256=digest(data)) for n,data in payload.items()]
     payload['manifest.json'] = (json.dumps(dict(version=version,launcherSha256=digest(app),files=entries),indent=2)+'\n').encode()
     dest.mkdir(exist_ok=True)

@@ -92,13 +92,23 @@ async function run(){
   };
   const pass=title=>console.log('QA PASS '+title);
   step='routes';
-  for(const page of ['/','/login','/register','/dashboard','/dashboard/devices','/dashboard/profiles','/dashboard/activity','/dashboard/account','/dashboard/browsers','/downloads'])ok((await request({},page)).includes('/app.js'));
+  const start=await request({},'/start');
+  ok(start.includes('<title>Connection &amp; device | Silent MultiProfile</title>')&&start.includes('/app.js?v=')&&!start.includes('fonts.googleapis.com'));
+  const report=await request({},'/api/connection');
+  ok(report.source==='unavailable'&&report.address===null);
+  await request({},'/api/connection?address=192.0.2.11','GET',undefined,400);
+  pass('public browser start and connection without signed-in session');
+  for(const page of ['/','/login','/register','/dashboard','/dashboard/devices','/dashboard/profiles','/dashboard/activity','/dashboard/account','/dashboard/browsers','/dashboard/settings','/downloads'])ok((await request({},page)).includes('/app.js'));
   await request({},'/api/unknown','GET',undefined,404);
   ok((await request({},'/api/live')).release==='1.1.0');
   const releases=await request({},'/api/releases');
-  ok(releases.version==='1.1.0'&&releases.files.length===3&&releases.files.every(file=>file.bytes>0&&file.sha256.length===64));
+  ok(releases.version==='1.1.0'&&releases.files.length===2&&releases.files.every(file=>file.bytes>0&&file.sha256.length===64));
   ok(releases.files.find(x=>x.kind==='windows-setup')?.url==='/downloads/Silent-MultiProfile-Setup-1.1.0.exe');
-  pass('Windows setup and verified download catalogue');
+  ok(releases.files.find(x=>x.kind==='android-apk')?.url==='/downloads/Silent-MultiProfile-1.1.0.apk');
+  for(const kind of ['source','preview'])for(const method of ['GET','HEAD']){
+    await request({},'/downloads/portal-windows-'+kind+'-1.1.0.zip',method,undefined,404);
+  }
+  pass('Windows setup Android APK and retired ZIP downloads');
   const health=await request({},'/api/health','GET',undefined,503);if(health.error!=='Mail service unavailable'){step='dependency unavailable';ok(false);}
   await request({},'/api/register','POST',{name:'Stage Member',email:loginA.email,password:loginA.password,agree:true},503);
   pass('routes and degraded SMTP');
@@ -180,8 +190,91 @@ async function run(){
   await request(other,'/api/devices/'+launcher.id,'PUT',{label:'Office desktop'});
   ok(await selection()===first.id);
   pass('launcher detection remote profile assignment change clear and account boundaries');
+  step='workspace settings';
+  {
+    const route='/api/account/preferences';
+    const member=(await request(a,'/api/me')).user;
+    const memberB=(await request(b,'/api/me')).user;
+    const db=await getPool();
+    const tables=async()=> (await db.query("SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='smp_portal_preferences_v1'"))[0].length;
+    const present=await tables();
+    const initial=await request(a,route);
+    ok(initial.revision===0&&initial.settings.start==='overview'&&initial.settings.quick&&initial.settings.profileReview&&initial.settings.fileCheck);
+    const settings={...initial.settings,start:'profiles',preset:7,quick:false,order:'name:up',density:'compact',
+      motion:'reduced',showTools:false,protectExports:true,profileReview:false,fileCheck:false};
+    const draft={revision:0,settings};
+    await request({},route,'GET',undefined,401);
+    await request({},route,'PUT',draft,401);
+    await request(a,route,'PUT',draft,403,false);
+    await request({...a,account:memberB.id},route,'PUT',draft,401);
+    await request(b,route+'?user_id='+member.id,'GET',undefined,400);
+    await request(a,route,'PUT',{...draft,owner_id:memberB.id},400);
+    await request(a,route,'PUT',{...draft,settings:{...settings,profileReview:'false'}},400);
+    await request(a,route,'PUT',{...draft,revision:2},409);
+    ok(await tables()===present);
+    const saved=await request(a,route,'PUT',draft);
+    ok(saved.revision===1&&JSON.stringify(saved.settings)===JSON.stringify(settings));
+    ok(JSON.stringify(await request(other,route))===JSON.stringify(saved));
+    await request(other,route,'PUT',initial,409);
+    ok(JSON.stringify(await request(a,route))===JSON.stringify(saved));
+    ok(JSON.stringify(await request(b,route))===JSON.stringify(initial));
+    const reset=await request(other,route,'PUT',{...initial,revision:1});
+    ok(reset.revision===2&&JSON.stringify((await request(a,route)).settings)===JSON.stringify(initial.settings));
+    const [audits]=await db.execute("SELECT id FROM audit_logs WHERE user_id=? AND event='portal' AND action='account.preferences_changed'",[member.id]);
+    ok(audits.length===2);
+    pass('workspace settings save cross session sync conflict reset CSRF and account isolation');
+  }
+  step='network references';
+  {
+    const route='/api/account/network-references';
+    const ids=[first.id,second.id], address='192.0.2.41';
+    const peek=async jar=>(await request(jar,route)).references;
+    ok((await peek(a)).length===0);
+    await request({},route,'GET',undefined,401);
+    await request(a,route,'PUT',{ids,address},403,false);
+    await request(a,route,'PUT',{ids,address:'https://example.org/'},400);
+    await request(a,route,'PUT',{ids:[second.id,foreign.id],address},404);
+    ok((await peek(a)).length===0);
+    ok((await request(a,route,'PUT',{ids,address})).updated===2);
+    const saved=await peek(other);
+    ok(saved.length===2&&saved.every(row=>row.address===address));
+    ok((await peek(b)).length===0);
+    await request(b,route,'PUT',{ids:[foreign.id,second.id],address:null},404);
+    ok((await peek(a)).length===2);
+    await request(a,route,'PUT',{ids:[first.id],address:'2001:db8:0::1'});
+    const edited=await peek(a);
+    ok(edited.some(r=>r.id===first.id&&r.address==='2001:db8::1')&&edited.some(r=>r.id===second.id&&r.address===address));
+    await request(other,route,'PUT',{ids,address:null});
+    ok((await peek(a)).length===0);
+    pass('network references single bulk IPv6 clear ownership CSRF and atomic rejection');
+  }
+  step='profile tools';
+  {
+    const url='/api/account/profile-tools',empty={revision:0,pins:[],presets:[],addons:[]};
+    const preset={name:'Mobile',os:'Android',browser:'Chrome',device_type:'phone'};
+    const draft={revision:0,pins:[second.id,first.id],presets:[preset],addons:['tags','layout']};
+    const read=jar=>request(jar,url);
+    await request({},url,'GET',undefined,401);
+    await request(a,url,'PUT',draft,403,false);
+    await request(a,url,'PUT',{...draft,pins:[second.id,foreign.id]},404);
+    await request(a,url,'PUT',{...draft,presets:[{...preset,browser:'Safari'}]},400);
+    await request(a,url,'PUT',{...draft,addons:['other']},400);
+    ok(JSON.stringify(await read(a))===JSON.stringify(empty));
+    const saved=await request(a,url,'PUT',draft);
+    ok(saved.revision===1&&JSON.stringify(await read(other))===JSON.stringify(saved));
+    ok(JSON.stringify(await read(b))===JSON.stringify(empty));
+    await request(other,url,'PUT',empty,409);
+    await request(a,url,'PUT',{...saved,pins:[foreign.id]},404);
+    ok(JSON.stringify(await read(a))===JSON.stringify(saved));
+    await request(a,path,'DELETE',{});
+    const remaining=await read(a);
+    ok(String(remaining.pins)===String(second.id));
+    await request(other,url,'PUT',saved,404);
+    const cleaned=await request(other,url,'PUT',{...remaining,addons:[]});
+    ok(cleaned.revision===2&&String(cleaned.pins)===String(second.id)&&cleaned.presets[0].name==='Mobile');
+    pass('profile tools pins presets add-ons conflict ownership CSRF and archived profile rejection');
+  }
   step='archive across sessions';
-  await request(a,path,'DELETE',{});
   const cleared=(await request(a,'/api/devices')).devices;
   ok(cleared.length===2&&cleared.every(s=>s.profileId===null));
   await request(a,endpoint,'PUT',{profileId:first.id},404);

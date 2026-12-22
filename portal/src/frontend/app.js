@@ -68,7 +68,7 @@ function authScreen(mode='login'){
         return;
       }
       if(login||change)clearMfaChallenge(form);
-      if(login){const dest=location.pathname==='/login'?new URLSearchParams(location.search).get('next'):null;location.replace(dashboardRoutes.includes(dest)?dest:'/dashboard');return;}
+      if(login){const dest=location.pathname==='/login'?new URLSearchParams(location.search).get('next'):null;location.replace(await signInTarget(dest));return;}
       error=false;
       linkCode='';
       msg=out.message||(change?'Password changed. Sign in with your new password.':'Email verified. Sign in to continue.');
@@ -103,6 +103,7 @@ if(verify||reset){
   if(!/^[a-f0-9]{64}$/.test(linkCode)){linkCode='';error=true;msg='Invalid link. Paste your email code or request a new one.';}
   authScreen(verify?'verify':'reset');
 }else if(routes[current])authScreen(routes[current]);
+else if(current==='/start')showStart();
 else if(current==='/downloads')void showDownloads();
 else if(current==='/dashboard'||current.startsWith('/dashboard/'))void initialize();
 else showPublicInfo();
@@ -110,11 +111,11 @@ function publicInfo(path){
   const pages={
   "/contact": [
     "Contact & support",
-    "<p>For help with your account, profile records or a sign-in problem, contact SilentBot.</p><p><a href=\"mailto:support@silentbot.online\">support@silentbot.online</a> · <a href=\"tel:+15304816886\">+1 (530) 481-6886</a></p><p>Please leave passwords, reset links and verification codes out of your message.</p>"
+    "<p>For help with your account, profile records or a sign-in problem, contact SilentBot.</p><p><a href=\"mailto:support@silentbot.online\">support@silentbot.online</a> · <a href=\"tel:+15304816886\">+1 (530) 481-6886</a></p><p>Phone hours are Monday–Friday, 09:00–18:00 UTC. Our email response target is under four hours. Never send passwords, reset links or verification codes.</p>"
   ],
   "/about": [
     "About Silent MultiProfile",
-    "<p>Silent MultiProfile is a SilentBot workspace for organizing browser profile records by project, client or account. Sign in to save a name, homepage and notes for each profile.</p><p>The portal manages your records. Browser sessions run on your own device.</p><p><a href=\"/contact\">Contact support</a></p>"
+    "<p>Silent MultiProfile is a SilentBot workspace for organizing browser profile records by project, client or account. Sign in to save a name, homepage and notes for each profile.</p><p>Silent Bot Online publishes this workspace. Browser sessions run on your own device. Windows offers layout previews. See the Devices and Browsers sections for setup instructions.</p><p><a href=\"/contact\">Contact support</a></p>"
   ],
   "/privacy": [
     "Privacy Policy",
@@ -140,6 +141,14 @@ function publicInfo(path){
 }
 function showPublicInfo(){
   document.querySelector?.('.mast nav a[href=\"'+current+'\"]')?.setAttribute('aria-current','page');
+  if(current==='/'&&root&&document.querySelector?.('.landing-hero')){
+    document.querySelector('.landing-hero').insertAdjacentHTML('afterend',showcaseMarkup());
+    bindShowcase();
+    if(['#showcase','#downloads','#roadmap','#features','#authentication','#verification','#profiles-devices','#communication','#administration','#maintenance'].includes(location.hash)){
+      document.getElementById(location.hash.slice(1))?.scrollIntoView();
+    }
+  }
+  if(document.querySelector?.('.company-page'))return;
   const page=publicInfo(current);
   if(page){
     const [title,content]=page;

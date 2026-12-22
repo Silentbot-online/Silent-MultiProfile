@@ -25,7 +25,7 @@ test('session picker distinguishes active devices, escapes input and shows the a
 });
 test('release service rejects files with incorrect digest and missing entries',async()=>{
   const dir=await mkdtemp(join(tmpdir(),'mp-artifact-'));
-  const file='portal-windows-source-1.1.0.zip';
+  const file='Silent-MultiProfile-1.1.0.apk';
   const manifest=join(dir,'manifest.json');
   const bytes=await readFile(new URL('../downloads/'+file,import.meta.url));
   try{
@@ -38,28 +38,28 @@ test('Windows setup must be a PE executable even when a ZIP digest matches',asyn
   const dir=await mkdtemp(join(tmpdir(),'mp-setup-check-'));
   const file='Silent-MultiProfile-Setup-1.1.0.exe';
   const manifest=join(dir,'manifest.json');
-  const source=(await readPackages()).find(item=>item.meta.kind==='windows-source');
+  const source=(await readPackages()).find(item=>item.meta.kind==='android-apk');
   try{
     await writeFile(join(dir,file),source.data);
     await writeFile(manifest,JSON.stringify({version:'1.1.0',files:[{file,bytes:source.meta.bytes,sha256:source.meta.sha256}]}));
     assert.deepEqual(await readPackages(new URL('./',pathToFileURL(manifest))),[]);
   }finally{await unlink(manifest);await unlink(join(dir,file));await rmdir(dir);}
 });
-test('downloads display setup first with source, portable copy and per-file checksums',async()=>{
+test('installer page shows EXE and APK only and rejects older catalog entries',async()=>{
   const release=await getRelease();
   const render=files=>view('downloadPanel('+JSON.stringify({...release,files})+')');
-  const page=render(release.files.slice().reverse());
-  assert.match(page,/Download setup[\s\S]*Portable ZIP[\s\S]*Download source/);
+  const obsolete=[{kind:'windows-preview',file:'portal.zip',url:'/downloads/portal.zip'},{kind:'windows-source',file:'source.zip',url:'/downloads/source.zip'}];
+  const page=render([...obsolete,...release.files.slice().reverse()]);
+  assert.match(page,/Download for Windows[\s\S]*Download for Android/);
   assert.match(page,/unsigned/);
   assert.match(page,/Start menu/);
-  for(const file of release.files){
-    assert.ok(page.includes('download href="'+file.url+'"'));
-    assert.ok(page.includes(file.sha256));
-  }
-  const portableOnly=render(release.files.filter(x=>x.kind==='windows-preview'));
-  assert.match(portableOnly,/Portable ZIP/);
-  assert.doesNotMatch(portableOnly,/Download setup|Start menu|Download source/);
-  assert.doesNotMatch(render([]),/download href=|Download setup|Portable ZIP/);
+  assert.equal((page.match(/download href=/g)||[]).length,2);
+  assert.doesNotMatch(page,/Portable ZIP|\.zip|Download source|SHA-256/i);
+  for(const file of release.files)assert.ok(page.includes('download href="'+file.url+'"'));
+  assert.doesNotMatch(render(obsolete),/download href=|Start menu/);
+  assert.doesNotMatch(render(release.files.map(x=>({...x,url:'https:\/\/example.org/'}))),/download href=/);
+  assert.doesNotMatch(render([]),/download href=/);
+  assert.doesNotMatch(view("location.pathname='/downloads';catalog('Windows')"),/href="https:/);
 });
 test('empty device and profile selections cannot trigger an installation or launch',()=>{
   const markup=view('setupPage()');
@@ -138,10 +138,111 @@ test('desktop profile messages identify a saved account and profile without pass
   const encode=(homepage,id=12,owner=7)=>view('desktopProfileMessage('+JSON.stringify(owner)+','+
     JSON.stringify({id,homepage,notes:'private note',name:'Private name'})+')');
   assert.equal(encode('https://example.org'),'profile:7:12:https://example.org/');
-  assert.equal(encode(''),'profile:7:12:about:blank');
+  assert.equal(encode(''),'profile:7:12:https://multiprofile.silentbot.online/start');
   assert.equal(encode('',0),'');
   assert.equal(encode('',4,-5),'');
   for(const url of ['javascript:alert(1)','file:///tmp/test','https://x:y@example.org','https://example.org/?token=example','https://example.org/#reset=example']){
     assert.equal(encode(url),'');
   }
+});
+const nativeView=code=>view(`globalThis.window={__SMP_DESKTOP__:true,__SMP_NATIVE_LAUNCH__:true};
+  location.origin='https://multiprofile.silentbot.online';
+  const savedProfile={id:12,name:'<Alpha>',homepage:'https://example.org/a:b',device_type:'desktop',os:'Windows',browser:'Chrome'};
+  `+code);
+test('Windows profile actions identify the selected browser and retain the explicit embedded option',()=>{
+  for(const browser of ['Chrome','Edge','Firefox','Brave','Opera']){
+    const render=code=>nativeView('savedProfile.browser='+JSON.stringify(browser)+';'+code);
+    const html=render('launchInstructions(savedProfile)');
+    assert.ok(html.includes('aria-label="Open in '+browser+': &lt;Alpha&gt;"'));
+    assert.match(html,/data-embedded="true" aria-label="Open in app:/);
+    assert.match(render('profileRecord(savedProfile)'),/data-embedded="true"/);
+    assert.ok(render("chooseLaunchMode('installed');profileRecord(savedProfile)").includes('title="Open in '+browser+' on this PC'));
+    assert.equal(render("me={id:7};chooseLaunchMode('installed');me={id:8};preferEmbedded()"),true);
+    assert.equal(render('desktopProfileMessage(7,savedProfile)'),'open:7:12:'+browser+':https://example.org/a:b');
+    assert.equal(render('desktopProfileMessage(7,{...savedProfile,homepage:""})'),'open:7:12:'+browser+':https://multiprofile.silentbot.online/start');
+    assert.equal(render('desktopProfileMessage(7,savedProfile,true)'),'profile:7:12:https://example.org/a:b');
+  }
+  for(const setup of ['window.__SMP_NATIVE_LAUNCH__=1','window.__SMP_DESKTOP__=false','location.origin="https://example.org"',
+    'savedProfile.browser="Safari"','savedProfile.browser="Chrome:invalid"','savedProfile.browser="Samsung Internet"']){
+    assert.equal(nativeView(setup+';desktopProfileMessage(7,savedProfile)'),'profile:7:12:https://example.org/a:b');
+  }
+  assert.equal(nativeView('desktopProfileMessage(7,{...savedProfile,homepage:"https://example.org/?token=secret"})'),'');
+});
+test('desktop launch refreshes the account and rejects changed or archived profiles before dispatch',async()=>{
+  const run=(changes={},user=7,embedded=false)=>nativeView(`
+    me={id:7};profiles=[savedProfile];
+    const messages=[];
+    window.chrome={webview:{postMessage:value=>messages.push(value)}};
+    api=async url=>url==='/api/me'?{user:{id:${user}}}:{profiles:[{...savedProfile,...${JSON.stringify(changes)}}]};
+    openDesktopProfile(12,${embedded}).then(()=>[messages.join(','),pending,error].join('|'))
+  `);
+  assert.equal(await run(),'open:7:12:Chrome:https://example.org/a:b|false|false');
+  assert.equal(await run({},7,true),'profile:7:12:https://example.org/a:b|false|false');
+  assert.equal(await run({},8),'|false|true');
+  for(const change of [{id:99},{name:'Changed'},{homepage:''},{os:'Linux'},{device_type:'phone'},{browser:'Firefox'}]){
+    assert.equal(await run(change),'|false|true');
+  }
+});
+
+test('blank web homepages open connection details without leaking profile fields',()=>{
+  const html=view('openLink({name:"Personal",homepage:"",id:71,notes:"secret"})');
+  assert.match(html,/href="\/start"/);
+  assert.doesNotMatch(html,/secret|\?id=|71/);
+  assert.equal(view('profileHome("https://example.org/path?q=one")'),'https://example.org/path?q=one');
+  assert.equal(view('profileHome("javascript:alert(1)")'),'');
+  assert.equal(view('openLink(null)'),'');
+  assert.equal(view('profileHome(null)'),'/start');
+});
+test('browser labels use the reported engine and device family',()=>{
+  for(const [ua,browser] of [['Chrome/123 Edg/123','Microsoft Edge'],['Chrome/123 OPR/123','Opera'],['Firefox/123','Firefox'],['Android; wv) Chrome/123','Android WebView'],['iPhone Mobile Safari/18','Safari']]){
+    assert.equal(view('startEnvironment('+JSON.stringify(ua)+').browser'),browser);
+  }
+  assert.equal(view('startEnvironment("Chrome/123",[{brand:"Brave"}]).browser'),'Brave');
+  assert.equal(view('startEnvironment("Windows Chrome/123",[{brand:"Google Chrome"}]).browser'),'Google Chrome');
+  assert.equal(view('startEnvironment("Android Mobile").kind'),'Mobile');
+});
+test('public dashboard samples and the installer allowlist contain no account data or remote downloads',async()=>{
+  const release=await getRelease();
+  const markup=view('me={name:"private-name",email:"private-email"};showcaseMarkup()');
+  assert.doesNotMatch(markup,/private-name|private-email/);
+  assert.equal((markup.match(/data-showcase-view=/g)||[]).length,8);
+  const links=view('showcaseDownloads('+JSON.stringify(release)+')');
+  assert.equal((links.match(/<a download/g)||[]).length,2);
+  assert.doesNotMatch(links,/\.zip|SHA-256|https?:/i);
+  for(const f of release.files)f.url='https://example.org/file.exe';
+  assert.equal(view('showcaseDownloads('+JSON.stringify(release)+')'),'');
+});
+
+test('the six workflow illustrations are static and link only to first-party destinations',async()=>{
+  const html=await readFile(new URL('../index.html',import.meta.url),'utf8');
+  const section=html.split('<section id="features"')[1].split('</section>')[0];
+  assert.equal((section.match(/class="domain-art"/g)||[]).length,6);
+  assert.equal((section.match(/<summary>How it works<\/summary>/g)||[]).length,6);
+  assert.deepEqual([...section.matchAll(/href="(\/[^"]+)"/g)].map(m=>m[1]),[
+    '/login','/verify-email','/dashboard/profiles','/resend','/dashboard/activity','/start'
+  ]);
+  assert.doesNotMatch(section,/<script|<iframe|<image|<form|<input|<foreignObject|onload=|onclick=/i);
+});
+
+test('branded sections, accessible illustration titles and structured homepage details agree',async()=>{
+  const html=await readFile(new URL('../dist/index.html',import.meta.url),'utf8');
+  const graph=JSON.parse(html.match(/<script type="application\/ld\+json">([^<]+)<\/script>/)[1])['@graph'];
+  const sections=graph.find(node=>node['@type']==='WebPage').hasPart;
+  assert.equal(new Set(sections.map(part=>part.url)).size,6);
+  for(const part of sections){
+    const id=new URL(part.url).hash.slice(1);
+    assert.equal(part['@type'],'WebPageElement');
+    assert.match(part.name,/^Silent MultiProfile /);
+    assert.ok(html.includes('id="'+id+'" aria-labelledby="'+id+'-title"'));
+    assert.ok(html.includes('<title id="'+id+'-art">'+part.name.replace('&','&amp;')+' preview.'));
+    assert.ok(html.includes('<p>'+part.description+'</p>'));
+  }
+});
+
+test('the five target dimensions use real viewport measurements in either orientation',()=>{
+  for(const [i,[width,height]] of [[320,640],[390,844],[430,932],[768,1024],[1366,768]].entries()){
+    assert.match(view('compareScreen('+[i,false,width,height].join(',')+')'),/Exact match/);
+    assert.match(view('compareScreen('+[i,true,height,width].join(',')+')'),/Exact match/);
+  }
+  assert.match(view('compareScreen(1,false,400,840)'),/Width 10 px over · Height 4 px under/);
 });
