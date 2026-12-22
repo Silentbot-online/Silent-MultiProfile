@@ -29,6 +29,8 @@ If a profile has no homepage, **Play** and **Save & open** take you to [Connecti
 - **Check my connection** opens [Connection & device](https://multiprofile.silentbot.online/start). It shows the public address the portal receives. A gateway can affect the result.
 - **Manage in Devices** opens [Connection check](https://multiprofile.silentbot.online/dashboard/devices#network) after sign-in. Select up to 20 of your active profiles and save one expected IPv4 or IPv6 address for comparison. Saving an address leaves your network connection unchanged. See [Device connection checks](#device-connection-checks) for details.
 
+[One Workspace. Multiple Platforms.](https://multiprofile.silentbot.online/#platforms) groups 19 project examples by activity. Choose **Organize my profiles** to open [Profiles](https://multiprofile.silentbot.online/dashboard/profiles). Use names and tags to distinguish projects, such as storefront support and campaign reporting. The examples do not connect third-party accounts. Follow each platform’s permissions, security requirements and terms.
+
 ## Product pages
 
 Each homepage workflow has a direct link. Open [Authentication](https://multiprofile.silentbot.online/#authentication), [Verification](https://multiprofile.silentbot.online/#verification), [Profiles and Devices](https://multiprofile.silentbot.online/#profiles-devices), [Communication](https://multiprofile.silentbot.online/#communication), [Administration](https://multiprofile.silentbot.online/#administration) or [Maintenance](https://multiprofile.silentbot.online/#maintenance).
