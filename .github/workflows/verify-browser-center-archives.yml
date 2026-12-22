@@ -94,7 +94,7 @@ jobs:
                   br.close()
           PY
   live-public:
-    if: github.ref == 'refs/heads/release/portal-devices-1.1.0' && (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[check live]'))
+    if: github.ref == 'refs/heads/release/portal-devices-1.1.0' && (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[check live]') || contains(github.event.head_commit.message, '[check homepage]'))
     runs-on: ubuntu-24.04
     timeout-minutes: 6
     steps:
@@ -147,6 +147,19 @@ jobs:
               html = read('/')
               assert html.count(b'class="domain-art"') == 6 and html.count(b'How it works') == 6
               print('PASS six live domain mockups and workflow disclosures')
+              assert html == archive.read('dist/index.html')
+              directory = read('/llms.txt')
+              for slug, count in [('network-management', 4), ('platforms', 19)]:
+                  marker = ('<section id="' + slug + '"').encode()
+                  assert html.count(marker) == 1
+                  block = html.split(marker)[1].split(b'</section>')[0]
+                  assert block.count(b'<li>') == count
+                  assert ('href="/#' + slug + '"').encode() in html
+                  assert ('/#' + slug).encode() in directory
+                  print('PASS public landing section, footer and document index', slug, count)
+              assert b'href="/dashboard/devices#network"' in html
+              assert b'href="/dashboard/profiles"' in html
+              print('PASS byte-for-byte production HTML and dashboard links')
               def structured(page):
                   markup = re.findall(rb'<script type="application/ld\+json">(.+?)</script>',page)
                   assert len(markup)==1, len(markup)
