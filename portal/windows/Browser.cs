@@ -10,6 +10,9 @@ using System.Security.Cryptography.X509Certificates;
 // A portal profile contributes only its numeric IDs and one validated URL.
 internal sealed class Browser
 {
+    // Public, account-independent destination for profiles with no saved homepage.
+    internal const string StartPage = Program.Portal + "start";
+
     private sealed class Vendor
     {
         internal readonly string Name, Relative, Publisher, Product, Download;
@@ -260,7 +263,8 @@ internal sealed class Browser
                 return null;
             try
             {
-                string url = fields[4] == "about:blank" ? "" : fields[4];
+                // Older workspace builds use about:blank as their empty-home marker.
+                string url = fields[4] == "about:blank" ? StartPage : fields[4];
                 Home(url);
                 return new Selection(fields[3], account, profile, url);
             }
@@ -301,7 +305,7 @@ internal sealed class Browser
 
     private static string Home(string raw)
     {
-        if (String.IsNullOrWhiteSpace(raw)) return "about:blank";
+        if (String.IsNullOrWhiteSpace(raw)) return StartPage;
         Uri uri;
         if (raw.Length > 500 || raw != raw.Trim() || raw.IndexOfAny(new [] {'"', '\\', '\r', '\n', '\t', '\0'}) >= 0 ||
             !Uri.TryCreate(raw, UriKind.Absolute, out uri) ||
@@ -352,17 +356,20 @@ internal sealed class Browser
         {
             try { Home(value); return false; } catch (ArgumentException) { }
         }
-        if (Home("") != "about:blank" || Home("https://example.org") != "https://example.org/") return false;
+        if (Home("") != "https://multiprofile.silentbot.online/start" || Home(null) != StartPage ||
+            Home(" ") != StartPage || Home("https://example.org") != "https://example.org/") return false;
         try { Id(0); return false; } catch (ArgumentOutOfRangeException) { }
         if (Vendors.Length != 5 || Guides.Count != 7) return false;
         foreach (var vendor in Vendors)
         {
             string command = "open:91:21:" + vendor.Name + ":";
             var blank = Selection.Parse(command + "about:blank");
+            var start = Selection.Parse(command + StartPage);
             string url = "https://example.org:8443/a:b?x=1";
             var link = Selection.Parse(command + url);
-            if (blank == null || blank.Homepage != "" || link == null || link.Name != vendor.Name ||
-                link.Account != 91 || link.Profile != 21 || link.Homepage != url) return false;
+            if (blank == null || blank.Homepage != StartPage || start == null || start.Homepage != StartPage ||
+                link == null || link.Name != vendor.Name || link.Account != 91 || link.Profile != 21 ||
+                link.Homepage != url || Home(link.Homepage) != url) return false;
         }
         foreach (string bad in new [] { null, "", "open:0:1:Chrome:about:blank", "open:2:01:Edge:about:blank",
             "open:2:-1:Firefox:about:blank", "open:9007199254740992:1:Brave:about:blank",
@@ -394,7 +401,8 @@ internal sealed class Browser
             string args = Arguments(item, @"C:\Example Profile", Home(""), 390, 844);
             if ((item.Name != "Firefox") != args.Contains(" --no-first-run ")) return false;
             if (!args.StartsWith(item.Name == "Firefox" ? "-no-remote -profile " : "--user-data-dir=") ||
-                !args.EndsWith("\"about:blank\"") || !DownloadUrl(item.Name).StartsWith("https://")) return false;
+                !args.EndsWith("\"" + StartPage + "\"", StringComparison.Ordinal) ||
+                !DownloadUrl(item.Name).StartsWith("https://")) return false;
         }
         return true;
     }

@@ -1,5 +1,12 @@
 # Silent MultiProfile 1.1.0 release roadmap
 
+## From the homepage to a running profile
+
+1. Explore the [interactive dashboard tour](https://multiprofile.silentbot.online/#showcase). It uses sample records. Sign in to see your own workspace.
+2. Choose [Windows or Android](https://multiprofile.silentbot.online/#downloads). Install, sign in and open Profiles. The dashboard in the browser is also available without installing an app.
+3. Leave the homepage empty and choose **Save & open**, or use **Play** on a saved profile. The [start page](https://multiprofile.silentbot.online/start) shows the IP as seen by the portal, the connection source, browser family, device type, window size, language and time zone. Hide, reveal, copy or refresh the address. A gateway may report a shared IP. Browser labels are estimates. The page sends no profile name, account ID or device report with its address check.
+4. Enter an HTTPS homepage in Edit to launch that page instead. Clear it to restore the default. Web and Android users stay in the current browser or app. Windows users choose **This app** for WebView2 or **Selected browser** for an installed browser in its own window.
+
 ## Presets, pins and optional add-ons
 
 1. In [Profiles](https://multiprofile.silentbot.online/dashboard/profiles), choose **My presets**. Give your preset a name and select a device, platform and browser. Saving enables Quick with that preset for the current view. The named configuration stays in your account. Settings still controls the built-in preset selected on a fresh visit.
@@ -21,7 +28,7 @@ Sign in and choose [Settings](https://multiprofile.silentbot.online/dashboard/se
 | Overview shortcuts | Show or hide quick links to browser setup, add-ons and account security. | Account |
 | Private profile exports | Blank homepages and notes in new CSV exports. Names and device preferences remain visible. Earlier files stay unchanged. | Account |
 | Profile review | Expand Profile review in Overview or Profiles and edit an entry. The tool checks names and browser choices locally. A homepage is optional. | Active profiles in this account |
-| Download checker | Select a downloaded setup EXE, portable ZIP or Windows source ZIP inside Settings. Compare it with the current release. No selected file is uploaded. | Current device |
+| Download checker | Select a downloaded Windows EXE or Android APK inside Settings. Compare it with the current release. No selected file is uploaded. | Current device |
 | Windows reading size | Open the Windows sidebar Settings and set reading size, then save. | Windows user |
 | Windows privacy | Choose private browsing by default or close the profile when returning to Workspace. Save settings. A private session does not erase old data or downloaded files. | Windows user |
 
@@ -51,9 +58,9 @@ The installer and Windows app now use the web portal icon. Choose the installer 
 ## Browser setup
 
 1. From the sidebar choose **Browser setup**. Pick Chrome, Edge, Firefox, Opera, Brave or WebView2. Choose **Check version** to query the Windows package catalog. To reach the same panel from a Windows card, open its guide, then select **Windows setup**.
-2. Choose **Download and install** for an absent package or **Update** for an existing one. Review Windows and publisher prompts. Choose **Rescan PC** after completing setup. No web page has authority to install software. Availability depends on Microsoft App Installer, the Microsoft WinGet source, your PC and your account permissions.
+2. Choose **Download** or **Download update**. After verification choose **Install downloaded file**. Review Windows and publisher prompts. Choose **Rescan PC** after completing setup. No web page has authority to install software. Availability depends on Microsoft App Installer, the Microsoft WinGet source, your PC and your account permissions.
 3. Use **Settings** to adjust viewing size, start the next profile in private mode or check services. Installing a browser does not change the engine of the embedded view or add its extensions. Private mode leaves previously saved files intact.
-4. From a regular browser, **Downloads** offers publisher and app store links in the same tab. Use the appropriate device for Safari, mobile installations and OS updates. A device assignment is a reference to a signed-in session. It never starts software remotely.
+4. From a regular browser, **Downloads** offers setup instructions in the same page. Use the appropriate device for Safari, mobile installations and OS updates. A device assignment is a reference to a signed-in session. It never starts software remotely.
 
 ## Organize profiles
 
@@ -73,7 +80,7 @@ Use tags in notes to group work by client or project. Select active profiles to 
 | Web | Chrome checks cover the account and download screens at desktop and mobile widths |
 | Windows | A clean hosted runner cancels, installs, opens the app, repairs and uninstalls it, preserving an unrelated file |
 | Staging | Isolated database and captured mail pass registration, recovery, authenticator, profile and device tests |
-| Production | Hostinger serves the tested bundle, passes health checks, denies anonymous account access and returns all three verified downloads |
+| Production | Hostinger serves the tested bundle, passes health checks, denies anonymous account access and returns the verified EXE and APK and denies both retired ZIP URLs |
 
 See [previous Windows release evidence](evidence/WINDOWS-SETUP.md) for the observed results and gaps. The [deployment guide](DEPLOYMENT.md) describes code rollback without restoring user data.
 

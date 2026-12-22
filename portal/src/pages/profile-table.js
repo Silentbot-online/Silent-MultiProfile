@@ -138,14 +138,14 @@ function profileRowActions(p,selected){
 function profileRecord(p){
   const id=Number(p.id);
   const selected=!archiveMode&&sessionHere()?.profileId===id;
-  const href=safeHome(p.homepage);
+  const href=profileHome(p.homepage),openLabel=p.homepage?'Open homepage':'Open start page';
   const launch=!archiveMode&&desktopPortal()?desktopProfileButton(p,true,preferEmbedded()):!archiveMode&&href?
-    `<a class="pt-play" href="${esc(href)}" rel="noopener noreferrer" data-profile-home aria-label="Open homepage for ${esc(p.name)}" title="Open homepage in this window"><svg viewBox="0 0 20 20" width="19" height="19" fill="currentColor" aria-hidden="true"><path d="M5 3.5a1 1 0 0 1 1.5-.86l10.5 6.5a1 1 0 0 1 0 1.72l-10.5 6.5a1 1 0 0 1-1.5-.86Z"/></svg></a>`:
-    `<span class="pt-device" title="${archiveMode?'Archived profile':'Add a homepage in Edit to open a tab'}">${svg(deviceTypes.includes(p.device_type)?p.device_type:'computer')}</span>`;
+    `<a class="pt-play" href="${esc(href)}" rel="noopener noreferrer" data-profile-home aria-label="${openLabel} for ${esc(p.name)}" title="${openLabel} in this window"><svg viewBox="0 0 20 20" width="19" height="19" fill="currentColor" aria-hidden="true"><path d="M5 3.5a1 1 0 0 1 1.5-.86l10.5 6.5a1 1 0 0 1 0 1.72l-10.5 6.5a1 1 0 0 1-1.5-.86Z"/></svg></a>`:
+    `<span class="pt-device" title="${archiveMode?'Archived profile':'Edit this invalid homepage to launch'}">${svg(deviceTypes.includes(p.device_type)?p.device_type:'computer')}</span>`;
   return `<tr class="${selected?'pt-pinned':''}">
     <td class="pt-mark"><input type="checkbox" value="${id}" data-pt-pick aria-label="Include ${esc(p.name)} in bulk actions" ${profileTableState.checked.has(id)?'checked':''}></td>
     <td class="pt-name"><div>${launch}<div><strong>${esc(p.name)}</strong>${selected?'<span class="pt-current">Selected here</span>':''}
-      <div class="pt-meta"><span>${profileID(id)}</span>${href?' · '+esc(new URL(href).host):''}</div>
+      <div class="pt-meta"><span>${profileID(id)}</span>${href==='/start'?' · Connection &amp; device':href?' · '+esc(new URL(href).host):''}</div>
       ${profileChips(p.notes)}
       ${p.notes?`<details class="pt-notes"><summary>Notes</summary><p>${esc(p.notes)}</p></details>`:''}</div></div></td>
     <td class="pt-config"><div>${svg(deviceTypes.includes(p.device_type)?p.device_type:'computer')}<div><strong>${esc(p.browser||'Unspecified browser')}</strong><div class="pt-meta">${esc([prettyOS(p.os),p.device_type].filter(Boolean).join(' · '))}</div></div></div></td>
@@ -202,7 +202,7 @@ function profileList(){
       ${profileTools&&!archiveMode?`<label class="only-pins"><input type="checkbox" id="only-pins" ${onlyPinned?'checked':''}>Pinned only</label>`:''}
       <button type="button" data-pt-bulk="reset">Clear filters</button>
     </div>${tagShelf()}<div id="profile-list">${profileRows()}</div>
-    <div class="pt-help">Pin keeps favorites first across devices. Select assigns this session. ${nativeLauncher()?'Play uses the opening mode above. Choose Setup for both options. Private mode and screen previews use the app view.':desktopPortal()?'Open in app uses Edge WebView2. To use the selected browser, run Repair or update with the latest 1.1.0 setup.':'Play opens its homepage in this window. Use Back to return. For a separate local browser folder, use the <a href="/downloads">Windows launcher</a>.'}</div></div>`;
+    <div class="pt-help">Without a homepage, Play opens <a href="/start">Connection &amp; device</a>. Pin keeps favorites first across devices. Select assigns this session. ${nativeLauncher()?'Play uses the opening mode above. Choose Setup for both options. Private mode and screen previews use the app view.':desktopPortal()?'Open in app uses Edge WebView2. To use the selected browser, run Repair or update with the latest 1.1.0 setup.':'Play opens its homepage in this window. Use Back to return. For a separate local browser folder, use the <a href="/downloads">Windows launcher</a>.'}</div></div>`;
 }
 async function applyProfileSelection(panel){
   if(pending||!profileTableState.confirm)return;

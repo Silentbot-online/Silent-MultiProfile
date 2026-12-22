@@ -65,7 +65,7 @@ function reviewProfiles(rows){
     const reasons=[];
     if(names.get(p.name.trim().normalize('NFC').toLowerCase())>1)reasons.push('Repeated name');
     if(!browserSource(p.browser,p.os))reasons.push('Review platform and browser');
-    if(!p.homepage)reasons.push('Optional homepage missing');
+    if(!p.homepage)reasons.push('Uses default start page');
     else if(!safeHome(p.homepage))reasons.push('Review web address');
     if(reasons.length)results.push({id:p.id,name:p.name,reasons});
   }
@@ -75,7 +75,7 @@ function reviewPanel(){
   if(!workspacePrefs.profileReview||!profiles.length||archiveMode)return '';
   const items=reviewProfiles(profiles);
   return `<details class="ws-review"><summary>${svg('profiles')} Profile review <span>${items.length?items.length+' to review':'No suggestions'}</span></summary>
-    <p>Checks saved names, browser choices and homepages. No website is contacted. A homepage is optional in the Windows app.</p>
+    <p>Checks saved names, browser choices and homepages. No website is contacted. Leave the homepage empty to use the connection and device page.</p>
     ${items.map(p=>`<div><span><strong>${esc(p.name)}</strong><small>${esc(p.reasons.join(' · '))}</small></span>
        <button type="button" class="btn ghost" data-op="edit" data-id="${Number(p.id)}" aria-label="Review ${esc(p.name)}">Edit</button></div>`).join('')}
     </details>`;
@@ -102,7 +102,7 @@ function settingsPage(){
     <section id="ws-addons" class="card ws-card"><h2>${svg('plus')} Built-in add-ons</h2>
       <p>Choose which tools appear in your workspace. Changes take effect when you save.</p>
       <div class="ws-grid">
-        ${settingToggle('profileReview','Profile review','Find repeated names, missing homepages and incompatible browser choices above your saved profiles.')}
+        ${settingToggle('profileReview','Profile review','Find repeated names, default start pages and incompatible browser choices above your saved profiles.')}
         ${settingToggle('fileCheck','Download checker','Compare an installer to the release checksum here. The file stays on this device.')}
       </div>
     </section>

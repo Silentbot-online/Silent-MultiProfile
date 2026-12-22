@@ -23,6 +23,10 @@ async function check(path, expectedStatus, contentType, verify, method='GET') {
   }
 }
 await check('/', 200, 'text/html', body => body.includes('Silent MultiProfile'));
+await check('/start',200,'text/html',(body,headers)=>
+  body.includes('<title>Connection &amp; device | Silent MultiProfile</title>')&&body.includes('/app.js?v=')&&
+  !body.includes('fonts.googleapis.com')&&headers.get('cache-control')?.includes('no-store')&&
+  headers.get('x-robots-tag')?.includes('noindex'));
 for(const path of ['/login','/register','/forgot','/forgot-password','/reset-password','/verify-email','/resend','/downloads','/dashboard/browsers','/dashboard/settings','/dashboard','/privacy','/terms','/about','/contact'])await check(path,200,'text/html',html=>html.includes('/app.js'));
 await check('/app.js', 200, 'javascript', body => body.includes('Silent MultiProfile'));
 await check('/api/live', 200, 'application/json', body => JSON.parse(body).ok === true);

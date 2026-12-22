@@ -633,7 +633,9 @@ internal sealed class DesktopShell : Form
             !long.TryParse(fields[1],NumberStyles.None,CultureInfo.InvariantCulture,out account) || account<=0 ||
             !long.TryParse(fields[2],NumberStyles.None,CultureInfo.InvariantCulture,out profile) || profile<=0 ||
             !AllowedSite(fields[3]))return false;
-        url=fields[3];return true;
+        // Resolve the legacy marker only when opening a profile. Ordinary browsing is unchanged.
+        url=fields[3]=="about:blank" ? Browser.StartPage : fields[3];
+        return true;
     }
     Browser.Selection diagnosticSelection;
     void PortalMessage(object sender,CoreWebView2WebMessageReceivedEventArgs e)
@@ -752,7 +754,13 @@ internal sealed class DesktopShell : Form
                 if (diagnosticSelection==null || diagnosticSelection.Name!=name || diagnosticSelection.Account!=91 ||
                     diagnosticSelection.Profile!=21 || diagnosticSelection.Homepage!="https://example.org/a:b")
                     throw new InvalidOperationException();
+                diagnosticSelection=null;
+                await portal.CoreWebView2.ExecuteScriptAsync("window.chrome.webview.postMessage('open:91:21:"+name+":about:blank')");
+                for(int i=0;i<50 && diagnosticSelection==null;i++) await Task.Delay(100);
+                if (diagnosticSelection==null || diagnosticSelection.Name!=name ||
+                    diagnosticSelection.Homepage!=Browser.StartPage) throw new InvalidOperationException();
             }
+            Console.WriteLine("PASS default start page and explicit homepage delivery for five browser choices");
             await portal.CoreWebView2.ExecuteScriptAsync("window.chrome.webview.postMessage('signed-out')");
             for(int i=0;i<50 && diagnosticSelection!=null;i++) await Task.Delay(100);
             if (diagnosticSelection!=null) throw new InvalidOperationException();
@@ -814,6 +822,10 @@ internal sealed class DesktopShell : Form
     internal static bool SelfTest()
     {
         long a,p;string link;
+        foreach (var home in new[]{"about:blank",Browser.StartPage}) {
+            if (!ParseProfile("profile:31:17:"+home,out a,out p,out link) ||
+                a!=31 || p!=17 || link!="https://multiprofile.silentbot.online/start") return false;
+        }
         if (!ParseProfile("profile:31:17:https://example.org/a:b",out a,out p,out link) ||
             a!=31 || p!=17 || link!="https://example.org/a:b" ||
             !IsPortal(Program.Portal+"dashboard") || IsPortal("https://multiprofile.silentbot.online.invalid/") ||

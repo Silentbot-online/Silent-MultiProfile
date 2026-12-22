@@ -23,6 +23,40 @@ async function launchTCP(overrides={}){
   }
   child.kill();throw Error('Server did not become ready');
 }
+test('browser start page and request-only connection report work without an account',async()=>{
+  const {child,url,fetch}=await launch();
+  try{
+    for(const path of ['/start','/start/']){
+      const page=await fetch(url+path);
+      assert.equal(page.status,200);
+      assert.match(page.headers.get('content-type'),/text\/html/);
+      assert.equal(page.headers.get('x-robots-tag'),'noindex, nofollow');
+      assert.equal(page.headers.get('cache-control'),'no-store');
+      assert.equal(page.headers.get('referrer-policy'),'no-referrer');
+      assert.match(page.headers.get('permissions-policy'),/geolocation=\(\)/);
+      assert.doesNotMatch(page.headers.get('content-security-policy'),/https?:/);
+      assert.equal(page.headers.get('set-cookie'),null);
+      const html=await page.text();
+      assert.match(html,/<title>Connection &amp; device \| Silent MultiProfile<\/title>/);
+      assert.match(html,/name="robots" content="noindex, nofollow"/);
+      assert.match(html,/<main>/);
+      assert.match(html,/\/app\.js\?v=[a-f0-9]{12}/);
+      assert.match(html,/\/style\.css\?v=[a-f0-9]{12}/);
+      assert.doesNotMatch(html,/landing-hero|fonts\.googleapis|fonts\.gstatic/);
+    }
+    assert.equal((await fetch(url+'/start',{method:'POST'})).status,405);
+    const report=await fetch(url+'/api/connection');
+    assert.equal(report.status,200);
+    assert.equal(report.headers.get('cache-control'),'no-store');
+    assert.equal(report.headers.get('cross-origin-resource-policy'),'same-origin');
+    assert.equal(report.headers.get('set-cookie'),null);
+    const value=await report.json();
+    assert.deepEqual(value,value.source==='local'?{address:'127.0.0.1',source:'local'}:{address:null,source:'unavailable'});
+    const relay=await fetch(url+'/api/connection',{headers:{'X-Forwarded-For':'192.0.2.11, 198.51.100.6'}});
+    assert.deepEqual(await relay.json(),{address:'198.51.100.6',source:'relay'});
+    assert.equal((await fetch(url+'/api/connection?address=192.0.2.11')).status,400);
+  }finally{if(child.close)await new Promise(resolve=>child.close(resolve));else {child.kill('SIGTERM');await Promise.race([once(child,'exit'),delay(2000)]);}}
+});
 test('actual HTTP app serves assets, never leaks backend and validates requests',async()=>{
   const {child,url,fetch}=await launch();
   try{

@@ -278,7 +278,7 @@ function downloadPanel(release){
     <section class="smp-steps" aria-label="Installation steps">
       <div><b>01</b><h3>Install the app</h3><p>On Windows, keep the default folder or choose Browse. For an existing copy, select Repair or update. On Android, open the downloaded APK and review the install prompt.</p></div>
       <div><b>02</b><h3>Sign in</h3><p>Open Silent MultiProfile from the Start menu or your app drawer. Sign in with your verified email. Your account opens with your saved profiles and settings.</p></div>
-      <div><b>03</b><h3>Open a profile</h3><p>Create a profile and press Play. On Windows, choose This app or Selected browser above the list. On Android, tap a saved HTTPS homepage.</p></div>
+      <div><b>03</b><h3>Open a profile</h3><p>Create a profile and press Play. On Windows, choose This app or Selected browser above the list. Leave the homepage empty to see the IP and device details on launch. On Android, tap Play to use the start page or a saved HTTPS homepage.</p></div>
     </section>
     <details><summary>Windows requirements and browser setup</summary><p>Use 64-bit Windows with .NET Framework 4.8, Microsoft Edge WebView2 Runtime and an internet connection. Open Browser setup, select a browser and check its version. Choose Download, then Install downloaded file. Review the publisher’s prompts and select Rescan PC.</p>
       <p>The workspace stays available during downloads. The app shows transfer speed when WinGet reports byte counts. Keep the app open while downloading. The app checks the package and publisher before enabling installation.</p></details>

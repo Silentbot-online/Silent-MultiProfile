@@ -1,6 +1,6 @@
 function overview(){
   const focus=profileFor(sessionHere());
-  return `<section class="hero"><div><p class="eyebrow">${focus?'Selected on this device':'Workspace overview'}</p><h2>${focus?esc(focus.name):'Welcome, '+esc(me.name)+'.'}</h2><p>${focus?esc(focus.homepage||'Edit this profile to add a homepage.'):'Your account is connected. Keep your workspace profiles organized and review your account securely from anywhere.'}</p></div>
+  return `<section class="hero"><div><p class="eyebrow">${focus?'Selected on this device':'Workspace overview'}</p><h2>${focus?esc(focus.name):'Welcome, '+esc(me.name)+'.'}</h2><p>${focus?esc(focus.homepage||'Default start page · Connection & device'):'Your account is connected. Keep your workspace profiles organized and review your account securely from anywhere.'}</p></div>
     <div class="actions">${focus?openLink(focus)+button('edit','Edit profile',focus.id):button('new','Create profile '+svg('right'),'','primary')}</div></section>
     <div class="grid quick">${[['profiles','Profiles',profiles.length],['devices','Signed-in browsers',devices.length],['account','Account',me.role==='admin'?'Admin':'Verified']].map(([id,title,value])=>`<a href="${route(id)}" data-nav="${id}" class="card"><span>${svg(id)}${title}</span><strong>${value}</strong>${svg('right')}</a>`).join('')}</div>${toolsOverview()}${profileList()}`;
 }
@@ -115,7 +115,7 @@ function showModal(profile=null,initialPreset=null){
     e.preventDefault();const save=e.target.querySelector('[type=submit]');
     if(save.disabled)return;
     const openAfter=e.submitter?.id==='save-open';
-    if(openAfter&&(!desktopPortal()||form.elements.homepage.value.trim())&&!safeHome(form.elements.homepage.value.trim())){
+    if(openAfter&&!profileHome(form.elements.homepage.value.trim())){
       bg.querySelector('#modal-error').textContent='Enter an HTTP or HTTPS homepage to open after saving.';
       form.elements.homepage.focus();return;
     }
@@ -137,7 +137,7 @@ function showModal(profile=null,initialPreset=null){
           await loadView();if(me)failure(Error(warning));return;
         }
       }
-      if(openAfter&&!desktopPortal()){location.assign(safeHome(body.homepage.trim()));return;}
+      if(openAfter&&!desktopPortal()){location.assign(profileHome((body.homepage||'').trim()));return;}
       await loadView('Profile '+profileID(id)+(target?' saved and assigned.':' saved.'));
       if(openAfter&&desktopPortal()&&e.isTrusted&&me&&!error)await openDesktopProfile(id,preferEmbedded());
     }catch(ex){

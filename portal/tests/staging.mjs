@@ -92,6 +92,12 @@ async function run(){
   };
   const pass=title=>console.log('QA PASS '+title);
   step='routes';
+  const start=await request({},'/start');
+  ok(start.includes('<title>Connection &amp; device | Silent MultiProfile</title>')&&start.includes('/app.js?v=')&&!start.includes('fonts.googleapis.com'));
+  const report=await request({},'/api/connection');
+  ok(report.source==='unavailable'&&report.address===null);
+  await request({},'/api/connection?address=192.0.2.11','GET',undefined,400);
+  pass('public browser start and connection without signed-in session');
   for(const page of ['/','/login','/register','/dashboard','/dashboard/devices','/dashboard/profiles','/dashboard/activity','/dashboard/account','/dashboard/browsers','/dashboard/settings','/downloads'])ok((await request({},page)).includes('/app.js'));
   await request({},'/api/unknown','GET',undefined,404);
   ok((await request({},'/api/live')).release==='1.1.0');

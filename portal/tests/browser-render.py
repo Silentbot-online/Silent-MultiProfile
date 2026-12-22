@@ -128,6 +128,56 @@ def auth_test(page):
     print('PASS signed-out settings deep link preserves the login destination')
 
 
+def start_and_showcase_test(page):
+    go(page, '/')
+    links = page.locator('#showcase-files a[download]')
+    expect(links).to_have_count(2)
+    expect(page.locator('a[href$=".zip"]')).to_have_count(0)
+    for entry in manifest['files']:
+        if entry['file'].endswith(('.apk', '.exe')):
+            expect(page.locator('#showcase-files a[href="/downloads/' + entry['file'] + '"]')).to_be_visible()
+    page.locator('.mp-tour-links a[href="#showcase"]').click()
+    controls = page.locator('[data-showcase-view]')
+    expect(controls).to_have_count(8)
+    titles = set()
+    for i in range(8):
+        action = controls.nth(i)
+        action.click()
+        expect(action).to_have_attribute('aria-pressed','true')
+        expect(page.locator('#showcase button[aria-pressed="true"]')).to_have_count(1)
+        titles.add(page.locator('#showcase-screen h3').inner_text())
+        layout(page)
+    assert len(titles) == 8
+    controls.last.press('ArrowRight')
+    expect(controls.first).to_be_focused()
+    expect(controls.first).to_have_attribute('aria-pressed', 'true')
+    page.locator('.mast a[href="/#downloads"]').click()
+    expect(page).to_have_url(base + '/#downloads')
+    expect(page.locator('#roadmap li')).to_have_count(3)
+    page.locator('#roadmap a[href="/start"]').click()
+    heading(page,'Connection & device')
+    expect(page).to_have_url(base + '/start')
+    expect(page.locator('#start-checked')).to_contain_text('Checked at')
+    ip = page.locator('#start-ip')
+    expected = page.request.get(base + '/api/connection').json()['address']
+    assert expected
+    expect(ip).to_have_text(expected)
+    expect(page.locator('.start-device dd')).to_have_count(6)
+    expect(page.locator('#start-size')).to_contain_text('px')
+    page.locator('#start-mask').click()
+    expect(ip).to_have_text('Hidden')
+    expect(page.locator('#start-copy')).to_be_disabled()
+    with page.expect_response(base + '/api/connection') as result:
+        page.locator('#start-refresh').click()
+    assert result.value.ok
+    expect(page.locator('#start-mask')).to_be_enabled()
+    expect(ip).to_have_text('Hidden')
+    page.locator('#start-mask').click()
+    expect(ip).to_have_text(expected)
+    layout(page)
+    print('PASS interactive tour, installer selection, start page, IP refresh, visibility and device details')
+
+
 def download_test(page):
     go(page, '/downloads')
     heading(page, 'Downloads & updates')
@@ -441,10 +491,17 @@ def profile_test(page):
     expect(browser.locator('option')).to_have_count(1)
     layout(page)
     save = form.get_by_role('button', name='Save profile', exact=True)
-    save.click()
-    expect(page.locator('#status')).to_contain_text('saved.')
+    form.locator('#save-open').click()
+    heading(page,'Connection & device')
+    expect(page).to_have_url(base + '/start')
+    go(page, '/dashboard/profiles')
+    launch = page.locator('.pt-play[data-profile-home]')
+    expect(launch).to_have_attribute('href','/start')
+    launch.click()
+    heading(page,'Connection & device')
+    go(page, '/dashboard/profiles')
     page.locator('.ws-review summary').click()
-    expect(page.locator('.ws-review')).to_contain_text('Optional homepage missing')
+    expect(page.locator('.ws-review')).to_contain_text('Uses default start page')
     page.locator('.ws-review [data-op="edit"]').first.click()
     expect(system).to_have_value('ChromeOS')
     expect(browser.locator('option')).to_have_count(1)
@@ -643,6 +700,7 @@ def main():
                     # Only the intentional signed-out settings visit may return 401.
                     assert errors == [('/api/me', 401)], errors
                     errors.clear()
+                    start_and_showcase_test(page)
                     download_test(page)
                     directory_test(page)
                     print("PASS", name, "browser search, platform filters and update links")

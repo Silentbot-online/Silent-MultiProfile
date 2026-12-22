@@ -7,7 +7,7 @@ function profileEditorMarkup(profile,here,selector){
     <form class="form" id="profile-form">
       <section class="mp-edit-card mp-edit-pair">
         <label>Profile name<input class="field" name="name" required maxlength="140" autocomplete="off" placeholder="Name this workspace" value="${esc(profile?.name)}"></label>
-        <label>Homepage (optional)<input class="field" name="homepage" type="url" placeholder="https://example.com" maxlength="500" value="${esc(profile?.homepage)}"></label>
+        <label>Homepage (optional)<input class="field" name="homepage" type="url" placeholder="Default · Connection &amp; device" maxlength="500" value="${esc(profile?.homepage)}"><small>Leave empty to show this browser’s IP and device details at launch.</small></label>
       </section>
       <section class="mp-edit-card">
         <div class="mp-title"><strong>${svg('devices')} Browser and device</strong>

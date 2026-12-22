@@ -308,9 +308,19 @@ async function handleApi(req,res,url){
   }
   return response(res,404,{error:'Unknown endpoint'});
 }
-const pages=new Set(['/', '/index.html','/register','/login','/forgot','/forgot-password','/reset-password','/verify-email','/resend','/resend-verification','/dashboard','/dashboard/devices','/dashboard/account','/dashboard/profiles','/dashboard/admin','/dashboard/browsers','/downloads','/dashboard/activity','/dashboard/settings','/privacy','/contact','/about','/terms']);
+const pages=new Set(['/', '/index.html','/start','/register','/login','/forgot','/forgot-password','/reset-password','/verify-email','/resend','/resend-verification','/dashboard','/dashboard/devices','/dashboard/account','/dashboard/profiles','/dashboard/admin','/dashboard/browsers','/downloads','/dashboard/activity','/dashboard/settings','/privacy','/contact','/about','/terms']);
 const safeFiles=new Set(['/silentbot.png','/logo.svg','/manifest.json','/icon-192.png','/icon-512.png','/touch-180.png','/app.js','/style.css','/favicon.svg','/manifest.webmanifest','/robots.txt','/sitemap.xml']);
 const mime={'.json':'application/manifest+json','.png':'image/png','.xml':'application/xml; charset=utf-8','.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml','.webmanifest':'application/manifest+json','.txt':'text/plain; charset=utf-8'};
+// Reuse the release's versioned JS and CSS without loading third-party fonts
+// or exposing request-specific data in the HTML of a newly opened profile.
+function startDocument(content){
+  return content.toString('utf8')
+    .replace(/<title>[^<]*<\/title>/i,'<title>Connection &amp; device | Silent MultiProfile</title>')
+    .replace(/<meta name="robots"[^>]*>/i,'<meta name="robots" content="noindex, nofollow">')
+    .replace(/<meta name="description"[^>]*>/i,'<meta name="description" content="Check the connection and device used by this browser.">')
+    .replace(/<link\b[^>]*(?:rel="canonical"|href="https?:\/\/)[^>]*>|<meta property="og:[^>]*>|<script type="application\/ld\+json">[\s\S]*?<\/script>/gi,'')
+    .replace(/<main\b[^>]*>[\s\S]*?<\/main>/i,'<main><noscript>Enable JavaScript to check this browser and connection.</noscript></main>');
+}
 async function staticPage(req,res,p){
   if(req.method!=='GET'&&req.method!=='HEAD')return response(res,405,{error:'Method not allowed'});
   if(p.startsWith('/downloads/')&&p!=='/downloads/')return sendDownload(req,res,p);
@@ -321,10 +331,17 @@ async function staticPage(req,res,p){
   try{content=await readFile(actualFile);}
   catch{return response(res,503,{error:'Frontend build unavailable'});}
   const type=mime[path.extname(actualFile)]||'application/octet-stream';
+  const start=route==='/start';
+  if(start){
+    content=startDocument(content);
+    res.setHeader('Permissions-Policy','camera=(), microphone=(), geolocation=()');
+  }
+  const styles=start?"style-src 'self'; font-src 'self'":"style-src 'self' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com";
   res.writeHead(200,{'Content-Type':type,
     'X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer',
-    'X-Frame-Options':'DENY',...(pages.has(route)&&!['/','/about','/contact','/privacy','/terms','/downloads'].includes(route)?{'X-Robots-Tag':'noindex, nofollow'}:{}),'Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; connect-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'",
-    'Cache-Control':actualFile.endsWith('index.html')?'no-cache':'public, max-age=300'});
+    'X-Frame-Options':'DENY',...(pages.has(route)&&!['/','/about','/contact','/privacy','/terms','/downloads'].includes(route)?{'X-Robots-Tag':'noindex, nofollow'}:{}),
+    'Content-Security-Policy':"default-src 'self'; script-src 'self'; "+styles+"; connect-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'",
+    'Cache-Control':start?'no-store':actualFile.endsWith('index.html')?'no-cache':'public, max-age=300'});
   if(req.method==='HEAD')res.end();else res.end(content);
 }
 export async function handleRequest(req,res){

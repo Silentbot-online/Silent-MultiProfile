@@ -103,6 +103,7 @@ if(verify||reset){
   if(!/^[a-f0-9]{64}$/.test(linkCode)){linkCode='';error=true;msg='Invalid link. Paste your email code or request a new one.';}
   authScreen(verify?'verify':'reset');
 }else if(routes[current])authScreen(routes[current]);
+else if(current==='/start')showStart();
 else if(current==='/downloads')void showDownloads();
 else if(current==='/dashboard'||current.startsWith('/dashboard/'))void initialize();
 else showPublicInfo();
@@ -140,6 +141,13 @@ function publicInfo(path){
 }
 function showPublicInfo(){
   document.querySelector?.('.mast nav a[href=\"'+current+'\"]')?.setAttribute('aria-current','page');
+  if(current==='/'&&root&&document.querySelector?.('.landing-hero')){
+    document.querySelector('.landing-hero').insertAdjacentHTML('afterend',showcaseMarkup());
+    bindShowcase();
+    if(['#showcase','#downloads','#roadmap','#features'].includes(location.hash)){
+      document.getElementById(location.hash.slice(1))?.scrollIntoView();
+    }
+  }
   const page=publicInfo(current);
   if(page){
     const [title,content]=page;

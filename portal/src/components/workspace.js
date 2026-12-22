@@ -36,6 +36,11 @@ function safeHome(value){
   try{const u=new URL(value);if(['https:','http:'].includes(u.protocol)&&!u.username&&!u.password)return u.href;}catch{}
   return '';
 }
+// Never add user or profile identifiers to the start URL.
+const profileStartURL='https://multiprofile.silentbot.online/start';
+function profileHome(value){
+  return value?safeHome(value):'/start';
+}
 function desktopPortal(){
   return typeof window!=='undefined'&&window.__SMP_DESKTOP__===true&&
     (location.origin==='https://multiprofile.silentbot.online'||
@@ -63,7 +68,7 @@ function selectedBrowser(p){
 }
 function desktopProfileMessage(owner,p,embedded=false){
   if(!Number.isSafeInteger(owner)||owner<1||!Number.isSafeInteger(p?.id)||p.id<1)return '';
-  const url=p.homepage?safeHome(p.homepage):'about:blank';
+  const url=p.homepage?safeHome(p.homepage):profileStartURL;
   if(!url)return '';
   const parsed=new URL(url);
   for(const key of [...parsed.searchParams.keys(),...new URLSearchParams(parsed.hash.slice(1).split('?').pop()).keys()]){
@@ -103,9 +108,10 @@ async function openDesktopProfile(id,embedded=false){
   finally{pending=false;}
 }
 function openLink(p){
-  if(desktopPortal()&&p)return desktopProfileButton(p);
-  const href=safeHome(p?.homepage);
-  return href?`<a class="btn launch" href="${esc(href)}" rel="noopener noreferrer" data-profile-home aria-label="Open homepage for ${esc(p.name)}">Open homepage ${svg('open')}</a>`:'';
+  if(!p)return '';
+  if(desktopPortal())return desktopProfileButton(p);
+  const href=profileHome(p.homepage),label=p.homepage?'Open homepage':'Open start page';
+  return href?`<a class="btn launch" href="${esc(href)}" rel="noopener noreferrer" data-profile-home aria-label="${label} for ${esc(p.name)}">${label} ${svg('open')}</a>`:'';
 }
 const button=(op,label,id='',cls='ghost')=>`<button type="button" class="btn ${cls}" data-op="${op}" data-id="${esc(id)}">${label}</button>`;
 function confirmButton(op,id,label,question){

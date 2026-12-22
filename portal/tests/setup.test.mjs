@@ -138,7 +138,7 @@ test('desktop profile messages identify a saved account and profile without pass
   const encode=(homepage,id=12,owner=7)=>view('desktopProfileMessage('+JSON.stringify(owner)+','+
     JSON.stringify({id,homepage,notes:'private note',name:'Private name'})+')');
   assert.equal(encode('https://example.org'),'profile:7:12:https://example.org/');
-  assert.equal(encode(''),'profile:7:12:about:blank');
+  assert.equal(encode(''),'profile:7:12:https://multiprofile.silentbot.online/start');
   assert.equal(encode('',0),'');
   assert.equal(encode('',4,-5),'');
   for(const url of ['javascript:alert(1)','file:///tmp/test','https://x:y@example.org','https://example.org/?token=example','https://example.org/#reset=example']){
@@ -159,7 +159,7 @@ test('Windows profile actions identify the selected browser and retain the expli
     assert.ok(render("chooseLaunchMode('installed');profileRecord(savedProfile)").includes('title="Open in '+browser+' on this PC'));
     assert.equal(render("me={id:7};chooseLaunchMode('installed');me={id:8};preferEmbedded()"),true);
     assert.equal(render('desktopProfileMessage(7,savedProfile)'),'open:7:12:'+browser+':https://example.org/a:b');
-    assert.equal(render('desktopProfileMessage(7,{...savedProfile,homepage:""})'),'open:7:12:'+browser+':about:blank');
+    assert.equal(render('desktopProfileMessage(7,{...savedProfile,homepage:""})'),'open:7:12:'+browser+':https://multiprofile.silentbot.online/start');
     assert.equal(render('desktopProfileMessage(7,savedProfile,true)'),'profile:7:12:https://example.org/a:b');
   }
   for(const setup of ['window.__SMP_NATIVE_LAUNCH__=1','window.__SMP_DESKTOP__=false','location.origin="https://example.org"',
@@ -182,4 +182,33 @@ test('desktop launch refreshes the account and rejects changed or archived profi
   for(const change of [{id:99},{name:'Changed'},{homepage:''},{os:'Linux'},{device_type:'phone'},{browser:'Firefox'}]){
     assert.equal(await run(change),'|false|true');
   }
+});
+
+test('blank web homepages open connection details without leaking profile fields',()=>{
+  const html=view('openLink({name:"Personal",homepage:"",id:71,notes:"secret"})');
+  assert.match(html,/href="\/start"/);
+  assert.doesNotMatch(html,/secret|\?id=|71/);
+  assert.equal(view('profileHome("https://example.org/path?q=one")'),'https://example.org/path?q=one');
+  assert.equal(view('profileHome("javascript:alert(1)")'),'');
+  assert.equal(view('openLink(null)'),'');
+  assert.equal(view('profileHome(null)'),'/start');
+});
+test('browser labels use the reported engine and device family',()=>{
+  for(const [ua,browser] of [['Chrome/123 Edg/123','Microsoft Edge'],['Chrome/123 OPR/123','Opera'],['Firefox/123','Firefox'],['Android; wv) Chrome/123','Android WebView'],['iPhone Mobile Safari/18','Safari']]){
+    assert.equal(view('startEnvironment('+JSON.stringify(ua)+').browser'),browser);
+  }
+  assert.equal(view('startEnvironment("Chrome/123",[{brand:"Brave"}]).browser'),'Brave');
+  assert.equal(view('startEnvironment("Windows Chrome/123",[{brand:"Google Chrome"}]).browser'),'Google Chrome');
+  assert.equal(view('startEnvironment("Android Mobile").kind'),'Mobile');
+});
+test('public dashboard samples and the installer allowlist contain no account data or remote downloads',async()=>{
+  const release=await getRelease();
+  const markup=view('me={name:"private-name",email:"private-email"};showcaseMarkup()');
+  assert.doesNotMatch(markup,/private-name|private-email/);
+  assert.equal((markup.match(/data-showcase-view=/g)||[]).length,8);
+  const links=view('showcaseDownloads('+JSON.stringify(release)+')');
+  assert.equal((links.match(/<a download/g)||[]).length,2);
+  assert.doesNotMatch(links,/\.zip|SHA-256|https?:/i);
+  for(const f of release.files)f.url='https://example.org/file.exe';
+  assert.equal(view('showcaseDownloads('+JSON.stringify(release)+')'),'');
 });
