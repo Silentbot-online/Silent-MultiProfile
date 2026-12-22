@@ -481,11 +481,11 @@ internal sealed class DesktopShell : Form
             if (!workspace.Visible || !portal.CoreWebView2.Source.StartsWith(Program.Portal+"downloads",StringComparison.Ordinal))throw new InvalidOperationException();
             Console.WriteLine("PASS workspace, software setup, verified scan and return");
             step="profile";
-            await LoadProfile(1,1,"about:blank");
+            await LoadProfile(1,1,Program.Portal+"login");
             if (viewer==null || viewer.CoreWebView2.Settings.IsWebMessageEnabled ||
                 viewer.CoreWebView2.Environment.UserDataFolder==portal.CoreWebView2.Environment.UserDataFolder)throw new InvalidOperationException();
-            viewer.CoreWebView2.NavigateToString("<!doctype html><title>Local checks</title><main>Local page</main>");
-            await WaitForDocument(viewer,"document.title==='Local checks' && window.__SMP_DESKTOP__===undefined");
+            await WaitForDocument(viewer,"document.querySelector('#auth-form') && window.__SMP_DESKTOP__===undefined");
+            if (!viewer.CoreWebView2.Profile.IsInPrivateModeEnabled || !session.Visible || !IsPortal(viewer.CoreWebView2.Source)) throw new InvalidOperationException();
             DisposeProfile();ReturnHome();
             Console.WriteLine("PASS isolated unprivileged WebView2 profile and close");
             testResult=0;
