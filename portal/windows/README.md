@@ -8,7 +8,7 @@
 2. Compare the package SHA-256 with the checksum for the same release. To install, run the verified setup file, select **Install** and choose **Open app**. For portable use, extract the verified ZIP to a new folder such as `D:\Apps\SilentMultiProfile` and start `Silent-MultiProfile-Windows.exe`. Use one copy at a time. Respect Windows security warnings and your organization's software policy.
 3. In **Workspace**, sign in or register and verify your email. Complete two-step verification if enabled. In **Profiles**, choose **New profile**, enter a name and optionally a homepage, then save.
 4. Choose **Open in app** for a saved profile. If the profile has no homepage, enter an HTTP or HTTPS address in **Profile view** and press **Go**. Check the site shown above the page before entering data. **Back** goes through the site's history. **Reload** refreshes the page.
-5. Use **Workspace** to return to the portal without closing the profile. Choose **Profile view** to resume. **Close profile** ends the current view. Opening another profile replaces it. Close your profile and sign out in **Workspace** before leaving a shared PC.
+5. By default **Workspace** returns to the portal and **Profile view** resumes browsing. **Close profile** ends the current view. Opening another profile replaces it. Close your profile and sign out in **Workspace** before leaving a shared PC.
 
 This release needs a matching version of the portal to display **Open in app**. Use **Settings → Reload workspace** after a web update. The app uses one view for a site, blocks external app links and disables saved-password prompts and general autofill. Some sites that require additional windows, installed extensions or external applications may not work.
 
@@ -22,11 +22,27 @@ Under **Browser setup**, choose Chrome, Edge, Firefox, Brave, Opera or WebView2.
 
 **Settings → Updates and source** opens the portal downloads page for the desktop app itself. Use the checksums to distinguish builds that share version 1.1.0. To update a portable copy, close it and extract the new package to a different folder. Setup manages only installed copies.
 
+## Desktop preferences
+
+Choose **Settings** in the Windows sidebar. These preferences apply to all portal accounts using the same Windows user on this PC.
+
+| Control | Behavior |
+| --- | --- |
+| **Reading size** | Use **Smaller** or **Larger** in 5% steps from 75% to 150%. **Reset** selects 100%. Saving changes both embedded views. |
+| **Always open profiles in private mode** | Start each newly opened profile in private mode. This cannot convert an already open profile. Close it and reopen it to use the saved choice. |
+| **Close profile when returning to Workspace** | Close the profile instead of keeping it available to resume. This also applies when returning from setup or using the workspace reload and update controls. Save work on the site first. |
+| **Save settings** | Apply and store these three preferences for future launches. |
+| **Revert** | Discard pending changes and show the last saved settings. |
+| **Restore defaults** | Select 100% reading size and turn off both options. Choose **Save settings** to apply. |
+
+**One-time privacy** takes effect immediately for the next profile only. It is unavailable when the saved default is already private. If a settings file cannot be read, the app enables private browsing for new profiles until you review and save the preferences. If saving fails, check disk space and folder access. The last active values remain in effect.
+
 ## Storage and privacy
 
 | Location | Contents |
 | --- | --- |
 | Portal account | Saved profile names, homepages, device and browser preferences, notes and assignments |
+| `%LOCALAPPDATA%\SilentMultiProfile\Embedded\Settings\preferences-v1.json` | Reading size, private browsing default and close-on-return choice |
 | `%LOCALAPPDATA%\SilentMultiProfile\Embedded\Portal` | WebView2 working folder for the private portal view |
 | `%LOCALAPPDATA%\SilentMultiProfile\Embedded\A<account-id>-P<profile-id>` | Local website data for that profile in regular mode |
 | `%LOCALAPPDATA%\SilentBot\MultiProfile\WebView2Sdk\` | Verified SDK components extracted from the executable |
@@ -64,8 +80,8 @@ $app = '.\dist\Silent-MultiProfile-Windows.exe'
 & $app --test-shell | Out-String
 ```
 
-- `--self-test` checks local configuration and controls. `--list-browsers` returns 3 when it finds no verified supported native browser.
+- `--self-test` checks local controls and exercises preference persistence, defaults, range limits and malformed values in a unique temporary directory. It leaves saved settings alone. `--list-browsers` returns 3 when it finds no verified supported native browser.
 - `--check-packages Firefox` checks availability through WinGet without requesting installation. `--check-live` probes the portal's liveness and readiness endpoints.
-- `--test-shell` opens a visible window, uses the live login and downloads pages without signing in, checks the software panel, and opens a separate private local test view. It needs WebView2 and an interactive Windows desktop.
+- `--test-shell` opens a visible window, uses the live login and downloads pages without signing in, checks the software panel, and opens a separate private local test view. It checks reading size and both workspace return modes using in-memory preferences. It needs WebView2 and an interactive Windows desktop.
 
 Verify authenticated behavior separately with a dedicated test account. Save and open two test profiles, confirm their regular browsing data remains separate on reopening, then check a private open and sign-out. Test software changes only on a disposable PC or test VM.

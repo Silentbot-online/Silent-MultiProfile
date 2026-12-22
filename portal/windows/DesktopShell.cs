@@ -5,8 +5,99 @@ using System.IO;
 using System.Globalization;
 using System.Collections.Generic;
 using System.Threading.Tasks;
+using System.Web.Script.Serialization;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
+
+// Only native UI controls can change these three per-Windows-user preferences.
+// No URLs, sign-in details, portal identifiers or browsing data are serialized.
+internal sealed class DesktopPreferences
+{
+    internal readonly int Percent;
+    internal readonly bool Private, CloseOnReturn;
+
+    internal DesktopPreferences(int percent = 100, bool usePrivate = false, bool close = false)
+    {
+        if (percent < 75 || percent > 150) throw new ArgumentOutOfRangeException("percent");
+        Percent = percent; Private = usePrivate; CloseOnReturn = close;
+    }
+
+    const string Name = "preferences-v1.json";
+    internal static DesktopPreferences Read(string folder)
+    {
+        Browser.ValidatePath(folder);
+        string path = Path.Combine(folder,Name);
+        try {
+            Browser.ValidatePath(path);
+            using (var input = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
+            using (var reader = new StreamReader(input)) {
+                if (input.Length > 1024) throw new InvalidDataException();
+                var serializer = new JavaScriptSerializer { MaxJsonLength = 1024, RecursionLimit = 3 };
+                var data = serializer.DeserializeObject(reader.ReadToEnd()) as Dictionary<string,object>;
+                object percent, isPrivate, close;
+                if (data == null || data.Count != 3 ||
+                    !data.TryGetValue("zoomPercent",out percent) || !(percent is int) ||
+                    !data.TryGetValue("privateByDefault",out isPrivate) || !(isPrivate is bool) ||
+                    !data.TryGetValue("closeOnReturn",out close) || !(close is bool))
+                    throw new InvalidDataException();
+                return new DesktopPreferences((int)percent,(bool)isPrivate,(bool)close);
+            }
+        } catch (FileNotFoundException) { return new DesktopPreferences(); }
+    }
+
+    internal void Write(string folder)
+    {
+        Browser.ValidatePath(folder);
+        string path = Path.Combine(folder,Name);
+        string temp = Path.Combine(folder,Guid.NewGuid().ToString("N")+".tmp");
+        var data = new {zoomPercent=Percent, privateByDefault=Private, closeOnReturn=CloseOnReturn};
+        bool created = false;
+        try {
+            using (var file = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None)) {
+                created = true;
+                using (var writer = new StreamWriter(file)) {
+                    writer.Write(new JavaScriptSerializer().Serialize(data));
+                    writer.Flush(); file.Flush(true);
+                }
+            }
+            if (File.Exists(path)) {
+                Browser.ValidatePath(path);
+                File.Replace(temp,path,null);
+            } else File.Move(temp,path);
+            created = false;
+        } finally { if (created) File.Delete(temp); }
+    }
+
+    internal static bool SelfTest()
+    {
+        string folder = Path.Combine(Path.GetTempPath(),"SMP-prefs-"+Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(folder);
+        string path = Path.Combine(folder,Name);
+        try {
+            var defaults = Read(folder);
+            if (defaults.Percent != 100 || defaults.Private || defaults.CloseOnReturn || File.Exists(path)) return false;
+            new DesktopPreferences(125,true,true).Write(folder);
+            var saved = Read(folder);
+            if (saved.Percent != 125 || !saved.Private || !saved.CloseOnReturn) return false;
+            foreach (string invalid in new[]{"{}","[]",new string('x',1025),
+                "{\"zoomPercent\":151,\"privateByDefault\":true,\"closeOnReturn\":false}",
+                "{\"zoomPercent\":74,\"privateByDefault\":true,\"closeOnReturn\":false}",
+                "{\"zoomPercent\":100,\"privateByDefault\":\"false\",\"closeOnReturn\":true}"}) {
+                File.WriteAllText(path,invalid);
+                try { Read(folder); return false; }
+                catch (InvalidDataException) { }
+                catch (ArgumentOutOfRangeException) { }
+            }
+            defaults.Write(folder);
+            var restored = Read(folder);
+            return restored.Percent == 100 && !restored.Private && !restored.CloseOnReturn &&
+                Directory.GetFiles(folder).Length == 1;
+        } finally {
+            if (File.Exists(path)) File.Delete(path);
+            Directory.Delete(folder,false);
+        }
+    }
+}
 
 // The portal is the only trusted document. Saved sites use a different controller
 // and data directory. They never receive the app marker or the message handler.
@@ -27,6 +118,12 @@ internal sealed class DesktopShell : Form
         BackColor = PanelInk, ForeColor = TextInk, FlatStyle = FlatStyle.Flat, AccessibleName = "Browser or component" };
     readonly Label local = Copy("", Teal), available = Copy("", Grey), operation = Copy("", Teal), versions = Copy("", Grey);
     readonly CheckBox temporary = new CheckBox { Text = "Use private browsing for the next profile", AutoSize = true, ForeColor = TextInk };
+    readonly CheckBox privateDefault = new CheckBox { Text = "Always open profiles in private mode", AutoSize = true, ForeColor = TextInk };
+    readonly CheckBox closeDefault = new CheckBox { Text = "Close profile when returning to Workspace", AutoSize = true, ForeColor = TextInk };
+    readonly Label readingSize = Copy("", Teal), settingsStatus = Copy("", Grey);
+    DesktopPreferences preferences = new DesktopPreferences();
+    int draftPercent;
+    bool unreadableSettings;
     readonly TextBox pageInput = new TextBox { Dock=DockStyle.Fill, BackColor=Navy, ForeColor=TextInk, MaxLength=2048, AccessibleName="Enter a web address" };
     readonly Label address = new Label { Dock = DockStyle.Fill, ForeColor = TextInk, Padding = new Padding(9,0,0,0),
         TextAlign = ContentAlignment.MiddleLeft, AutoEllipsis = true, UseMnemonic = false, AccessibleName = "Current site" };
@@ -36,7 +133,7 @@ internal sealed class DesktopShell : Form
     Button install, update, check, scan;
     WebView2 portal, viewer;
     bool working, starting, loadingProfile;
-    double zoom = 1;
+    double ReadingZoom { get { return preferences.Percent / 100.0; } }
     int testResult = 1;
     internal int TestResult { get { return testResult; } }
 
@@ -114,7 +211,9 @@ internal sealed class DesktopShell : Form
         Tab("Profile view", () => { if (viewer != null) Display(session,"Profile view"); });
         tabs["Profile view"].Visible = false;
         rail.Controls.Add(Copy("Unsigned preview", Grey));
-        rail.Controls.Add(Copy("Pages use Microsoft Edge WebView2.", Grey));
+        var engineLabel=Copy("Pages use Microsoft Edge WebView2.", Grey);
+        engineLabel.MaximumSize=new Size(155,0);
+        rail.Controls.Add(engineLabel);
         ConstructSetup();
         ConstructSettings();
         ConstructSession();
@@ -157,21 +256,73 @@ internal sealed class DesktopShell : Form
         setup.Controls.Add(Action("Return to workspace", ReturnHome));
         picker.SelectedIndex = 0;
     }
+    void SettingsMessage(string message, bool warning = false)
+    {
+        settingsStatus.Text = message;
+        settingsStatus.ForeColor = warning ? Color.FromArgb(255,196,158) : Teal;
+    }
+    void UpdateDraft(int percent)
+    {
+        draftPercent = Math.Max(75, Math.Min(150, percent));
+        readingSize.Text = draftPercent.ToString(CultureInfo.InvariantCulture)+"%";
+        bool changed = draftPercent != preferences.Percent || privateDefault.Checked != preferences.Private ||
+            closeDefault.Checked != preferences.CloseOnReturn;
+        if (changed) SettingsMessage("Changes pending. Choose Save settings to apply them.",true);
+        else if (unreadableSettings) SettingsMessage("Settings could not be read. Private mode is on for safety. Save to replace the unreadable settings.",true);
+        else SettingsMessage("No pending changes.");
+    }
+    void ShowDraft(DesktopPreferences values)
+    {
+        privateDefault.Checked = values.Private;
+        closeDefault.Checked = values.CloseOnReturn;
+        UpdateDraft(values.Percent);
+    }
+    void SavePreferences()
+    {
+        var next = new DesktopPreferences(draftPercent,privateDefault.Checked,closeDefault.Checked);
+        try {
+            if (!checking) next.Write(DataPath("Settings"));
+        } catch {
+            SettingsMessage("Unable to save. Check disk space and local folder permissions. Previous settings remain in use.",true);
+            return;
+        }
+        preferences = next;
+        unreadableSettings = false;
+        if (preferences.Private) temporary.Checked = false;
+        temporary.Enabled = !preferences.Private;
+        try {
+            if (portal != null && portal.CoreWebView2 != null) portal.ZoomFactor = ReadingZoom;
+            if (viewer != null && viewer.CoreWebView2 != null) viewer.ZoomFactor = ReadingZoom;
+            SettingsMessage("Saved for this Windows user. Privacy changes apply to newly opened profiles.");
+        } catch { SettingsMessage("Saved. Restart the app to apply reading size.",true); }
+    }
     void ConstructSettings()
     {
-        settings.Controls.Add(Copy("SETTINGS   /   THIS WINDOW", Teal));
+        if (!checking) {
+            try { preferences = DesktopPreferences.Read(DataPath("Settings")); }
+            catch {
+                preferences = new DesktopPreferences(100,true,false);
+                unreadableSettings = true;
+            }
+        }
+        settings.Controls.Add(Copy("SETTINGS   /   THIS WINDOWS USER", Teal));
         settings.Controls.Add(TitleLine("Reading size"));
-        var percent = Copy("100%", Teal);
-        System.Action<double> scale = factor => {
-            zoom = Math.Round(Math.Max(0.75,Math.Min(1.5,factor)),2);
-            percent.Text = Math.Round(zoom*100).ToString(CultureInfo.InvariantCulture)+"%";
-            if (portal != null && portal.CoreWebView2 != null) portal.ZoomFactor = zoom;
-            if (viewer != null && viewer.CoreWebView2 != null) viewer.ZoomFactor = zoom;
-        };
-        settings.Controls.Add(Row(Action("Smaller",()=>scale(zoom-0.1)),percent,Action("Larger",()=>scale(zoom+0.1)),Action("Reset",()=>scale(1))));
-        settings.Controls.Add(TitleLine("Profile storage"));
+        settings.Controls.Add(Row(Action("Smaller",()=>UpdateDraft(draftPercent-5)),readingSize,Action("Larger",()=>UpdateDraft(draftPercent+5)),Action("Reset",()=>UpdateDraft(100))));
+        settings.Controls.Add(TitleLine("Profile defaults"));
+        settings.Controls.Add(privateDefault);
+        settings.Controls.Add(closeDefault);
+        settings.Controls.Add(Copy("Private mode leaves existing local data and downloads in place. Closing a profile can discard unsaved work on that site.",Grey));
+        var save = Action("Save settings",SavePreferences);
+        save.BackColor = Accent;
+        settings.Controls.Add(Row(save,Action("Revert",()=>ShowDraft(preferences)),Action("Restore defaults",()=>ShowDraft(new DesktopPreferences()))));
+        settings.Controls.Add(settingsStatus);
+        settings.Controls.Add(TitleLine("One-time privacy"));
         settings.Controls.Add(temporary);
-        settings.Controls.Add(Copy("Each saved profile uses a local folder for this portal account. Private browsing starts with a separate private session. It does not remove existing data or files you download. The workspace itself uses a private sign-in session.",Grey));
+        settings.Controls.Add(Copy("This choice applies immediately to the next profile only. It is unavailable when private mode is already the default. The workspace always uses a private sign-in session.",Grey));
+        privateDefault.CheckedChanged += delegate { UpdateDraft(draftPercent); };
+        closeDefault.CheckedChanged += delegate { UpdateDraft(draftPercent); };
+        temporary.Enabled = !preferences.Private;
+        ShowDraft(preferences);
         settings.Controls.Add(TitleLine("Application"));
         settings.Controls.Add(Row(Action("Check services",CheckServices),Action("Updates and source",()=>NavigatePortal("downloads")),Action("Runtime setup",()=>ShowSetup("WebView2"))));
         settings.Controls.Add(Action("Reload workspace",()=>{ ReturnHome(); if (portal!=null && portal.CoreWebView2!=null) portal.Reload(); }));
@@ -332,10 +483,11 @@ internal sealed class DesktopShell : Form
                 e.ProcessFailedKind==CoreWebView2ProcessFailedKind.RenderProcessExited)
                 Note("This view stopped. Use the workspace recovery controls in Settings.",true);
         };
-        view.ZoomFactor=zoom;
+        view.ZoomFactor=ReadingZoom;
     }
     void ReturnHome()
     {
+        if (viewer != null && preferences.CloseOnReturn) DisposeProfile();
         Display(workspace,"Workspace");
         if (portal==null) { if (!starting) StartPortal(); return; }
         Note("Workspace    /    multiprofile.silentbot.online");
@@ -430,7 +582,7 @@ internal sealed class DesktopShell : Form
         loadingProfile=true;
         try {
             DisposeProfile();
-            bool privacy=temporary.Checked;
+            bool privacy=preferences.Private || temporary.Checked;
             string folder=checking ? "ShellCheck" : "A"+account.ToString(CultureInfo.InvariantCulture)+"-P"+id.ToString(CultureInfo.InvariantCulture);
             var current=viewer=Create(folder,checking||privacy);
             session.Controls.Add(current); current.SendToBack();
@@ -486,7 +638,15 @@ internal sealed class DesktopShell : Form
                 viewer.CoreWebView2.Environment.UserDataFolder==portal.CoreWebView2.Environment.UserDataFolder)throw new InvalidOperationException();
             await WaitForDocument(viewer,"document.querySelector('#auth-form') && window.__SMP_DESKTOP__===undefined");
             if (!viewer.CoreWebView2.Profile.IsInPrivateModeEnabled || !session.Visible || !IsPortal(viewer.CoreWebView2.Source)) throw new InvalidOperationException();
-            DisposeProfile();ReturnHome();
+            ReturnHome();
+            if (viewer == null || !workspace.Visible) throw new InvalidOperationException();
+            ShowDraft(new DesktopPreferences(115,true,true));
+            SavePreferences();
+            if (Math.Abs(viewer.ZoomFactor-1.15) > 0.01 || Math.Abs(portal.ZoomFactor-1.15) > 0.01 || temporary.Enabled)
+                throw new InvalidOperationException();
+            ReturnHome();
+            if (viewer != null || !workspace.Visible) throw new InvalidOperationException();
+            Console.WriteLine("PASS reading size, privacy defaults and optional close on return");
             Console.WriteLine("PASS isolated unprivileged WebView2 profile and close");
             testResult=0;
         }
@@ -504,7 +664,22 @@ internal sealed class DesktopShell : Form
             "profile:1:2:javascript:test","profile:2:7:https://user@example.org/","setup:Chrome"}) {
             if (ParseProfile(bad,out a,out p,out link))return false;
         }
-        using (var shell=new DesktopShell(false)) {
+        if (!DesktopPreferences.SelfTest()) return false;
+        using (var shell=new DesktopShell(true)) {
+            shell.ShowDraft(new DesktopPreferences(120,true,true));
+            if (shell.ReadingZoom!=1 || shell.preferences.Private || shell.preferences.CloseOnReturn) return false;
+            shell.ShowDraft(shell.preferences);
+            if (shell.draftPercent!=100 || shell.privateDefault.Checked || shell.closeDefault.Checked) return false;
+            shell.UpdateDraft(200);
+            if (shell.draftPercent!=150) return false;
+            shell.UpdateDraft(20);
+            if (shell.draftPercent!=75) return false;
+            shell.ShowDraft(new DesktopPreferences(110,true,true));
+            shell.SavePreferences();
+            if (shell.ReadingZoom!=1.1 || !shell.preferences.Private || !shell.preferences.CloseOnReturn || shell.temporary.Enabled) return false;
+            shell.ShowDraft(new DesktopPreferences());
+            shell.SavePreferences();
+            if (shell.ReadingZoom!=1 || shell.preferences.Private || shell.preferences.CloseOnReturn || !shell.temporary.Enabled) return false;
             return shell.picker.Items.Count==6 && shell.viewer==null && shell.portal==null &&
                 !shell.install.Enabled && !shell.update.Enabled && !shell.check.Enabled && !shell.temporary.Checked;
         }

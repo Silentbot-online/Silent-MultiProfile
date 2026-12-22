@@ -92,7 +92,7 @@ async function run(){
   };
   const pass=title=>console.log('QA PASS '+title);
   step='routes';
-  for(const page of ['/','/login','/register','/dashboard','/dashboard/devices','/dashboard/profiles','/dashboard/activity','/dashboard/account','/dashboard/browsers','/downloads'])ok((await request({},page)).includes('/app.js'));
+  for(const page of ['/','/login','/register','/dashboard','/dashboard/devices','/dashboard/profiles','/dashboard/activity','/dashboard/account','/dashboard/browsers','/dashboard/settings','/downloads'])ok((await request({},page)).includes('/app.js'));
   await request({},'/api/unknown','GET',undefined,404);
   ok((await request({},'/api/live')).release==='1.1.0');
   const releases=await request({},'/api/releases');
@@ -180,6 +180,40 @@ async function run(){
   await request(other,'/api/devices/'+launcher.id,'PUT',{label:'Office desktop'});
   ok(await selection()===first.id);
   pass('launcher detection remote profile assignment change clear and account boundaries');
+  step='workspace settings';
+  {
+    const route='/api/account/preferences';
+    const member=(await request(a,'/api/me')).user;
+    const memberB=(await request(b,'/api/me')).user;
+    const db=await getPool();
+    const tables=async()=> (await db.query("SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='smp_portal_preferences_v1'"))[0].length;
+    const present=await tables();
+    const initial=await request(a,route);
+    ok(initial.revision===0&&initial.settings.start==='overview'&&initial.settings.quick&&initial.settings.profileReview&&initial.settings.fileCheck);
+    const settings={...initial.settings,start:'profiles',preset:7,quick:false,order:'name:up',density:'compact',
+      motion:'reduced',showTools:false,protectExports:true,profileReview:false,fileCheck:false};
+    const draft={revision:0,settings};
+    await request({},route,'GET',undefined,401);
+    await request({},route,'PUT',draft,401);
+    await request(a,route,'PUT',draft,403,false);
+    await request({...a,account:memberB.id},route,'PUT',draft,401);
+    await request(b,route+'?user_id='+member.id,'GET',undefined,400);
+    await request(a,route,'PUT',{...draft,owner_id:memberB.id},400);
+    await request(a,route,'PUT',{...draft,settings:{...settings,profileReview:'false'}},400);
+    await request(a,route,'PUT',{...draft,revision:2},409);
+    ok(await tables()===present);
+    const saved=await request(a,route,'PUT',draft);
+    ok(saved.revision===1&&JSON.stringify(saved.settings)===JSON.stringify(settings));
+    ok(JSON.stringify(await request(other,route))===JSON.stringify(saved));
+    await request(other,route,'PUT',initial,409);
+    ok(JSON.stringify(await request(a,route))===JSON.stringify(saved));
+    ok(JSON.stringify(await request(b,route))===JSON.stringify(initial));
+    const reset=await request(other,route,'PUT',{...initial,revision:1});
+    ok(reset.revision===2&&JSON.stringify((await request(a,route)).settings)===JSON.stringify(initial.settings));
+    const [audits]=await db.execute("SELECT id FROM audit_logs WHERE user_id=? AND event='portal' AND action='account.preferences_changed'",[member.id]);
+    ok(audits.length===2);
+    pass('workspace settings save cross session sync conflict reset CSRF and account isolation');
+  }
   step='archive across sessions';
   await request(a,path,'DELETE',{});
   const cleared=(await request(a,'/api/devices')).devices;

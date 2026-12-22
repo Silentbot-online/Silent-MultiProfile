@@ -38,7 +38,7 @@ const historyPageSize = 25;
 // Only action names emitted by this portal can leave the audit store.
 const historyActions = new Set([
   'terms.accepted.2026-12-22', 'account.created', 'account.verified', 'account.login', 'account.logout',
-  'account.name_changed', 'account.password_changed', 'account.password_reset',
+  'account.preferences_changed', 'account.name_changed', 'account.password_changed', 'account.password_reset',
   'account.mfa_enabled', 'account.mfa_disabled', 'account.mfa_recovered', 'account.mfa_setup',
   'account.backup_used', 'account.mfa_failed', 'device.renamed', 'device.revoked', 'device.revoked_others',
   'profile.created', 'profile.updated', 'profile.archived', 'profile.restored', 'profile.selected', 'profile.deselected'
