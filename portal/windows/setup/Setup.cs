@@ -187,6 +187,8 @@ internal static class Setup
                 if (test) return package.Length > 0 && Release.LauncherHash.Length == 64 ? 0 : 1;
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
+            if (!Environment.Is64BitOperatingSystem)
+                throw new PlatformNotSupportedException("The in-app workspace requires 64-bit Windows.");
             bool update = Existing();
             if (!Prompt(false, update)) return 1602;
             Install(update);

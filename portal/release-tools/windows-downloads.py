@@ -15,6 +15,7 @@ version = json.loads((root/'package.json').read_text())['version']
 launcher = 'Silent-MultiProfile-Windows.exe'
 installer = f'Silent-MultiProfile-Setup-{version}.exe'
 sources = ('Program.cs', 'Browser.cs', 'PortalClient.cs', 'PortalWindow.cs',
+           'BrowserPackages.cs', 'EmbeddedSdk.cs', 'DesktopShell.cs',
            'AndroidDevices.cs', 'build.ps1', 'SamplePage.mjs', 'setup/build.ps1',
            'setup/Setup.cs', 'setup/ci-install.ps1', 'setup/README.md')
 docs = ('README.md', 'ANDROID.md')

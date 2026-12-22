@@ -20,6 +20,21 @@ internal static class Program
         ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12;
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
+        if (args.Length==2 && args[0]=="--check-packages")
+        {
+            var result=BrowserPackages.Run(args[1],"Check").GetAwaiter().GetResult();
+            Console.WriteLine(result.Message);
+            return result.Success?0:result.Unavailable?3:1;
+        }
+        if (args.Length==0 || (args.Length==1 && (args[0]=="--test-shell" || args[0]=="--self-test")))
+        {
+            try { EmbeddedSdk.Initialize(); }
+            catch (Exception e) {
+                Console.WriteLine("SDK initialization failed: "+e.GetType().Name+" "+e.HResult);
+                if (args.Length==0) MessageBox.Show("Could not load the verified desktop components. Check your local application data permissions and repair the installation.","Silent MultiProfile");
+                return 1;
+            }
+        }
         if (args.Length == 1 && args[0] == "--self-test")
         {
             try
@@ -42,9 +57,18 @@ internal static class Program
             CheckResult ready = Probe("api/health").GetAwaiter().GetResult();
             return live.State == "available" && ready.State == "available" ? 0 : 1;
         }
-        if (args.Length != 0) return 2;
-        Application.Run(new PortalWindow());
-        return 0;
+        if (args.Length != 0 && (args.Length!=1 || args[0]!="--test-shell")) return 2;
+        return StartDesktop(args.Length==1);
+    }
+
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    private static int StartDesktop(bool check)
+    {
+        using(var desktop=new DesktopShell(check))
+        {
+            Application.Run(desktop);
+            return check?desktop.TestResult:0;
+        }
     }
 
     internal sealed class CheckResult
@@ -154,9 +178,8 @@ internal static class Program
             Endpoint("//another.invalid/"); return false;
         }
         catch (ArgumentException) {}
-        using (var window = new PortalWindow())
         {
-            return window.Controls.Count == 1 && window.VerifyChallengeControls() && window.VerifyBrowserControls() &&
+            return DesktopShell.SelfTest() && BrowserPackages.SelfTest() && EmbeddedSdk.Notices().Length>100 &&
                 PortalClient.SelfTest() && Browser.SelfTest() && AndroidDevices.SelfTest() &&
                 BrowserStart("dashboard/devices").FileName == Portal + "dashboard/devices" &&
                 Endpoint("api/live").AbsoluteUri == Portal + "api/live" &&
