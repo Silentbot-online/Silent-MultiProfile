@@ -2,6 +2,7 @@
 [CmdletBinding()]
 param([string]$WebView2Package)
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'PortalIcon.ps1')
 $sdk = '1.0.4402.50'
 $pin = 'CE932A5FC2E49A050839434EEC3D31F8FF0B7CB8E2FFCC79CB541B256F4B1F2B'
 $nupkg = "microsoft.web.webview2.$sdk.nupkg"
@@ -57,10 +58,13 @@ try {
     Write-Output "PASS Microsoft.Web.WebView2 $sdk package digest and x64 redistributables"
     $core = Join-Path $scratch 'Microsoft.Web.WebView2.Core.dll'
     $forms = Join-Path $scratch 'Microsoft.Web.WebView2.WinForms.dll'
-    & $compiler /nologo /target:winexe /platform:x64 /langversion:5 /optimize+ /warnaserror+ "/out:$output" /reference:System.Drawing.dll /reference:System.Windows.Forms.dll /reference:System.Web.Extensions.dll /reference:Microsoft.CSharp.dll "/reference:$core" "/reference:$forms" @resources @sources
+    $portalIcon = Join-Path $scratch 'portal.ico'
+    New-PortalIcon $portalIcon
+    & $compiler /nologo /target:winexe /platform:x64 /langversion:5 /optimize+ /warnaserror+ "/win32icon:$portalIcon" "/out:$output" /reference:System.Drawing.dll /reference:System.Windows.Forms.dll /reference:System.Web.Extensions.dll /reference:Microsoft.CSharp.dll "/reference:$core" "/reference:$forms" @resources @sources
     if ($LASTEXITCODE -ne 0) { throw "Compile failed: $LASTEXITCODE" }
+    Assert-PortalIcon $output
 } finally {
-    foreach ($entry in $entries + @($nupkg)) {
+    foreach ($entry in $entries + @($nupkg,'portal.ico')) {
         $item = Join-Path $scratch ([IO.Path]::GetFileName($entry))
         if (Test-Path -LiteralPath $item -PathType Leaf) { Remove-Item -LiteralPath $item }
     }

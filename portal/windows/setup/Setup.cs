@@ -141,6 +141,7 @@ internal static class Setup
             form.Text = Title;
             form.Font = new Font("Segoe UI", 10);
             form.StartPosition = FormStartPosition.CenterScreen;
+            form.Icon = System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath);
             form.FormBorderStyle = FormBorderStyle.FixedDialog;
             form.MinimizeBox = form.MaximizeBox = false;
             form.AutoScaleMode = AutoScaleMode.Dpi;

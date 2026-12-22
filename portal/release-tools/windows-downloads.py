@@ -16,12 +16,17 @@ launcher = 'Silent-MultiProfile-Windows.exe'
 installer = f'Silent-MultiProfile-Setup-{version}.exe'
 sources = ('Program.cs', 'Browser.cs', 'PortalClient.cs', 'PortalWindow.cs',
            'BrowserPackages.cs', 'EmbeddedSdk.cs', 'DesktopShell.cs',
-           'AndroidDevices.cs', 'build.ps1', 'SamplePage.mjs', 'setup/build.ps1',
+           'AndroidDevices.cs', 'build.ps1', 'PortalIcon.ps1', 'public/icon-192.png', 'SamplePage.mjs', 'setup/build.ps1',
            'setup/Setup.cs', 'setup/ci-install.ps1', 'setup/README.md')
 docs = ('README.md', 'ANDROID.md')
 digest = lambda data: hashlib.sha256(data).hexdigest()
 
 def read_win(f):
+    if f == 'public/icon-192.png':
+        icon = root/f
+        if icon.is_symlink() or not icon.resolve().is_relative_to(root.resolve()):
+            raise ValueError('Unexpected portal icon path')
+        return icon.read_bytes()
     p = win/f
     if p.is_symlink() or not p.resolve().is_relative_to(win.resolve()):
         raise ValueError(f)
@@ -52,8 +57,11 @@ def main():
     parser.add_argument('--launcher', type=Path, default=win/'dist'/launcher)
     args = parser.parse_args()
     app, setup = args.launcher.read_bytes(), args.setup.read_bytes()
+    png = read_win('public/icon-192.png')
     for data in (app, setup):
         check_pe(data)
+        if not png or png not in data:
+            raise ValueError('Missing portal artwork in compiled executable')
     if setup == app:
         raise ValueError('Select an installer and the companion it installs')
     doc_files = {n:read_win(n) for n in docs}

@@ -53,6 +53,8 @@ Choose **Settings** in the Windows sidebar. These preferences apply to all porta
 
 ## Build from the Windows source folder
 
+Keep PortalIcon.ps1 and public/icon-192.png with the extracted sources. The app and setup compile a multi-size icon from the existing web icon. Builds check the embedded artwork and ask Windows to extract the executable icon.
+
 Use a PowerShell session on Windows x64 with the .NET Framework 4.8 compiler, `curl.exe` for online retrieval and a trusted source checkout. Start in the folder containing `DesktopShell.cs`. Choose either build command.
 
 ```powershell

@@ -198,6 +198,7 @@ internal sealed class DesktopShell : Form
         AutoScaleMode = AutoScaleMode.Dpi;
         AutoScaleDimensions = new SizeF(96F,96F);
         StartPosition = FormStartPosition.CenterScreen;
+        Icon = System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         var size = Screen.PrimaryScreen.WorkingArea.Size;
         MinimumSize = new Size(825, 530);
         Size = new Size(Math.Min(1360, size.Width), Math.Min(900, size.Height));

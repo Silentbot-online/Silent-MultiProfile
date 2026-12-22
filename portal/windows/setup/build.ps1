@@ -3,6 +3,7 @@
 param([string]$LauncherPath, [string]$OutputDirectory)
 $ErrorActionPreference = 'Stop'
 $windowsDir = Split-Path -Parent $PSScriptRoot
+. (Join-Path $windowsDir 'PortalIcon.ps1')
 $project = Split-Path -Parent $windowsDir
 if (!$OutputDirectory) { $OutputDirectory = Join-Path (Split-Path -Parent $project) 'setup-output' }
 [void][IO.Directory]::CreateDirectory($ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputDirectory))
@@ -122,12 +123,15 @@ $constants = Join-Path $work 'Release.cs'
 [IO.File]::WriteAllText($constants,('internal static class Release { internal const string LauncherHash = "' + $hash + '", PackageHash = "' + $packageHash + '"; }'))
 $source = Join-Path $PSScriptRoot 'Setup.cs'
 $built = Join-Path $work 'Setup.exe'
-& $compiler /nologo /target:winexe /platform:anycpu /optimize+ /warnaserror+ "/out:$built" "/resource:$package,Package.msi" /reference:System.Drawing.dll /reference:System.Windows.Forms.dll /reference:Microsoft.CSharp.dll $source $constants
+$portalIcon = Join-Path $work 'portal.ico'
+New-PortalIcon $portalIcon
+& $compiler /nologo /target:winexe /platform:anycpu /optimize+ /warnaserror+ "/win32icon:$portalIcon" "/out:$built" "/resource:$package,Package.msi" /reference:System.Drawing.dll /reference:System.Windows.Forms.dll /reference:Microsoft.CSharp.dll $source $constants
 if ($LASTEXITCODE -ne 0) { throw "Compiler failed $LASTEXITCODE" }
+Assert-PortalIcon $built
 $probe = Start-Process -FilePath $built -ArgumentList '--self-test' -WindowStyle Hidden -Wait -PassThru
 if ($probe.ExitCode -ne 0) { throw 'Embedded installer package check failed' }
 Copy-Item -LiteralPath $built -Destination $output -Force
-foreach ($file in @($payload,$package,$cabinet,$constants,$built,(Join-Path $work 'check\PortalExe'))) {
+foreach ($file in @($payload,$package,$cabinet,$constants,$built,$portalIcon,(Join-Path $work 'check\PortalExe'))) {
     Remove-Item -LiteralPath $file
 }
 [IO.Directory]::Delete((Join-Path $work 'check'),$false)
