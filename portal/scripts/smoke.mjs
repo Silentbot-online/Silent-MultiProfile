@@ -38,6 +38,13 @@ for(const file of release.files){
     body.length===file.bytes&&createHash('sha256').update(body).digest('hex')===file.sha256);
 }
 await check('/api/not-an-endpoint', 404, 'application/json', body => Boolean(JSON.parse(body).error));
+await check('/api/account/network-references',401,'application/json',body=>Boolean(JSON.parse(body).error));
+await check('/api/connection',200,'application/json',(body,headers)=>{
+  const value=JSON.parse(body);
+  if(['peer','relay','local','unavailable'].includes(value.source))console.log('Connection report type',value.source);
+  return headers.get('cache-control')?.includes('no-store')&&['peer','relay','local','unavailable'].includes(value.source)&&
+    (value.source==='unavailable'?value.address===null:typeof value.address==='string'&&value.address.length>0);
+});
 await check('/api/account/preferences', 401, 'application/json', body => Boolean(JSON.parse(body).error));
 await check('/api/me', 401, 'application/json', body => Boolean(JSON.parse(body).error));
 await check('/api/health', degraded ? 503 : 200, 'application/json', body => JSON.parse(body).ok === !degraded);

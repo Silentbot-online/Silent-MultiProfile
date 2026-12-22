@@ -21,6 +21,16 @@ The add-ons are included with the app. There is no third-party code loader. Open
 
 If the settings service is unavailable, sign-in can continue. Until it recovers new profile exports omit notes and homepages. A release checksum confirms the selected bytes match the server copy. It cannot replace a Windows publisher signature.
 
+## Device connection checks
+
+1. Open **Devices**, then **Connection check**. Choose **Check my IP** for a new reading from the portal. The time and source are shown. A hosting relay can report a gateway. A local or unavailable result cannot establish a public IP. Comparisons are informational.
+2. Choose profiles with the checkboxes or enter IDs such as P-0001, P-0002 and choose **Select IDs**. From **Profiles**, select up to 20 active rows and choose **IP check** to carry over those IDs. From a browser setup card use the connection link for a single profile.
+3. Enter one expected IPv4 or IPv6 address, or choose **Use checked IP** when available. Choose **Save expected IP**, review the profile IDs and confirm. The account stores the expected address. No observed address is saved automatically by this tool. The tool never probes a destination or changes the network path.
+4. Choose **Check my IP** after changing networks. All rows compare with this device’s latest request. For another device, sign in and check there. To edit or clear, select the desired IDs again. The close and archive workflows preserve references. Clear references before archiving if you want to remove them.
+5. To open a single selected profile, choose **Open in app** on Windows. The profile continues to use the computer’s network connection. Prefer the device’s network controls when you need to change connections.
+
+The installer and Windows app now use the web portal icon. Choose the installer with the matching checksum, close the running application and use **Repair or update** when upgrading. Windows can cache the old shortcut artwork.
+
 ## Start on Windows
 
 1. Open [Downloads](https://multiprofile.silentbot.online/downloads). Choose **Download setup** to install for the signed-in Windows user. For a folder on D, choose **Portable ZIP** and extract it to a new directory on that drive.

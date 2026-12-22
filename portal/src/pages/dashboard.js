@@ -18,6 +18,7 @@ function deviceList(){
         <div class="actions">${d.current?button('logout','Sign out here'):confirmButton('revoke',d.id,'Sign out','End this session?')}</div></article>`;
     }).join('')}</div>
     ${devices.length>1?`<div class="section">${confirmButton('others','all','Sign out other devices','Keep only this browser signed in?')}</div>`:''}
+    ${typeof networkPanel==='function'?networkPanel():''}
     <section class="card install"><h2>${svg('phone')} Add to home screen</h2>
     <p>On an iPhone or iPad, open this portal in Safari and choose Share → Add to Home Screen. In Android Chrome, open the browser menu and choose Add to Home screen or Install app if available.</p>
     <p>Use your verified account on each device. Profiles sync through your account. Cookies and browser history stay in each browser.</p></section>`;

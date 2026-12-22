@@ -196,6 +196,7 @@ function render(){
   if(view==='account')bindMfaSettings();
   if(view==='activity')bindHistory();
   if(view==='settings')bindWorkspaceSettings();
+  if(view==='devices')void bindNetworkPanel();
   const activeNav=root.querySelector('.nav [aria-current]');
   if(activeNav&&activeNav.parentElement.scrollWidth>activeNav.parentElement.clientWidth)activeNav.parentElement.scrollLeft=activeNav.offsetLeft-18;
   if(view==='browsers')bindCatalog();

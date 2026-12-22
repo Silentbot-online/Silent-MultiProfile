@@ -162,6 +162,7 @@ function profileRows(){
     <span id="pt-export-scope">${state.confirm?verb+' '+count+' selected profile'+(count===1?'':'s')+'?':scope}</span>
     ${state.confirm?'':`<small id="pt-export-hint">${typeof workspacePrefs!=='undefined'&&workspacePrefs.protectExports?'Notes and homepages will be blank.':'CSV includes notes and homepages.'}</small>
     <button type="button" id="pt-export" data-pt-bulk="export" aria-describedby="pt-export-scope pt-export-hint" ${list.length?'':'disabled'}>Export CSV</button>`}
+    ${!archiveMode&&!state.confirm&&count>0&&count<=20?`<a class="pt-network" href="/dashboard/devices?profiles=${[...state.checked].join(',')}#network">IP check</a>`:'' }
     ${count?`<button type="button" data-pt-bulk="${state.confirm?'apply':'ask'}">${state.confirm?'Confirm':verb+' selected'}</button>
     <button type="button" data-pt-bulk="clear">${state.confirm?'Cancel':'Clear selection'}</button>`:''}</div>`;
   if(!list.length)return batch+`<div class="pt-blank">${queryText||deviceFilter||state.os||state.tag?'No matching profiles. Clear the filters to see more.':archiveMode?'No archived profiles.':'No profiles yet. Add your first profile to get started.'}</div>`;

@@ -214,6 +214,30 @@ async function run(){
     ok(audits.length===2);
     pass('workspace settings save cross session sync conflict reset CSRF and account isolation');
   }
+  step='network references';
+  {
+    const route='/api/account/network-references';
+    const ids=[first.id,second.id], address='192.0.2.41';
+    const peek=async jar=>(await request(jar,route)).references;
+    ok((await peek(a)).length===0);
+    await request({},route,'GET',undefined,401);
+    await request(a,route,'PUT',{ids,address},403,false);
+    await request(a,route,'PUT',{ids,address:'https://example.org/'},400);
+    await request(a,route,'PUT',{ids:[second.id,foreign.id],address},404);
+    ok((await peek(a)).length===0);
+    ok((await request(a,route,'PUT',{ids,address})).updated===2);
+    const saved=await peek(other);
+    ok(saved.length===2&&saved.every(row=>row.address===address));
+    ok((await peek(b)).length===0);
+    await request(b,route,'PUT',{ids:[foreign.id,second.id],address:null},404);
+    ok((await peek(a)).length===2);
+    await request(a,route,'PUT',{ids:[first.id],address:'2001:db8:0::1'});
+    const edited=await peek(a);
+    ok(edited.some(r=>r.id===first.id&&r.address==='2001:db8::1')&&edited.some(r=>r.id===second.id&&r.address===address));
+    await request(other,route,'PUT',{ids,address:null});
+    ok((await peek(a)).length===0);
+    pass('network references single bulk IPv6 clear ownership CSRF and atomic rejection');
+  }
   step='archive across sessions';
   await request(a,path,'DELETE',{});
   const cleared=(await request(a,'/api/devices')).devices;

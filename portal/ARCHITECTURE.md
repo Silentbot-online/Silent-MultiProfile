@@ -30,6 +30,9 @@ JSON requests that change state require `Content-Type: application/json`. Use th
 | POST | /api/forgot | email |
 | POST | /api/reset | token, password, plus an unused backup code if enrolled |
 | GET | /api/me | Signed-in account |
+| GET | /api/connection | Uncached current request diagnostic only. No destination or query accepted. Relay hints never affect authorization. |
+| GET | /api/account/network-references | Saved comparison addresses for the current account's active profiles |
+| PUT | /api/account/network-references | Atomically set one IP address or clear it with null on 1–20 owned profile IDs, with session and CSRF checks |
 | GET | /api/account/preferences | Account-scoped settings and revision, defaults if absent |
 | PUT | /api/account/preferences | Validate all ten choices plus revision, return 409 on conflicts and audit successful changes |
 | POST | /api/logout | End current session |

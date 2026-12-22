@@ -431,6 +431,40 @@ def profile_test(page):
     expect(page.locator('.ws-review')).to_have_count(1)
     assert any(row['notes'] == notes for row in exported_profiles(page))
     print('PASS switching both add-ons, private export and unchanged stored notes')
+    page.locator('[data-pt-all]').click()
+    page.locator('.pt-network').click()
+    expect(page.locator('#net-count')).to_contain_text('2 / 20')
+    with page.expect_response(lambda r: r.url == base + '/api/connection') as check:
+        page.locator('#net-check').click()
+    assert check.value.ok and 'no-store' in check.value.headers['cache-control']
+    expect(page.locator('#net-detail')).to_contain_text('Checked at')
+    ids = page.locator('#net-ids').input_value().split(', ')
+    assert len(ids) == 2
+    page.locator('#net-expected').fill('192.0.2.11')
+    page.locator('#net-save').click()
+    page.locator('#net-cancel').click()
+    expect(page.locator('#net-status')).to_contain_text('No changes made')
+    page.locator('#net-save').click()
+    page.locator('#net-apply').click()
+    expect(page.locator('#net-status')).to_have_text('Saved for 2 profiles.')
+    page.reload()
+    expect(page.locator('[data-ip]')).to_have_text(['192.0.2.11','192.0.2.11'])
+    page.locator('#net-ids').fill(ids[0])
+    page.locator('#net-select').click()
+    expect(page.locator('#net-count')).to_contain_text('1 / 20')
+    page.locator('#net-expected').fill('2001:db8:0::1')
+    page.locator('#net-save').click()
+    page.locator('#net-apply').click()
+    expect(page.locator('#net-status')).to_have_text('Saved for 1 profile.')
+    assert sorted(page.locator('[data-ip]').all_inner_texts()) == ['192.0.2.11','2001:db8::1']
+    page.locator('#net-ids').fill(','.join(ids))
+    page.locator('#net-select').click()
+    page.locator('#net-clear').click()
+    page.locator('#net-apply').click()
+    expect(page.locator('#net-status')).to_have_text('Cleared for 2 profiles.')
+    expect(page.locator('[data-ip]')).to_have_text(['Not set','Not set'])
+    layout(page)
+    print('PASS device connection request, profile ID selection, bulk save, IPv6 edit, cancellation and clear')
 
 
 def captured_code(kind):

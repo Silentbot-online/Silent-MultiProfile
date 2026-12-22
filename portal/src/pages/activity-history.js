@@ -1,4 +1,5 @@
 const historyAdditionalLabels = {
+  'account.network_reference_changed':'Network reference updated',
   'account.preferences_changed':'Workspace settings updated',
   'account.mfa_enabled':'Two-factor authentication enabled',
   'account.mfa_disabled':'Two-factor authentication disabled',
