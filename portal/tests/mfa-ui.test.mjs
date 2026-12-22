@@ -6,8 +6,10 @@ import {newSecret,newRecoveryCodes} from '../src/services/totp.mjs';
 
 const src=await readFile(new URL('../src/pages/account-security.js',import.meta.url),'utf8');
 const entry=await readFile(new URL('../src/frontend/app.js',import.meta.url),'utf8');
-const script=entry.replace('/* dashboard code */',()=>src+'\nconst dashboardRoutes=["/dashboard"];');
-function mount(mode){
+const workspace=await readFile(new URL('../src/components/workspace.js',import.meta.url),'utf8');
+const settings=await readFile(new URL('../src/pages/settings.js',import.meta.url),'utf8');
+const script=entry.replace('/* dashboard code */',()=>[workspace,settings,src].join('\n'));
+function mount(mode,start='overview',next=''){
   const post=[],redirect=[],message={},events={},fields={},btn={disabled:false};
   const field=name=>fields[name]={value:'',focus(){this.focused=true;}};
   const form={
@@ -21,9 +23,10 @@ function mount(mode){
     document:{getElementById:()=>root,cookie:''},URLSearchParams,
     window:{addEventListener:(type,fn)=>{events[type]=fn;}},
     history:{replaceState(...args){redirect.push(args[2]);}},
-    location:{pathname:mode==='reset'?'/reset-password':'/login',search:'',hash:'',replace:p=>redirect.push(p)},
+    location:{pathname:mode==='reset'?'/reset-password':'/login',search:next?'?next='+encodeURIComponent(next):'',hash:'',replace:p=>redirect.push(p)},
     FormData:class{[Symbol.iterator](){return Object.entries(fields).map(([k,v])=>[k,v.value])[Symbol.iterator]();}},
     fetch:async(path,opt)=>{
+      if(path==='/api/account/preferences'&&opt.method==='GET')return Response.json({revision:1,settings:{start}});
       const body=JSON.parse(opt.body);post.push({path,body});
       if(!body.code)return Response.json({requiresSecondFactor:true});
       if(body.code==='invalid')return Response.json({error:'Try again'},{status:403});
@@ -62,6 +65,15 @@ for(const mode of ['login','reset']){
     assert.equal(fields.code.value,'');
   });
 }
+test('post-MFA navigation honors explicit portal links and rejects external targets',async()=>{
+  for(const [start,next,want] of [['profiles','','/dashboard/profiles'],['profiles','/dashboard/settings','/dashboard/settings'],['https://example.org/','//example.org','/dashboard']]){
+    const {fields,submit,redirect}=mount('login',start,next);
+    await submit();assert.equal(redirect.length,0);
+    fields.code.value='012345';
+    await submit();
+    assert.deepEqual(redirect,[want]);
+  }
+});
 test('MFA setup validates enrollment information before displaying it',()=>{
   const context=createContext({me:{mfa:true,recoveryRemaining:7,email:'me@example.test'},esc:v=>v});
   runInContext(src,context);
