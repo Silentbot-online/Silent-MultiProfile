@@ -265,6 +265,52 @@ def collaboration_test(browser):
         expect(p.locator('#team-list')).to_contain_text('No shared projects')
         assert not errors, errors
         print('PASS owner and recipient invites, role change, shared note, revocation and leave across desktop and phone')
+
+        # Additional controls. All data stays on the disposable runner.
+        go(m,'/dashboard/account')
+        m.locator('#mfa-start').click()
+        m.locator('#mfa-cancel').click()
+        expect(m.locator('#mfa-step form')).to_have_count(0)
+        go(m,'/dashboard/profiles')
+        m.locator('#pt-import').click()
+        with m.expect_download() as csv_sample:
+            m.locator('#mp-import-csv').click()
+        assert csv_sample.value.suggested_filename.endswith('.csv')
+        assert csv_sample.value.path().stat().st_size > 20
+        m.locator('.mp-import-cancel').click()
+        m.locator('#preset-manage').click()
+        m.locator('#preset-name').fill('Review preset')
+        m.locator('#preset-save').click()
+        expect(m.locator('#pt-preset option').filter(has_text='Review preset')).to_have_count(1)
+        m.reload()
+        m.locator('#preset-manage').click()
+        m.locator('[data-preset-edit]').click()
+        m.locator('#preset-cancel').click()
+        expect(m.locator('#preset-cancel')).to_be_hidden()
+        m.locator('[data-preset-delete]').click()
+        m.locator('#preset-keep').click()
+        expect(m.locator('#preset-confirm-delete')).to_be_hidden()
+        m.locator('#preset-close').click()
+        expect(m.locator('#preset-panel')).to_be_hidden()
+        print('PASS mobile MFA cancel, CSV template, preset cancel, keep and close')
+        # The local server sees loopback, so supply a reserved documentation address
+        # strictly for the two copy controls. No network reference is saved here.
+        p.route(base+'/api/connection', lambda route: route.fulfill(json={'source':'peer','address':'192.0.2.83'}))
+        go(p,'/dashboard/profiles')
+        p.locator('.pt-new').click()
+        p.locator('#create-check').click()
+        p.locator('#create-use').click()
+        expect(p.locator('#create-ip')).to_have_value('192.0.2.83')
+        p.locator('#cancel-modal').click()
+        go(p,'/dashboard/devices')
+        p.locator('#net-select-filtered').click()
+        p.locator('#net-check').click()
+        p.locator('#net-use').click()
+        expect(p.locator('#net-expected')).to_have_value('192.0.2.83')
+        p.locator('#net-none').click()
+        expect(p.locator('#net-count')).to_contain_text('0 / 200')
+        print('PASS copy controls with a reserved IP fixture, cancel and deselect all')
+        assert not errors, errors
     finally:
         for ctx in contexts:ctx.close()
 
