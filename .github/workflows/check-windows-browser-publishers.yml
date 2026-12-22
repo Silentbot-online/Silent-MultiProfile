@@ -13,63 +13,41 @@ jobs:
       - name: Inspect standard browser installations and signed desktop distributions
         shell: pwsh
         run: |
-          # Collect actual publisher and product identity on a clean, temporary Windows runner.
+          # Runs on a new GitHub-hosted Windows machine, never a customer device.
+          $Browser='Brave'
           $ErrorActionPreference = 'Stop'
-          if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:RUNNER_OS -ne 'Windows') {
-              throw 'Run only on a clean Windows hosted test runner.'
+          if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:RUNNER_OS -ne 'Windows') { throw 'Requires a disposable hosted Windows runner' }
+          function Install-VerifiedBrowser([string]$Url, [string]$Digest, [string]$Publisher, [string]$Switches) {
+              $name = [System.IO.Path]::GetFileName(([Uri]$Url).AbsolutePath)
+              $file = Join-Path $env:RUNNER_TEMP $name
+              & curl.exe --fail --location --silent --show-error --proto '=https' --max-time 110 --retry 2 --output $file $Url
+              if ($LASTEXITCODE -ne 0 -or (Get-FileHash -LiteralPath $file).Hash -ne $Digest) { throw "Unable to verify $name" }
+              $signature = Get-AuthenticodeSignature -LiteralPath $file
+              if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.GetNameInfo(0,$false) -ne $Publisher) { throw "Wrong signer for $name" }
+              Write-Output "PASS official download, digest and Authenticode for $name"
+              $opts = @{FilePath=$file;PassThru=$true;WindowStyle='Hidden'}
+              if ($Switches) { $opts.ArgumentList = $Switches }
+              $process = Start-Process @opts
+              if (!$process.WaitForExit(120000)) { throw "$name did not finish" }
+              if ($process.ExitCode -ne 0) { throw "$name returned $($process.ExitCode)" }
+              Write-Output "PASS installed $Browser on the disposable worker"
           }
-          $repo = 'https://api.github.com/repos/microsoft/winget-pkgs/contents/manifests'
-          function Show-BrowserFiles {
-              foreach ($root in @($env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:LOCALAPPDATA)) {
-                  foreach ($entry in @('Google\Chrome\Application\chrome.exe','Mozilla Firefox\firefox.exe','Microsoft\Edge\Application\msedge.exe',
-                      'BraveSoftware\Brave-Browser\Application\brave.exe','Programs\Opera\opera.exe','Opera\opera.exe','Programs\Opera\launcher.exe','Opera\launcher.exe')) {
-                      $file = Join-Path $root $entry
-                      if (Test-Path -LiteralPath $file -PathType Leaf) {
-                          $sign = Get-AuthenticodeSignature -LiteralPath $file
-                          $info = [Diagnostics.FileVersionInfo]::GetVersionInfo($file)
-                          Write-Output ("RECORD {0} | {1} | {2} | {3} | {4}" -f $file,$info.ProductName,$info.FileVersion,$sign.SignerCertificate.GetNameInfo(0,$false),$sign.Status)
-                      }
-                  }
+          # Pinned x64 vendor downloads and hashes from microsoft/winget-pkgs.
+          if ($Browser -eq 'Opera') {
+              Install-VerifiedBrowser 'https://get.geo.opera.com/pub/opera/desktop/142.0.6098.45/win/Opera_142.0.6098.45_Setup_x64.exe' '12B108B1A5DE07219CB82ACD012973F998637180B1E8C5534CB60AE47A6059FC' 'Opera Norway AS' '/silent /allusers=0 /launchbrowser=0 /setdefaultbrowser=0 /pintotaskbar=0'
+          }
+          if ($Browser -eq 'Brave') {
+              Install-VerifiedBrowser 'https://github.com/brave/brave-browser/releases/download/v1.101.67/BraveBrowserStandaloneSilentSetup.exe' '6544386E14D53D54B4C029C4CE80D8C2F1EB74095DF029FEA5C8A1880AE6AF21' 'Brave Software, Inc.' ''
+          }
+          
+          $found = $false
+          foreach ($base in @($env:LOCALAPPDATA, $env:ProgramFiles)) {
+              $file = Join-Path $base 'BraveSoftware\Brave-Browser\Application\brave.exe'
+              if (Test-Path -LiteralPath $file) {
+                  $i = [Diagnostics.FileVersionInfo]::GetVersionInfo($file)
+                  $s = Get-AuthenticodeSignature -LiteralPath $file
+                  Write-Output ("RECORD Brave {0} {1} {2} {3}" -f $i.ProductName, $i.FileVersion, $s.SignerCertificate.GetNameInfo(0,$false), $s.Status)
+                  $found = $true
               }
           }
-          function Install-TestBrowser([string]$Manifest, [string]$Name, [string]$Domain, [string]$Publisher) {
-              $dir = Invoke-RestMethod -Uri "$repo/$Manifest" -TimeoutSec 30
-              $v = $dir.name | Where-Object { $_ -match '^\d+(\.\d+){1,3}$' } | Sort-Object { [version]$_ } -Descending | Select-Object -First 1
-              if (!$v) { throw 'Stable release not found' }
-              $base = "https://raw.githubusercontent.com/microsoft/winget-pkgs/master/manifests/$Manifest/$v"
-              $raw = (Invoke-WebRequest -Uri "$base/$Name.installer.yaml" -TimeoutSec 30).Content
-              $sections = $raw -split '(?m)^-\s*Architecture:\s*'
-              $x64 = $sections | Where-Object { $_ -match '^x64\s' -and $_ -match '(?im)InstallerUrl: https://[^\r\n]+\.exe\s*$' } | Select-Object -First 1
-              if (!$x64) { Write-Output ($raw -split "\n" | Where-Object { $_ -match 'InstallerUrl|Architecture' } | Select-Object -First 12); throw 'No x64 installer' }
-              $url = [regex]::Match($x64,'(?im)InstallerUrl: (https://[^\s]+)').Groups[1].Value
-              $hash = [regex]::Match($x64,'(?im)InstallerSha256: ([a-f0-9]{64})').Groups[1].Value
-              if (!$url -or !$hash -or ([Uri]$url).Host -notmatch $Domain) { throw "Expected official URL and digest $url" }
-              $binary = Join-Path $env:RUNNER_TEMP "$Name-x64.exe"
-              Write-Output "CHECK $Name $v $url"
-              Invoke-WebRequest -Uri $url -OutFile $binary -TimeoutSec 120 -MaximumRetryCount 2
-              if ((Get-FileHash -LiteralPath $binary).Hash -ne $hash) { throw 'Unexpected publisher digest' }
-              $sign = Get-AuthenticodeSignature -LiteralPath $binary
-              $company = $sign.SignerCertificate.GetNameInfo(0,$false)
-              Write-Output "SIGNED $Name $company $($sign.Status)"
-              if ($sign.Status -ne 'Valid' -or $company -notmatch $Publisher) { throw 'Unexpected application publisher' }
-              $switches = switch ($Name) {
-                  'Brave.Brave' { '--silent --install' }
-                  'Opera.Opera' { '/silent /allusers=0 /launchbrowser=0 /setdefaultbrowser=0 /pintotaskbar=0' }
-              }
-              $process = Start-Process -FilePath $binary -ArgumentList $switches -WindowStyle Hidden -PassThru
-              if (!$process.WaitForExit(95000)) { throw 'Browser setup did not finish' }
-              Write-Output "INSTALL $Name $($process.ExitCode)"
-          }
-          Show-BrowserFiles
-          try {
-              $samsung = Invoke-RestMethod -Uri "$repo/s/Samsung" -TimeoutSec 25
-              Write-Output ("Samsung packages " + ($samsung.name -join ', '))
-          } catch { Write-Output $_.Exception.Message }
-          foreach ($item in @(
-             @{Manifest='o/Opera/Opera';Name='Opera.Opera';Domain='(^|\.)opera\.com$';Publisher='^Opera (Norway AS|Software AS)$'},
-             @{Manifest='b/Brave/Brave';Name='Brave.Brave';Domain='^(github\.com|([a-z0-9-]+\.)?brave\.com)$';Publisher='^Brave Software,? Inc\.?$'}
-          )) {
-              try { Install-TestBrowser @item }
-              catch { Write-Output ("UNAVAILABLE " + $item.Name + " " + $_.Exception.Message) }
-          }
-          Show-BrowserFiles
+          if (!$found) { throw 'Brave installation not found' }
