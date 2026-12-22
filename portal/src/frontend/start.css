@@ -34,3 +34,12 @@
 @media(max-width:800px){.start-grid{grid-template-columns:minmax(0,1fr)}.mp-start aside{display:grid}.start-caption{margin-top:26px}}
 @media(max-width:640px){.public-site .bar nav{gap:3px;font-size:12px}.mp-tour-links{gap:8px 15px;font-size:13px}.start-tools button{padding:8px 12px}.public-site .mp-start nav{gap:4px 12px}.mp-start dl>div{font-size:13px}}
 @media(max-width:375px){.public-site .bar nav{display:grid;grid-template-columns:repeat(3,1fr)}.public-site .bar nav a{justify-content:center;min-height:32px}.public-site .mp-tour-links{max-width:260px}.public-site :is(#showcase,#downloads,#roadmap,#features){scroll-margin-top:147px}}
+
+.screen-compare{margin-top:20px;min-width:0;text-align:left;background:#111b31;border:1px solid #33435f;border-radius:18px;padding:20px 24px;font-size:14px}
+.screen-compare summary{cursor:pointer;font-size:16px;font-weight:650;color:#9de8dc}
+.screen-compare p{padding-top:12px}
+.screen-compare label{display:flex;gap:10px;align-items:center;flex-wrap:wrap;max-width:100%}
+.screen-compare select{padding:9px 10px;color:#eef6ff;border-radius:10px;border:1px solid #49638c;font:inherit;max-width:100%;background:#172643;min-height:44px}
+.screen-compare [aria-pressed="true"]{color:#122137;background:#9de8dc}
+.screen-compare output{display:block;color:#9de8dc;font-weight:650;margin-top:18px;overflow-wrap:anywhere}
+@media(max-width:500px){.screen-compare{padding:16px}.screen-compare select{font-size:16px;width:100%}}

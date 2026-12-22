@@ -218,8 +218,31 @@ test('the six workflow illustrations are static and link only to first-party des
   const section=html.split('<section id="features"')[1].split('</section>')[0];
   assert.equal((section.match(/class="domain-art"/g)||[]).length,6);
   assert.equal((section.match(/<summary>How it works<\/summary>/g)||[]).length,6);
-  assert.deepEqual([...section.matchAll(/href="([^"]+)"/g)].map(m=>m[1]),[
+  assert.deepEqual([...section.matchAll(/href="(\/[^"]+)"/g)].map(m=>m[1]),[
     '/login','/verify-email','/dashboard/profiles','/resend','/dashboard/activity','/start'
   ]);
   assert.doesNotMatch(section,/<script|<iframe|<image|<form|<input|<foreignObject|onload=|onclick=/i);
+});
+
+test('branded sections, accessible illustration titles and structured homepage details agree',async()=>{
+  const html=await readFile(new URL('../dist/index.html',import.meta.url),'utf8');
+  const graph=JSON.parse(html.match(/<script type="application\/ld\+json">([^<]+)<\/script>/)[1])['@graph'];
+  const sections=graph.find(node=>node['@type']==='WebPage').hasPart;
+  assert.equal(new Set(sections.map(part=>part.url)).size,6);
+  for(const part of sections){
+    const id=new URL(part.url).hash.slice(1);
+    assert.equal(part['@type'],'WebPageElement');
+    assert.match(part.name,/^Silent MultiProfile /);
+    assert.ok(html.includes('id="'+id+'" aria-labelledby="'+id+'-title"'));
+    assert.ok(html.includes('<title id="'+id+'-art">'+part.name.replace('&','&amp;')+' preview.'));
+    assert.ok(html.includes('<p>'+part.description+'</p>'));
+  }
+});
+
+test('the five target dimensions use real viewport measurements in either orientation',()=>{
+  for(const [i,[width,height]] of [[320,640],[390,844],[430,932],[768,1024],[1366,768]].entries()){
+    assert.match(view('compareScreen('+[i,false,width,height].join(',')+')'),/Exact match/);
+    assert.match(view('compareScreen('+[i,true,height,width].join(',')+')'),/Exact match/);
+  }
+  assert.match(view('compareScreen(1,false,400,840)'),/Width 10 px over · Height 4 px under/);
 });

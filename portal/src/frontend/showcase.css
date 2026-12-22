@@ -101,3 +101,5 @@
 @media(forced-colors:active){.tour-rail button[aria-pressed=true]{border:2px solid Highlight}}
 
 .mp-tour .tour-links{flex-wrap:wrap}
+
+.tour-heading h3 small{display:block;font-size:12px;color:#a3f2e0;margin-bottom:5px;letter-spacing:.02em}

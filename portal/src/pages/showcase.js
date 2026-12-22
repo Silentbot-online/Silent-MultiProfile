@@ -44,7 +44,7 @@ function showcaseScreen(key){
   const [heading,summary,caption,rows]=views[key];
   const stats=key==='overview'?[['Profiles',profiles.length],['Signed-in browsers',devices.length],['Account','Verified']]:
     key==='admin'?[['Total accounts',1],['Saved profiles',profiles.length],['Security','Audit enabled']]:null;
-  return `<div class="tour-heading"><h3>${heading}</h3><p>${summary}</p>${svg(key)}</div>
+  return `<div class="tour-heading"><h3><small>Silent MultiProfile </small>${key==='overview'?'Overview':heading}</h3><p>${summary}</p>${svg(key)}</div>
     ${stats?`<dl>${stats.map(([title,value])=>`<div><dt>${title}</dt><dd>${value}</dd></div>`).join('')}</dl>`:''}
     <h4>${caption}</h4>
     <ul>${rows.map(([id,name,detail,value])=>`<li><span>${svg(id)}</span><strong>${name}</strong><small>${detail}</small><b>${value}</b></li>`).join('')}</ul>`;

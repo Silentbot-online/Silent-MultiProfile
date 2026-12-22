@@ -17,6 +17,13 @@ function startEnvironment(ua,brands=[]){
     /Mobile|iPhone|iPod/.test(ua)?'Mobile':os==='Unavailable'?'Unavailable':'Desktop';
   return {browser,os,kind};
 }
+const screenTargets=[['Compact phone',320,640],['Phone',390,844],['Large phone',430,932],['Tablet',768,1024],['Desktop',1366,768]];
+function compareScreen(index,rotated,width,height){
+  const [name,x,y]=screenTargets[index];
+  const [w,h]=rotated?[y,x]:[x,y];
+  const delta=(actual,target)=>actual===target?'matched':Math.abs(actual-target)+' px '+(actual>target?'over':'under');
+  return name+' · '+w+' × '+h+' px — '+(width===w&&height===h?'Exact match':'Width '+delta(width,w)+' · Height '+delta(height,h));
+}
 function showStart(){
   const main=document.querySelector('.public-site main');
   const env=startEnvironment(navigator.userAgent||'',navigator.userAgentData?.brands||[]);
@@ -47,13 +54,31 @@ function showStart(){
         <p>Details come from your browser. Embedded views can report the name of their browser engine.</p>
       </section>
     </div>
+    <details class="screen-compare">
+      <summary>Compare preview sizes</summary>
+      <p>In the Windows app, open a profile in This app, choose a Preview size and compare the result here. Your browser reports the visible area in CSS pixels.</p>
+      <div class="start-tools"><label>Layout <select id="start-target">${screenTargets.map(([title,x,y],i)=>`<option value="${i}" ${i===1?'selected':''}>${title} · ${x} × ${y}</option>`).join('')}</select></label>
+      <button id="start-turn" type="button" aria-pressed="false">Rotate target</button>
+      <button id="start-reset" type="button">Reset target</button></div>
+      <output id="start-diff" for="start-target"></output>
+      <p>Rotation changes the comparison target only. Use Rotate in the Windows preview to resize the web page.</p>
+    </details>
     <aside><div><h2>Choose what opens next time</h2>
     <p>In Profiles, edit the homepage to open your own URL. Clear it to return here on launch.</p></div>
     <a href="/dashboard/profiles">Manage profiles ${svg('right')}</a></aside>
     <nav aria-label="Start page shortcuts"><a href="/dashboard/devices#network">Device settings</a><a href="/downloads">Get the apps</a><a href="/#roadmap">Roadmap</a></nav>
     </div>`;
   const field=id=>main.querySelector('#start-'+id);
-  const updateSize=()=>{field('size').textContent=window.innerWidth+' × '+window.innerHeight+' px';};
+  const target=field('target'),turn=field('turn');
+  let rotated=false;
+  const updateSize=()=>{
+    field('size').textContent=window.innerWidth+' × '+window.innerHeight+' px';
+    turn.setAttribute('aria-pressed',String(rotated));
+    field('diff').textContent=compareScreen(Number(target.value),rotated,window.innerWidth,window.innerHeight);
+  };
+  target.onchange=()=>{rotated=false;updateSize();};
+  turn.onclick=()=>{rotated=!rotated;updateSize();};
+  field('reset').onclick=()=>{target.value='1';rotated=false;updateSize();};
   updateSize();window.addEventListener('resize',updateSize);
   const ip=field('ip'),status=field('checked'),copy=field('copy'),refresh=field('refresh'),mask=field('mask');
   const messages={

@@ -144,7 +144,7 @@ function showPublicInfo(){
   if(current==='/'&&root&&document.querySelector?.('.landing-hero')){
     document.querySelector('.landing-hero').insertAdjacentHTML('afterend',showcaseMarkup());
     bindShowcase();
-    if(['#showcase','#downloads','#roadmap','#features'].includes(location.hash)){
+    if(['#showcase','#downloads','#roadmap','#features','#authentication','#verification','#profiles-devices','#communication','#administration','#maintenance'].includes(location.hash)){
       document.getElementById(location.hash.slice(1))?.scrollIntoView();
     }
   }

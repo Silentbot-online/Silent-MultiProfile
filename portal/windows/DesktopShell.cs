@@ -212,6 +212,7 @@ internal sealed class DesktopShell : Form
         rail.Controls.Add(Copy("DESKTOP   /   1.1.0", Teal));
         Tab("Workspace", ReturnHome);
         Tab("Browser setup", () => ShowSetup(null));
+        Tab("Android devices", () => AndroidDevices.Show(this));
         Tab("Settings", () => { Display(settings,"Settings"); Note("These controls apply to this app on this PC."); });
         Tab("Profile view", () => { if (viewer != null) Display(session,"Profile view"); });
         tabs["Profile view"].Visible = false;
@@ -310,7 +311,7 @@ internal sealed class DesktopShell : Form
         temporary.Enabled = !preferences.Private;
         try {
             if (portal != null && portal.CoreWebView2 != null) portal.ZoomFactor = ReadingZoom;
-            if (viewer != null && viewer.CoreWebView2 != null) viewer.ZoomFactor = ReadingZoom;
+            SizeProfile();
             SettingsMessage("Saved for this Windows user. Privacy changes apply to newly opened profiles.");
         } catch { SettingsMessage("Saved. Restart the app to apply reading size.",true); }
     }
@@ -325,6 +326,7 @@ internal sealed class DesktopShell : Form
         }
         settings.Controls.Add(Copy("SETTINGS   /   THIS WINDOWS USER", Teal));
         settings.Controls.Add(TitleLine("Reading size"));
+        settings.Controls.Add(Copy("The responsive preview temporarily fits the selected layout. Choose Reset in Profile view to restore your reading size.",Grey));
         settings.Controls.Add(Row(Action("Smaller",()=>UpdateDraft(draftPercent-5)),readingSize,Action("Larger",()=>UpdateDraft(draftPercent+5)),Action("Reset",()=>UpdateDraft(100))));
         settings.Controls.Add(TitleLine("In-app profile defaults"));
         settings.Controls.Add(Copy("Private mode blocks launches in installed browsers. Choose Open in app for a private session. Close separate browser windows yourself, even after signing out.",Grey));
@@ -361,41 +363,83 @@ internal sealed class DesktopShell : Form
     }
     // Responsive layout only. Do not replace the active control or its browser state.
     readonly Panel profileCanvas=new Panel {Dock=DockStyle.Fill,BackColor=Navy,AccessibleName="Profile page"};
-    readonly ComboBox previewMode=new ComboBox {Width=118, DropDownStyle=ComboBoxStyle.DropDownList,
+    readonly ComboBox previewMode=new ComboBox {Width=144, DropDownStyle=ComboBoxStyle.DropDownList,
         BackColor=PanelInk, ForeColor=TextInk, FlatStyle=FlatStyle.Flat, Margin=new Padding(4,8,4,4),
-        AccessibleName="Page width preview",AccessibleDescription="Resize this view only. Browser and device stay the same."};
+        AccessibleName="Responsive layout preview",AccessibleDescription="Fit a page size using Edge WebView2. This does not emulate a mobile OS."};
     readonly Label previewSize=Copy("",Teal);
     Button rotatePreview, resetPreview;
-    bool widePreview;
+    bool rotatedPreview, sizingPreview;
 
-    static Rectangle PageBounds(Size area,int mode,bool wide)
+    static readonly KeyValuePair<string,Size>[] layouts={
+        new KeyValuePair<string,Size>("Full width",Size.Empty),
+        new KeyValuePair<string,Size>("Compact phone",new Size(320,640)),
+        new KeyValuePair<string,Size>("Phone",new Size(390,844)),
+        new KeyValuePair<string,Size>("Large phone",new Size(430,932)),
+        new KeyValuePair<string,Size>("Tablet",new Size(768,1024)),
+        new KeyValuePair<string,Size>("Desktop",new Size(1366,768))
+    };
+    static Size TargetSize(int mode,bool rotated)
     {
-        int limit=mode==1 ? (wide?844:390) : mode==2 ? (wide?1024:768) : area.Width;
-        int width=Math.Min(area.Width,limit);
-        return new Rectangle((area.Width-width)/2,0,width,area.Height);
+        if (mode<=0 || mode>=layouts.Length) return Size.Empty;
+        Size target=layouts[mode].Value;
+        return rotated ? new Size(target.Height,target.Width) : target;
+    }
+    // At 100% page zoom a CSS pixel occupies dpi/96 control pixels.
+    // Never enlarge a preset to fill spare space. Below the minimum zoom
+    // keep the page accessible and identify the smaller viewport explicitly.
+    static Rectangle FitLayout(Size area,Size target,int dpi,double reading,out double zoom,out bool limited)
+    {
+        zoom=reading;
+        limited=false;
+        if (area.Width<=0 || area.Height<=0) return Rectangle.Empty;
+        if (target.IsEmpty) return new Rectangle(Point.Empty,area);
+        double scale=dpi>0 ? dpi/96.0 : 1.0;
+        double fit=Math.Min(area.Width/(double)target.Width,area.Height/(double)target.Height)/scale;
+        limited=fit<0.25;
+        zoom=Math.Max(0.25,Math.Min(1.0,fit));
+        int width=Math.Min(area.Width,Math.Max(1,(int)Math.Round(target.Width*zoom*scale)));
+        int height=Math.Min(area.Height,Math.Max(1,(int)Math.Round(target.Height*zoom*scale)));
+        return new Rectangle((area.Width-width)/2,(area.Height-height)/2,width,height);
     }
     void SizeProfile()
     {
-        if (IsDisposed || Disposing || profileCanvas.IsDisposed || rotatePreview==null) return;
+        if (IsDisposed || Disposing || profileCanvas.IsDisposed || rotatePreview==null || sizingPreview) return;
         int mode=previewMode.SelectedIndex;
         Size area=profileCanvas.ClientSize;
-        bool active=viewer!=null && !viewer.IsDisposed && viewer.Parent==profileCanvas;
+        bool active=viewer!=null && !viewer.IsDisposed && viewer.Parent==profileCanvas && viewer.CoreWebView2!=null;
         previewMode.Enabled=active;
         resetPreview.Enabled=active && mode>0;
-        rotatePreview.Enabled=active && mode>0 && (widePreview || PageBounds(area,mode,false).Width!=PageBounds(area,mode,true).Width);
+        rotatePreview.Enabled=active && mode>0;
         if (!active || area.Width<1 || area.Height<1) { previewSize.Text=""; return; }
-        Rectangle frame=PageBounds(area,mode,widePreview);
-        if (viewer.Bounds!=frame) viewer.Bounds=frame;
-        previewSize.Text=frame.Width.ToString(CultureInfo.InvariantCulture)+" px"+(mode<=0?"":widePreview?" landscape":" portrait");
+        sizingPreview=true;
+        try {
+            Size target=TargetSize(mode,rotatedPreview);
+            int dpi=profileCanvas.DeviceDpi;
+            double zoom;
+            bool limited;
+            Rectangle frame=FitLayout(area,target,dpi,ReadingZoom,out zoom,out limited);
+            if (viewer.Bounds!=frame) viewer.Bounds=frame;
+            if (Math.Abs(viewer.ZoomFactor-zoom)>0.000001) viewer.ZoomFactor=zoom;
+            double scale=viewer.ZoomFactor*(dpi>0?dpi/96.0:1.0);
+            int width=(int)Math.Round(frame.Width/scale), height=(int)Math.Round(frame.Height/scale);
+            string size=String.Format(CultureInfo.InvariantCulture,"{0} x {1} CSS px   /   {2:0}%",width,height,viewer.ZoomFactor*100);
+            previewSize.Text=limited ? size+"   /   Enlarge window" : size;
+        } catch (InvalidOperationException) {
+            previewSize.Text="View unavailable";
+        } catch (System.Runtime.InteropServices.COMException) {
+            previewSize.Text="View unavailable";
+        } finally { sizingPreview=false; }
     }
     FlowLayoutPanel PreviewBar()
     {
         var strip=new FlowLayoutPanel { Dock=DockStyle.Top, AutoSize=true, WrapContents=true,
             AutoSizeMode=AutoSizeMode.GrowAndShrink, BackColor=PanelInk, AccessibleName="Responsive preview" };
-        previewMode.Items.AddRange(new object[]{"Full width","Phone","Tablet"});
-        rotatePreview=Action("Rotate",()=>{ widePreview=!widePreview; SizeProfile(); });
-        resetPreview=Action("Reset width",()=>{ previewMode.SelectedIndex=0; previewMode.Focus(); });
-        previewMode.SelectedIndexChanged+=delegate { widePreview=false; SizeProfile(); };
+        foreach (var layout in layouts) previewMode.Items.Add(layout.Key);
+        previewSize.AccessibleName="Approximate viewport and page zoom";
+        previewSize.MinimumSize=new Size(204,25);
+        rotatePreview=Action("Rotate",()=>{ rotatedPreview=!rotatedPreview; SizeProfile(); });
+        resetPreview=Action("Reset",()=>{ previewMode.SelectedIndex=0; previewMode.Focus(); });
+        previewMode.SelectedIndexChanged+=delegate { rotatedPreview=false; SizeProfile(); };
         profileCanvas.ClientSizeChanged+=delegate { SizeProfile(); };
         strip.Controls.AddRange(new Control[]{Copy("Preview",Grey),previewMode,rotatePreview,resetPreview,previewSize});
         previewMode.SelectedIndex=0;
@@ -681,7 +725,7 @@ internal sealed class DesktopShell : Form
     {
         var old=viewer; viewer=null;
         if (old!=null){ profileCanvas.Controls.Remove(old);old.Dispose(); }
-        widePreview=false;
+        rotatedPreview=false;
         previewMode.SelectedIndex=0;
         SizeProfile();
         tabs["Profile view"].Visible=false;
@@ -713,6 +757,7 @@ internal sealed class DesktopShell : Form
             await current.EnsureCoreWebView2Async();
             if (IsDisposed || current!=viewer)return;
             Guard(current,false);
+            SizeProfile();
             var core=current.CoreWebView2;
             core.SourceChanged += delegate {
                 if (current!=viewer)return;
@@ -787,20 +832,38 @@ internal sealed class DesktopShell : Form
             var page=viewer.CoreWebView2;
             string before=page.Source;
             int full=int.Parse(await page.ExecuteScriptAsync("window.innerWidth"),CultureInfo.InvariantCulture);
-            if (full<1 || viewer.Bounds!=profileCanvas.ClientRectangle) throw new InvalidOperationException();
-            previewMode.SelectedIndex=1;
-            if (viewer.Bounds!=PageBounds(profileCanvas.ClientSize,1,false)) throw new InvalidOperationException();
-            if (profileCanvas.ClientSize.Width>390) {
-                await WaitForDocument(viewer,"window.innerWidth>0 && window.innerWidth<"+full.ToString(CultureInfo.InvariantCulture));
-                rotatePreview.PerformClick();
-                if (!widePreview || viewer.Bounds!=PageBounds(profileCanvas.ClientSize,1,true)) throw new InvalidOperationException();
+            int fullHeight=int.Parse(await page.ExecuteScriptAsync("window.innerHeight"),CultureInfo.InvariantCulture);
+            if (full<1 || fullHeight<1 || viewer.Bounds!=profileCanvas.ClientRectangle ||
+                !tabs["Android devices"].Visible || !tabs["Android devices"].Enabled) throw new InvalidOperationException();
+            for (int i=1;i<layouts.Length;i++) {
+                previewMode.SelectedIndex=i;
+                for (int j=0;j<2;j++) {
+                    if (j==1) rotatePreview.PerformClick();
+                    bool swapped=j==1,limited;
+                    step="layout "+layouts[i].Key+(swapped?" rotated":"");
+                    double zoom;
+                    Size target=TargetSize(i,swapped);
+                    Rectangle expected=FitLayout(profileCanvas.ClientSize,target,profileCanvas.DeviceDpi,ReadingZoom,out zoom,out limited);
+                    if (rotatedPreview!=swapped || viewer.Bounds!=expected || Math.Abs(viewer.ZoomFactor-zoom)>0.001 ||
+                        !rotatePreview.Enabled || !resetPreview.Enabled || previewSize.Text.Length==0) throw new InvalidOperationException();
+                    if (limited) {
+                        if (!previewSize.Text.Contains("Enlarge window")) throw new InvalidOperationException();
+                        Console.WriteLine("Limited viewport for "+step);
+                    } else {
+                        // WebView2 rounds fractional control pixels to CSS pixels.
+                        await WaitForDocument(viewer,String.Format(CultureInfo.InvariantCulture,
+                            "Math.abs(window.innerWidth-{0})<=3 && Math.abs(window.innerHeight-{1})<=3",target.Width,target.Height));
+                        Console.WriteLine("PASS WebView2 "+step+" "+target.Width+"x"+target.Height);
+                    }
+                    if (viewer.CoreWebView2!=page || page.Source!=before) throw new InvalidOperationException();
+                }
             }
-            previewMode.SelectedIndex=2;
-            if (widePreview || viewer.Bounds!=PageBounds(profileCanvas.ClientSize,2,false)) throw new InvalidOperationException();
+            step="reset preview";
             resetPreview.PerformClick();
-            await WaitForDocument(viewer,"window.innerWidth==="+full.ToString(CultureInfo.InvariantCulture));
-            if (viewer.Bounds!=profileCanvas.ClientRectangle || previewMode.SelectedIndex!=0 || page.Source!=before || viewer.CoreWebView2!=page) throw new InvalidOperationException();
-            Console.WriteLine("PASS WebView2 phone, tablet, fitted width and reset without navigation");
+            await WaitForDocument(viewer,String.Format(CultureInfo.InvariantCulture,"window.innerWidth==={0} && window.innerHeight==={1}",full,fullHeight));
+            if (viewer.Bounds!=profileCanvas.ClientRectangle || previewMode.SelectedIndex!=0 || page.Source!=before ||
+                viewer.CoreWebView2!=page || Math.Abs(viewer.ZoomFactor-ReadingZoom)>0.001) throw new InvalidOperationException();
+            Console.WriteLine("PASS WebView2 viewport and zoom reset without navigation");
             previewMode.SelectedIndex=1;
             step="return and close";
 
@@ -808,10 +871,13 @@ internal sealed class DesktopShell : Form
             if (viewer == null || !workspace.Visible || previewMode.SelectedIndex!=1) throw new InvalidOperationException();
             ShowDraft(new DesktopPreferences(115,true,true));
             SavePreferences();
+            Display(session,"Profile view");
+            if (previewMode.SelectedIndex!=1 || viewer.ZoomFactor>1.001) throw new InvalidOperationException();
+            resetPreview.PerformClick();
             if (Math.Abs(viewer.ZoomFactor-1.15) > 0.01 || Math.Abs(portal.ZoomFactor-1.15) > 0.01 || temporary.Enabled)
                 throw new InvalidOperationException();
             ReturnHome();
-            if (viewer != null || !workspace.Visible || previewMode.SelectedIndex!=0 || widePreview || profileCanvas.Controls.Count!=0) throw new InvalidOperationException();
+            if (viewer != null || !workspace.Visible || previewMode.SelectedIndex!=0 || rotatedPreview || profileCanvas.Controls.Count!=0) throw new InvalidOperationException();
             Console.WriteLine("PASS reading size, privacy defaults and optional close on return");
             Console.WriteLine("PASS isolated unprivileged WebView2 profile and close");
             testResult=0;
@@ -835,13 +901,25 @@ internal sealed class DesktopShell : Form
             if (ParseProfile(bad,out a,out p,out link))return false;
         }
         var area=new Size(1200,600);
-        if (PageBounds(area,0,false)!=new Rectangle(0,0,1200,600) ||
-            PageBounds(area,1,false)!=new Rectangle(405,0,390,600) ||
-            PageBounds(area,1,true)!=new Rectangle(178,0,844,600) ||
-            PageBounds(area,2,false)!=new Rectangle(216,0,768,600) ||
-            PageBounds(area,2,true)!=new Rectangle(88,0,1024,600) ||
-            PageBounds(new Size(331,220),2,true)!=new Rectangle(0,0,331,220) ||
-            PageBounds(Size.Empty,1,false)!=Rectangle.Empty) return false;
+        double zoom;
+        bool limited;
+        if (FitLayout(area,Size.Empty,144,1.25,out zoom,out limited)!=new Rectangle(0,0,1200,600) || limited || zoom!=1.25 ||
+            FitLayout(area,TargetSize(1,false),96,1.25,out zoom,out limited)!=new Rectangle(450,0,300,600) || limited || zoom!=0.9375 ||
+            FitLayout(area,TargetSize(1,true),144,1.25,out zoom,out limited)!=new Rectangle(120,60,960,480) || limited || zoom!=1 ||
+            FitLayout(new Size(100,100),TargetSize(5,false),96,1,out zoom,out limited)!=new Rectangle(0,0,100,100) || !limited || zoom!=0.25 ||
+            FitLayout(Size.Empty,TargetSize(4,true),120,1,out zoom,out limited)!=Rectangle.Empty ||
+            !TargetSize(-1,false).IsEmpty || !TargetSize(layouts.Length,true).IsEmpty) return false;
+        foreach (int dpi in new[]{96,120,144,192}) {
+            for (int i=1;i<layouts.Length;i++) {
+                foreach (bool rotated in new[]{true,false}) {
+                    Size target=TargetSize(i,rotated);
+                    Rectangle fit=FitLayout(new Size(1600,1000),target,dpi,1.5,out zoom,out limited);
+                    if (limited || zoom<0.25 || zoom>1 || fit.Left<0 || fit.Top<0 ||
+                        fit.Right>1600 || fit.Bottom>1000 || Math.Abs(fit.Width*96/(dpi*zoom)-target.Width)>3 ||
+                        Math.Abs(fit.Height*96/(dpi*zoom)-target.Height)>3) return false;
+                }
+            }
+        }
         if (!DesktopPreferences.SelfTest()) return false;
         using (var shell=new DesktopShell(true)) {
             shell.ShowDraft(new DesktopPreferences(120,true,true));
@@ -858,7 +936,8 @@ internal sealed class DesktopShell : Form
             shell.ShowDraft(new DesktopPreferences());
             shell.SavePreferences();
             if (shell.ReadingZoom!=1 || shell.preferences.Private || shell.preferences.CloseOnReturn || !shell.temporary.Enabled) return false;
-            return shell.picker.Items.Count==6 && shell.previewMode.SelectedIndex==0 && !shell.rotatePreview.Enabled && !shell.resetPreview.Enabled && shell.viewer==null && shell.portal==null &&
+            return shell.tabs.ContainsKey("Android devices") && shell.rail.Controls.Contains(shell.tabs["Android devices"]) &&
+                shell.picker.Items.Count==6 && shell.previewMode.Items.Count==layouts.Length && shell.previewMode.SelectedIndex==0 && !shell.rotatePreview.Enabled && !shell.resetPreview.Enabled && shell.viewer==null && shell.portal==null &&
                 !shell.install.Enabled && !shell.download.Enabled && !shell.check.Enabled && !shell.temporary.Checked;
         }
     }

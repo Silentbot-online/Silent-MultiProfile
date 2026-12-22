@@ -1,3 +1,9 @@
+## Device testing
+
+The embedded Windows browser offers five layout targets with rotation and reset. Compare measured dimensions at /start. Use Android devices to launch an existing local Android Virtual Device using a verified Android SDK. Android runs in its own window. Device profiles do not rewrite the browser engine, operating system or network identity.
+
+Next steps include physical device testing, accessibility review at additional scale factors, and end-to-end testing on PCs with a compatible Android SDK. Android Studio and system image setup remain separate.
+
 ## Workspace navigation and layout
 
 - The portal, Android WebView and Windows workspace share the signed-in pages. Overview reports setup from real preferences and account state. A chosen browser is a preference, never proof of installation.
