@@ -16,6 +16,19 @@ if ((Test-Path -LiteralPath $folder) -or (Test-Path -LiteralPath $link) -or (Tes
 }
 Add-Type -AssemblyName UIAutomationClient
 Add-Type -AssemblyName UIAutomationTypes
+# The hosted desktop may expose the native WinForms buttons without an Invoke provider.
+# Limit this test to a child control of the setup window launched by this job.
+Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class InstallerButton {
+    [DllImport("user32.dll")] public static extern bool IsChild(IntPtr parent, IntPtr child);
+    [DllImport("user32.dll", EntryPoint="PostMessageW")] private static extern bool PostMessage(IntPtr h, uint msg, IntPtr w, IntPtr l);
+    public static bool Activate(IntPtr parent, IntPtr child) {
+        return child != IntPtr.Zero && IsChild(parent,child) && PostMessage(child, 0x00F5, IntPtr.Zero, IntPtr.Zero);
+    }
+}
+'@
 function Invoke-SetupButton([Diagnostics.Process]$Process, [string]$Caption) {
     $deadline = [DateTime]::UtcNow.AddSeconds(35)
     $condition = [System.Windows.Automation.PropertyCondition]::new(
@@ -25,10 +38,19 @@ function Invoke-SetupButton([Diagnostics.Process]$Process, [string]$Caption) {
         if ($Process.HasExited) { throw "Setup returned $($Process.ExitCode) before $Caption." }
         if ($Process.MainWindowHandle -ne [IntPtr]::Zero) {
             $root = [System.Windows.Automation.AutomationElement]::FromHandle($Process.MainWindowHandle)
-            $element = $root.FindFirst([System.Windows.Automation.TreeScope]::Descendants,$condition)
-            if ($null -ne $element) {
-                $element.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
-                return
+            $matchesByName = $root.FindAll([System.Windows.Automation.TreeScope]::Descendants,$condition)
+            foreach ($element in $matchesByName) {
+                if ($element.Current.ProcessId -ne $Process.Id -or !$element.Current.IsEnabled) { continue }
+                $child = [IntPtr]($element.Current.NativeWindowHandle)
+                if ([InstallerButton]::Activate($Process.MainWindowHandle, $child)) {
+                    Write-Output ("Pressed " + $Caption)
+                    return
+                }
+                $action = $null
+                if ($element.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern,[ref]$action)) {
+                    $action.Invoke()
+                    return
+                }
             }
         }
         Start-Sleep -Milliseconds 300

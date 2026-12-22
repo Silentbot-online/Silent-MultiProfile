@@ -15,7 +15,7 @@ Silent MultiProfile 1.1.0 keeps the existing web version, landing page and initi
 | --- | --- |
 | Silent-MultiProfile-Setup-1.1.0.exe | `52d5e0bab0b0162089e2635912747616705ae89e09b8985047feb862ccf2ebb7` |
 | portal-windows-preview-1.1.0.zip | `f499783a4ee871b0c2f5573cdf55efd7997c4d1baac7fc08272601c90d6b866f` |
-| portal-windows-source-1.1.0.zip | `0131164522a884afdf73276aea84e1047e2a435fbb88e0d70b2aedd8c2e44fb2` |
-| MultiProfile-1.1.0-Windows-Setup-Hostinger.zip | `584a9d83db95bc2e16e1ceabd5c5fd24220f3a6d4a2aebfccbb63f2d0ee29606` |
+| portal-windows-source-1.1.0.zip | `ebff05514224ac9376cc677244abfab9680c943671bc1a51058c041b80e98f40` |
+| MultiProfile-1.1.0-Windows-Setup-Hostinger.zip | `1bc22fd45c0f4556de877929a9e2eef758f113899fa8f3723395206515bf5c3e` |
 
 See the release branch checks for hosted test results. Promotion is pending verification of this candidate.
