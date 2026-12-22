@@ -3,7 +3,7 @@ import {readFileSync} from 'node:fs';
 import {resolve} from 'node:path';
 
 // Keep the portal's plain JS entry and shared state together in one CSP-safe bundle.
-const parts=['src/components/workspace.js','src/pages/dashboard.js','src/pages/start.js','src/pages/showcase.js','src/pages/browsers.js','src/pages/profile-editor.js','src/pages/profile-table.js','src/pages/profile-tools.js','src/pages/import-profiles.js','src/pages/activity-history.js','src/pages/account-security.js','src/pages/network.js','src/pages/settings.js','src/frontend/controller.js'];
+const parts=['src/components/workspace.js','src/pages/dashboard.js','src/pages/start.js','src/pages/showcase.js','src/pages/browsers.js','src/pages/profile-editor.js','src/pages/profile-table.js','src/pages/profile-tools.js','src/pages/team.js','src/pages/xlsx.js','src/pages/import-profiles.js','src/pages/activity-history.js','src/pages/account-security.js','src/pages/network.js','src/pages/settings.js','src/frontend/controller.js'];
 const portal:Plugin={
   name:'multiprofile-workspace',
   enforce:'pre',

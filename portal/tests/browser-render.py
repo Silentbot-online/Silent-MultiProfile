@@ -417,6 +417,9 @@ def workspace_guide_test(page):
 
 
 def bulk_preview_test(page):
+    import io
+    import zipfile
+
     page.locator('#pt-import').click()
     panel = page.locator('.mp-import-panel')
     create = panel.locator('button[type=submit]')
@@ -456,11 +459,70 @@ def bulk_preview_test(page):
     expect(create).to_have_text('Create 2 profiles')
     expect(create).to_be_enabled()
     workspace_layout(page, '.mp-import-browse', '.mp-import-panel button[type="submit"]')
+    with page.expect_download() as pending:
+        panel.locator('#mp-import-xlsx').click()
+    download = pending.value
+    try:
+        assert download.suggested_filename == 'Silent-MultiProfile-sample.xlsx'
+        template = download.path().read_bytes()
+    finally:
+        download.delete()
+
+    def upload(data):
+        file_input.set_input_files(dict(name='review.xlsx',
+            mimeType='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer=data))
+
+    def compressed(parts):
+        result = io.BytesIO()
+        with zipfile.ZipFile(result, 'w', compression=zipfile.ZIP_DEFLATED) as archive:
+            for path, body in parts.items():
+                archive.writestr(path, body)
+        return result.getvalue()
+
+    upload(template)
+    expect(rows.locator('strong')).to_have_text(['Project Alpha', 'Project Beta'])
+    expect(create).to_be_enabled()
+    with zipfile.ZipFile(io.BytesIO(template)) as archive:
+        assert archive.testzip() is None
+        parts = {path: archive.read(path) for path in archive.namelist()}
+    sheet = 'xl/worksheets/sheet1.xml'
+    shared = 'xl/sharedStrings.xml'
+    rels = 'xl/_rels/workbook.xml.rels'
+    content = '[Content_Types].xml'
+    # Recompress independently and exercise the shared-string form used by Excel.
+    parts[shared] = (b'<sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" '
+                     b'count="1" uniqueCount="1"><si><t>Ready &amp; reviewed</t></si></sst>')
+    parts[content] = parts[content].replace(b'</Types>', b'<Override PartName="/xl/sharedStrings.xml" '
+        b'ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml"/></Types>')
+    parts[rels] = parts[rels].replace(b'</Relationships>', b'<Relationship Id="rId2" '
+        b'Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/sharedStrings" '
+        b'Target="sharedStrings.xml"/></Relationships>')
+    parts[sheet] = parts[sheet].replace(b't="inlineStr"><is><t>Project Alpha</t></is>', b't="s"><v>0</v>')
+    upload(compressed(parts))
+    expect(rows.locator('strong')).to_have_text(['Ready & reviewed', 'Project Beta'])
+    expect(create).to_be_enabled()
+    parts[sheet] = parts[sheet].replace(b't="s"><v>0</v>', b't="n"><f>1+1</f><v>2</v>')
+    upload(compressed(parts))
+    expect(errors).to_contain_text('Remove formulas')
+    expect(create).to_be_disabled()
+    expect(rows).to_have_count(0)
+    print('PASS downloaded XLSX template, compressed shared strings and formula rejection')
     panel.locator('[data-mode=manual]').click()
     expect(create).to_be_disabled()
     panel.locator('[name=prefix]').fill('Draft')
     panel.locator('[name=quantity]').fill('2')
     expect(rows.locator('strong')).to_have_text(['Draft 01', 'Draft 02'])
+    panel.locator('[name=quantity]').fill('200')
+    expect(rows).to_have_count(200)
+    expect(rows.last.locator('strong')).to_have_text('Draft 200')
+    expect(create).to_have_text('Review 200 profiles')
+    create.click()
+    expect(panel.locator('#mp-import-question')).to_have_text('Create 200 new profiles?')
+    expect(panel.locator('#mp-import-confirm')).to_be_enabled()
+    expect(select_all).to_be_disabled()
+    panel.locator('#mp-import-revise').click()
+    expect(select_all).to_be_enabled()
+    expect(panel.locator('#mp-import-confirm')).to_be_hidden()
     panel.locator('.mp-import-cancel').click()
     expect(panel).to_have_count(0)
     expect(page.locator('#pt-export-scope')).to_have_text('0 shown')
@@ -629,6 +691,7 @@ def profile_organization_test(page, notes):
         with page.expect_response(lambda r: r.request.method == 'POST' and
                                   r.url == base + '/api/profiles/tags') as pending:
             page.locator(f'[data-pt-tag-action="{action}"]').click()
+            page.locator('#pt-tag-apply').click()
         assert pending.value.ok, (action, pending.value.status)
         expect(page.locator('#status')).to_contain_text('Tag #review')
         expect(tag_input).to_have_count(0)
@@ -757,7 +820,7 @@ def profile_test(page):
     expect(launch).to_have_attribute('href','/start')
     page.locator('.pt-check-link').click()
     expect(page.locator('#net-expected')).to_have_value('2001:db8::b')
-    expect(page.locator('#net-count')).to_contain_text('1 / 20')
+    expect(page.locator('#net-count')).to_contain_text('1 / 200')
     go(page, '/dashboard/profiles')
     launch.click()
     heading(page,'Connection & device')
@@ -840,7 +903,7 @@ def profile_test(page):
     print('PASS switching both add-ons, private export and unchanged stored notes')
     page.locator('[data-pt-all]').click()
     page.locator('.pt-network').click()
-    expect(page.locator('#net-count')).to_contain_text('2 / 20')
+    expect(page.locator('#net-count')).to_contain_text('2 / 200')
     page.locator('#net-find').fill('Second workspace')
     expect(page.locator('.net-item:visible')).to_have_count(1)
     expect(page.locator('#net-visible')).to_contain_text('1 selected outside')
@@ -863,7 +926,7 @@ def profile_test(page):
     expect(page.locator('[data-ip]')).to_have_text(['192.0.2.11','192.0.2.11'])
     page.locator('#net-ids').fill(ids[0])
     page.locator('#net-select').click()
-    expect(page.locator('#net-count')).to_contain_text('1 / 20')
+    expect(page.locator('#net-count')).to_contain_text('1 / 200')
     page.locator('#net-expected').fill('2001:db8:0::1')
     page.locator('#net-save').click()
     page.locator('#net-apply').click()

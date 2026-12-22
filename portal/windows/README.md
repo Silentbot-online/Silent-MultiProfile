@@ -6,6 +6,8 @@
 
 Use **Back** and **Forward** under **Workspace** to move through the portal pages you visited. The shortcuts are **Alt+Left** and **Alt+Right**. Each button is available when the workspace is visible and has a page in that direction. Use **Workspace** to return from Browser setup or Settings. Profile view has its own navigation controls.
 
+Choose **Team** below the history controls while Workspace is visible. The launcher asks before leaving the current page. **No** keeps the page and any unsaved edits. **Yes** opens the portal's Team page in the same workspace. Sign in if prompted. The portal checks access. Selecting Team while already there keeps your current form. The shortcut is unavailable in Profile view, Browser setup and Settings.
+
 1. Use Windows x64 with .NET Framework 4.8, Microsoft Edge WebView2 Evergreen Runtime and a writable local application data folder. Portal access requires an internet connection.
 2. Compare the package SHA-256 with the checksum for the same release. To install, run the verified setup file, select **Install** and choose **Open app**. For portable use, obtain the verified ZIP from the GitHub release branch and extract it to a new folder such as `D:\Apps\SilentMultiProfile` and start `Silent-MultiProfile-Windows.exe`. Use one copy at a time. Respect Windows security warnings and your organization's software policy.
 3. In **Workspace**, sign in or register and verify your email. Complete two-step verification if enabled. In **Profiles**, choose **New profile**, enter a name and optionally a homepage, then save.
@@ -90,6 +92,6 @@ $app = '.\dist\Silent-MultiProfile-Windows.exe'
 
 - `--self-test` checks local controls and exercises preference persistence, defaults, range limits and malformed values in a unique temporary directory. It leaves saved settings alone. `--list-browsers` returns 3 when it finds no verified supported native browser.
 - `--check-packages Firefox` checks availability through WinGet without requesting installation. `--check-live` probes the portal's liveness and readiness endpoints.
-- `--test-shell` opens a visible window and navigates from the live login page to Downloads, back to login and forward to Downloads without signing in. It checks the software panel and a separate private test view, including that workspace navigation is disabled on both. It tests reading size and both workspace return modes using in-memory preferences. It needs WebView2 and an interactive Windows desktop.
+- `--test-shell` opens a visible window and exercises the Team button with an automatic cancellation. It checks that the login page remains open, then goes to Downloads, back to login and forward to Downloads without signing in. It checks the software panel and a separate private test view, including that workspace navigation is disabled on both. It tests reading size and both workspace return modes using in-memory preferences. It needs WebView2 and an interactive Windows desktop.
 
 Verify authenticated behavior separately with a dedicated test account. Save and open two test profiles, confirm their regular browsing data remains separate on reopening, then check a private open and sign-out. Test software changes only on a disposable PC or test VM.

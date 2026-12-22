@@ -17,9 +17,9 @@ test('connection report distinguishes a direct peer, relay hint and unavailable 
   assert.deepEqual(connectionReport({socket:{}}),{source:'unavailable',address:null});
 });
 test('network reference scope is a bounded set of profile IDs',()=>{
-  const ids=Array.from({length:20},(_,i)=>i+1);
+  const ids=Array.from({length:200},(_,i)=>i+1);
   assert.ok(validReference({ids,address:null}));
-  for(const bad of [[],[1,1],[-1],[0],[1.1],['1'],[...ids,21]])assert.equal(validReference({ids:bad,address:null}),false);
+  for(const bad of [[],[1,1],[-1],[0],[1.1],['1'],[...ids,201]])assert.equal(validReference({ids:bad,address:null}),false);
   assert.equal(validReference({ids,address:null,owner_id:4}),false);
 });
 test('network references reject missing sessions, selectors and malformed saves before storage',async()=>{

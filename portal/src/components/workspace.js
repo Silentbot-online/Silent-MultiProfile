@@ -1,8 +1,9 @@
 let devices=[], archived=[], activity=[], archiveMode=false, queryText='', deviceFilter='', confirmAction='', pending=false, revision=0;
-const sections={overview:'Overview',profiles:'Profiles',devices:'Devices',browsers:'Browsers',account:'Account',activity:'Activity',settings:'Settings',admin:'Administration'};
+const sections={overview:'Overview',profiles:'Profiles',devices:'Devices',browsers:'Browsers',team:'Team',account:'Account',activity:'Activity',settings:'Settings',admin:'Administration'};
 const route=id=>id==='overview'?'/dashboard':'/dashboard/'+id;
 const dashboardRoutes=Object.keys(sections).map(route);
 const paths={
+  team:'M15 21v-2a5 5 0 0 0-5-5H7a5 5 0 0 0-5 5v2 M12 7a3.5 3.5 0 1 1-7 0 3.5 3.5 0 0 1 7 0 M16 4a3 3 0 0 1 0 6 M18 14q4 1 4 5v2',
   guide:'M12 6C9 3 5 3 2 4v15c3-1 7-1 10 2 3-3 7-3 10-2V4c-3-1-7-1-10 2Zm0 0v15',
   connection:'M3 9a14 14 0 0 1 18 0M6 13a9 9 0 0 1 12 0M9 17a4.5 4.5 0 0 1 6 0M12 20h.01',
   key:'M14 8V6a4 4 0 0 0-8 0v4M5 10h10a2 2 0 0 1 2 2v8H3v-8a2 2 0 0 1 2-2ZM10 14v2',
@@ -39,7 +40,7 @@ function sidebar(){
       <span class="db-label" aria-hidden="true">Workspace</span>
       ${['overview','profiles','devices','browsers'].map(k=>linkTo(k)).join('')}
       <span class="db-label" aria-hidden="true">Personal</span>
-      ${['account','activity','settings'].map(k=>linkTo(k)).join('')}
+      ${['team','account','activity','settings'].map(k=>linkTo(k)).join('')}
       ${admin?linkTo('admin','Admin'):''}
     </nav>
     <button type="button" id="wb-help" class="wb-guide" aria-label="Workspace guide">${svg('guide')}<span><span class="wb-wide">Workspace </span>Guide</span>${svg('right')}</button>

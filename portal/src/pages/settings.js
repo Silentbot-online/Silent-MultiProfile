@@ -4,7 +4,7 @@ const workspaceDefaults=Object.freeze({
   start:'overview',preset:0,quick:true,order:'updated_at:down',
   density:'comfortable',motion:'system',showTools:true,protectExports:false,profileReview:true,fileCheck:true
 });
-const startChoices=['overview','profiles','devices','browsers','account','activity','settings'];
+const startChoices=['overview','profiles','devices','browsers','team','account','activity','settings'];
 let workspacePrefs={...workspaceDefaults},preferencesRevision=0,preferencesOffline=false;
 const profileOrders=[['updated_at:down','Last modified'],['updated_at:up','Least recently modified'],['created_at:down','Newest first'],['created_at:up','Oldest first'],['name:up','Name A–Z'],['name:down','Name Z–A']];
 function applyWorkspacePreferences(record){

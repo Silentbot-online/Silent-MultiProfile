@@ -60,7 +60,7 @@ function launcherGuide(){
 }
 function workspaceGuide(){
   // A guide can be opened over an edit. Never turn the guide into a way to discard it.
-  const editing=!!document.querySelector('#editor form, #mp-import-form, #preset-panel:not([hidden]), .mfa-enrollment, .mfa-form, #net-confirm:not([hidden]), .shell .confirm, #prefs-revert:enabled')
+  const editing=!!document.querySelector('#editor form, #mp-import-form, #team-invite:not([hidden]), #team-join:not([hidden]), #team-code:not([hidden]), #preset-panel:not([hidden]), .mfa-enrollment, .mfa-form, #net-confirm:not([hidden]), .shell .confirm, #prefs-revert:enabled')
     ||Array.from(root.querySelectorAll('form[data-form] input, form[data-form] select, #net-expected, #pt-bulk-tag')).some(field=>{
       if(field.type==='password')return Boolean(field.value);
       if(field.type==='checkbox'||field.type==='radio')return field.checked!==field.defaultChecked;
@@ -72,11 +72,13 @@ function workspaceGuide(){
     });
   const entries=[
     ['profiles','Create and organize profiles','Choose New profile. Pick a device, system and browser. You can add an expected IP for comparison. Leave the homepage blank to open Connection &amp; device.',
-      'Quick applies a preset. Multiple lets you preview a batch. To remove one of your profiles, archive it first. In Archived, restore it or review its ID before confirming permanent deletion. This does not erase browser data saved on your devices.'],
+      'Quick applies a preset. Multiple previews up to 200 profiles from an XLSX, CSV or JSON file. To remove one of your profiles, archive it first. In Archived, restore it or review its ID before confirming permanent deletion. This does not erase browser data saved on your devices.'],
     ['devices','Assign a profile and check your connection','Find This device, choose a profile and save the assignment. Rename familiar sign-ins and sign out of any you no longer use.',
-      'Choose IP check, then Check my IP. Compare the address seen by the portal with your saved reference. Select up to 20 profiles to save or clear an expected IPv4 or IPv6 address. Your connection stays the same.'],
+      'Choose IP check, then Check my IP. Compare the address seen by the portal with your saved reference. Select up to 200 profiles to save or clear an expected IPv4 or IPv6 address. Your connection stays the same.'],
     ['browsers','Choose how profiles open','In the Windows app choose This app for an embedded view or Selected browser for a separate window. The web portal opens the homepage in your current browser.',
       'Use the browser catalog for setup instructions. Saving a preference does not install software. Mobile setup explains how to preview a layout and test on a device.'],
+    ['team','Share a project','Select profiles and create a seven-day invitation for one email address. Send the code privately. The recipient signs in to Team and chooses Join.',
+      'Viewers see the selected profile summaries. Contributors can also edit a shared note. Use Revoke to end access. Archiving removes that profile from all shares.'],
     ['account','Protect your account','Use Two-factor to set up your authenticator. Store the recovery codes privately. Changing your password signs you out on every device.'],
     ['activity','Review recent changes','Filter your history by category. Export page CSV includes only the events on the current page. Use Devices to end an unfamiliar session.'],
     ['settings','Customize the workspace','Choose a startup page, Quick preset and layout density. Review the export privacy setting and optional tools. Save, then refresh on other signed-in devices.'],
@@ -89,9 +91,9 @@ function workspaceGuide(){
       ${paragraphs.map(t=>`<p>${t}</p>`).join('')}${editing?'':linkTo(key,'Go to '+sections[key])}</details>`).join('')}
     <h2>Product roadmap</h2>
     <dl class="db-roadmap">
-      <div><dt>Available now</dt><dd>Profile presets, device assignments, IP comparisons, download checks and two-factor authentication.</dd></div>
+      <div><dt>Available now</dt><dd>Team invitations, XLSX import, 200-profile batches, IP comparisons, download checks and two-factor authentication.</dd></div>
       <div><dt>Planned</dt><dd>Windows publisher signing and testing on more physical devices.</dd></div>
-      <div><dt>Under review</dt><dd>Shared workspaces with separate permissions for each team member.</dd></div>
+      <div><dt>Under review</dt><dd>Shared project folders and single sign-on.</dd></div>
     </dl>
     ${editing?'':'<nav aria-label="More resources"><a href="/downloads">Downloads</a><a href="/start">Connection &amp; device</a><a href="/contact">Support</a></nav>'}
   </section>`];
@@ -227,17 +229,18 @@ function render(){
   if(!me)return authScreen('login');
   const title=({overview:'Dashboard',profiles:'Profile management',browsers:'Browser setup',account:'Account & security'})[view]||sections[view];
   document.title=title+' | Silent MultiProfile';
-  const content={overview,profiles:profileList,account,devices:deviceList,browsers:setupPage,activity:activityView,settings:settingsPage,admin:()=>'<div id="admin-region" class="loading">Loading administration…</div>'};
+  const content={overview,team:teamPage,profiles:profileList,account,devices:deviceList,browsers:setupPage,activity:activityView,settings:settingsPage,admin:()=>'<div id="admin-region" class="loading">Loading administration…</div>'};
   root.innerHTML=`<div class="shell" data-density="${workspacePrefs.density}" data-motion="${workspacePrefs.motion}">${sidebar()}<main class="main" aria-labelledby="workspace-title"><header class="top"><div><div class="eyebrow">Silent MultiProfile / ${sections[view]}</div><h1 id="workspace-title" tabindex="-1">${title}</h1></div>
     <div class="actions"><span class="pill">Signed in</span>${button('logout',svg('logout')+' Sign out')}</div></header>
     <div id="status" aria-live="polite">${notice()}</div>${sectionLinks(view)}${content[view]()}
     <footer class="footer"><span>&copy; 2026 Silent MultiProfile</span><a href="/downloads">Downloads</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="/contact">Support</a><a href="#workspace-title">Back to top</a></footer></main></div>`;
   root.querySelectorAll('[data-op]').forEach(b=>b.onclick=()=>operation(b));
   root.querySelectorAll('[data-form]').forEach(form=>form.addEventListener('submit',saveSettings));
-  root.querySelector('input[type=search]')?.addEventListener('input',e=>{queryText=e.target.value;refreshRows();});
+  if(view==='profiles'||view==='overview')root.querySelector('input[type=search]')?.addEventListener('input',e=>{queryText=e.target.value;refreshRows();});
   root.querySelector('#device-filter')?.addEventListener('change',e=>{deviceFilter=e.target.value;refreshRows();});
   if(view==='admin')void adminView();
   if(view==='account')bindMfaSettings();
+  if(view==='team')void bindTeam();
   if(view==='activity')bindHistory();
   if(view==='settings'){bindWorkspaceSettings();bindAddonCenter();}
   if(view==='devices'){void bindNetworkPanel();bindLayout();}

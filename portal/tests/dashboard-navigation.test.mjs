@@ -26,7 +26,7 @@ test('the signed-in menu has one current page, safe identity text and role-speci
     assert.match(menu,/&lt;Team&gt;/);
     assert.doesNotMatch(menu,/<Team>|<private>/);
     assert.equal(menu.includes('href="/dashboard/admin"'),role==='admin');
-    assert.equal((menu.match(/data-nav=/g)||[]).length,role==='admin'?8:7);
+    assert.equal((menu.match(/data-nav=/g)||[]).length,role==='admin'?9:8);
   }
 });
 test('all device, account and browser section shortcuts lead to a unique rendered destination',()=>{
@@ -57,7 +57,7 @@ test('workspace guide opens the current topic and preserves a draft before offer
   const html=guide({});
   assert.match(html,/<details open>\s*<summary>[^<]*<span[^>]*>2<\/span>Assign a profile/);
   assert.match(html,/Product roadmap/);
-  assert.equal((html.match(/data-nav=/g)||[]).length,6);
+  assert.equal((html.match(/data-nav=/g)||[]).length,7);
   assert.doesNotMatch(html,/data-nav="admin"/);
   assert.match(guide({role:'admin'}),/data-nav="admin"/);
   for(const dirty of [{editing:true},{fields:[{type:'password',value:'entered'}]},

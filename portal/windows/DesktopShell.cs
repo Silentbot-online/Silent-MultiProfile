@@ -129,7 +129,8 @@ internal sealed class DesktopShell : Form
         TextAlign = ContentAlignment.MiddleLeft, AutoEllipsis = true, UseMnemonic = false, AccessibleName = "Current site" };
     readonly Dictionary<string,Button> tabs = new Dictionary<string,Button>();
     readonly Button workspaceBack, workspaceForward;
-    bool historyQueued;
+    const string TeamRoute = "dashboard/team";
+    bool historyQueued, checkedTeamCancel;
     readonly List<Browser> inventory = new List<Browser>();
     readonly bool checking;
     Button install, download, discard, cancelDownload, check, scan;
@@ -212,19 +213,26 @@ internal sealed class DesktopShell : Form
     void RefreshWorkspaceHistory()
     {
         if (IsDisposed || Disposing) return;
-        bool back = false, forward = false;
+        bool back = false, forward = false, trusted = false, team = false;
         try {
             if (workspace.Visible && portal != null && !portal.IsDisposed) {
                 var core = portal.CoreWebView2;
                 if (core != null && IsPortal(core.Source)) {
                     back = core.CanGoBack;
                     forward = core.CanGoForward;
+                    team = IsTeamPage(core.Source);
+                    trusted = true;
                 }
             }
         } catch (InvalidOperationException) { back = forward = false; }
           catch (System.Runtime.InteropServices.COMException) { back = forward = false; }
         workspaceBack.Enabled = back;
         workspaceForward.Enabled = forward;
+        tabs["Team"].Enabled = trusted;
+        if (workspace.Visible) {
+            tabs["Team"].BackColor = team ? Accent : PanelInk;
+            tabs["Workspace"].BackColor = team ? PanelInk : Accent;
+        }
     }
     void MoveWorkspace(bool forward)
     {
@@ -280,6 +288,9 @@ internal sealed class DesktopShell : Form
         history.AutoSizeMode = AutoSizeMode.GrowAndShrink;
         history.AccessibleName = "Workspace history";
         rail.Controls.Add(history);
+        Tab("Team", () => NavigatePortal(TeamRoute));
+        tabs["Team"].Enabled = false;
+        tabs["Team"].AccessibleDescription = "Open Team in this workspace. Sign-in is required. Save any changes first.";
         Tab("Browser setup", () => ShowSetup(null));
         Tab("Android devices", () => AndroidDevices.Show(this));
         Tab("Settings", () => { Display(settings,"Settings"); Note("These controls apply to this app on this PC."); });
@@ -696,10 +707,46 @@ internal sealed class DesktopShell : Form
         Note("Workspace    /    multiprofile.silentbot.online");
         portal.Focus();
     }
+    static bool IsTeamPage(string source)
+    {
+        return IsPortal(source) && new Uri(source).AbsolutePath.TrimEnd('/') == "/" + TeamRoute;
+    }
+    static string TeamDestination(string from, string current, bool confirmed)
+    {
+        // The caller supplies no path. Reject stale confirmations and leave an
+        // existing Team form (including a draft or fragment) exactly as it is.
+        if (!confirmed || !String.Equals(from,current,StringComparison.Ordinal) ||
+            !IsPortal(current) || IsTeamPage(current)) return null;
+        return Program.Portal + TeamRoute;
+    }
+    void OpenTeam()
+    {
+        RefreshWorkspaceHistory();
+        if (!tabs["Team"].Enabled || !workspace.Visible || portal==null || portal.IsDisposed) return;
+        var core=portal.CoreWebView2;
+        if (core==null || !IsPortal(core.Source)) return;
+        string from=core.Source;
+        if (IsTeamPage(from)) { portal.Focus(); return; }
+        bool confirmed=false;
+        // The diagnostic exercises the real rail button but always declines.
+        if (checking) checkedTeamCancel=true;
+        else confirmed = MessageBox.Show(this,
+            "Open Team in this workspace? Unsaved changes on the current page may be lost.\n\nChoose No to stay here and save your work.",
+            "Open Team?", MessageBoxButtons.YesNo, MessageBoxIcon.Question,
+            MessageBoxDefaultButton.Button2)==DialogResult.Yes;
+        if (IsDisposed || Disposing || portal==null || portal.IsDisposed ||
+            portal.CoreWebView2!=core || !workspace.Visible) return;
+        string destination=TeamDestination(from,core.Source,confirmed);
+        if (destination!=null) core.Navigate(destination);
+        else if (confirmed) Note("The workspace changed. Review the current page and choose Team again.",true);
+        portal.Focus();
+    }
     void NavigatePortal(string route)
     {
+        if (route==TeamRoute) { OpenTeam(); return; }
+        if (route!="downloads") return;
         ReturnHome();
-        if (portal!=null && portal.CoreWebView2!=null && route=="downloads")
+        if (portal!=null && portal.CoreWebView2!=null)
             portal.CoreWebView2.Navigate(Program.Portal+"downloads");
     }
     async void StartPortal() { await LoadPortal(); }
@@ -719,10 +766,11 @@ internal sealed class DesktopShell : Form
                 if (QueueWorkspaceKey(e.KeyData)) e.SuppressKeyPress = e.Handled = true;
             };
             core.HistoryChanged += delegate { RefreshWorkspaceHistory(); };
+            core.SourceChanged += delegate { RefreshWorkspaceHistory(); };
             core.ProcessFailed += (s,e) => {
                 if (!IsDisposed && !Disposing && (e.ProcessFailedKind==CoreWebView2ProcessFailedKind.BrowserProcessExited ||
                     e.ProcessFailedKind==CoreWebView2ProcessFailedKind.RenderProcessExited))
-                    workspaceBack.Enabled = workspaceForward.Enabled = false;
+                    workspaceBack.Enabled = workspaceForward.Enabled = tabs["Team"].Enabled = false;
             };
             core.WebMessageReceived += PortalMessage;
             await core.AddScriptToExecuteOnDocumentCreatedAsync(
@@ -867,6 +915,17 @@ internal sealed class DesktopShell : Form
             step="login";
             await WaitForDocument(portal,"window.__SMP_DESKTOP__===true && window.__SMP_NATIVE_LAUNCH__===true && document.querySelector('#auth-form')");
             Console.WriteLine("PASS WebView2 portal startup");
+            step="team shortcut";
+            RefreshWorkspaceHistory();
+            var team=tabs["Team"];
+            string loginPage=portal.CoreWebView2.Source;
+            if (!team.Visible || !team.Enabled || !team.TabStop || team.Parent!=rail ||
+                TeamDestination(loginPage,loginPage,true)!=Program.Portal+"dashboard/team") throw new InvalidOperationException();
+            team.PerformClick();
+            if (!checkedTeamCancel || portal.CoreWebView2.Source!=loginPage || !workspace.Visible)
+                throw new InvalidOperationException();
+            await WaitForDocument(portal,"location.pathname==='/login' && document.querySelector('#auth-form')");
+            Console.WriteLine("PASS WebView2 Team shortcut and cancellation preserve the sign-in page");
             step="navigation";
             NavigatePortal("downloads");
             const string downloadsReady="location.pathname==='/downloads' && window.__SMP_DESKTOP__===true && document.querySelector('#browser-search')";
@@ -909,6 +968,7 @@ internal sealed class DesktopShell : Form
             await portal.CoreWebView2.ExecuteScriptAsync("window.chrome.webview.postMessage('setup:Firefox')");
             for(int i=0;i<80 && (working || !setup.Visible);i++) await Task.Delay(250);
             if (!setup.Visible || picker.Text!="Firefox" || working || !scanned || !check.Enabled)throw new InvalidOperationException();
+            if (tabs["Team"].Enabled) throw new InvalidOperationException();
             if (workspaceBack.Enabled || workspaceForward.Enabled || QueueWorkspaceKey(Keys.Alt | Keys.Left)) throw new InvalidOperationException();
             ReturnHome();
             if (!workspace.Visible || !workspaceBack.Enabled || !portal.CoreWebView2.Source.StartsWith(Program.Portal+"downloads",StringComparison.Ordinal))throw new InvalidOperationException();
@@ -919,6 +979,7 @@ internal sealed class DesktopShell : Form
                 viewer.CoreWebView2.Environment.UserDataFolder==portal.CoreWebView2.Environment.UserDataFolder)throw new InvalidOperationException();
             await WaitForDocument(viewer,"document.querySelector('#auth-form') && window.__SMP_DESKTOP__===undefined && window.__SMP_NATIVE_LAUNCH__===undefined");
             if (!viewer.CoreWebView2.Profile.IsInPrivateModeEnabled || !session.Visible || !IsPortal(viewer.CoreWebView2.Source)) throw new InvalidOperationException();
+            if (tabs["Team"].Enabled) throw new InvalidOperationException();
             if (workspaceBack.Enabled || workspaceForward.Enabled || QueueWorkspaceKey(Keys.Alt | Keys.Left)) throw new InvalidOperationException();
             step="responsive preview";
             var page=viewer.CoreWebView2;
@@ -979,6 +1040,15 @@ internal sealed class DesktopShell : Form
     }
     internal static bool SelfTest()
     {
+        string from=Program.Portal+"dashboard/profiles",team=Program.Portal+"dashboard/team";
+        if (TeamDestination(from,from,true)!=team || TeamDestination(from,from,false)!=null ||
+            TeamDestination(from,Program.Portal+"login",true)!=null ||
+            TeamDestination(team,team,true)!=null || !IsTeamPage(team+"?view=members#access") ||
+            IsTeamPage(team+"-other") || IsTeamPage(Program.Portal+"login?next=/dashboard/team")) return false;
+        foreach (string blocked in new[]{null,"","file:///C:/example","about:blank","javascript:void(0)",
+            "http://multiprofile.silentbot.online/dashboard","https://multiprofile.silentbot.online.invalid/dashboard",
+            "https://other@multiprofile.silentbot.online/dashboard","https://multiprofile.silentbot.online:444/"})
+            if (TeamDestination(blocked,blocked,true)!=null || IsTeamPage(blocked)) return false;
         long a,p;string link;
         foreach (var home in new[]{"about:blank",Browser.StartPage}) {
             if (!ParseProfile("profile:31:17:"+home,out a,out p,out link) ||
@@ -1014,6 +1084,8 @@ internal sealed class DesktopShell : Form
         }
         if (!DesktopPreferences.SelfTest()) return false;
         using (var shell=new DesktopShell(true)) {
+            if (!shell.tabs.ContainsKey("Team") || shell.tabs["Team"].Enabled ||
+                shell.tabs["Team"].Parent!=shell.rail || !shell.tabs["Team"].TabStop) return false;
             if (shell.workspaceBack.Enabled || shell.workspaceForward.Enabled || shell.workspaceBack.Parent != shell.workspaceForward.Parent ||
                 shell.workspaceBack.Parent.Parent != shell.rail || !shell.workspaceBack.TabStop || !shell.workspaceForward.TabStop) return false;
             shell.ShowDraft(new DesktopPreferences(120,true,true));

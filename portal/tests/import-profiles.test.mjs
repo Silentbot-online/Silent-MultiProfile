@@ -4,7 +4,7 @@ import {readFile} from 'node:fs/promises';
 import {runInNewContext} from 'node:vm';
 import {profileBatchData} from '../src/services/profiles.mjs';
 
-const code=(await Promise.all(['components/workspace','pages/browsers','pages/dashboard','pages/import-profiles'].map(
+const code=(await Promise.all(['components/workspace','pages/browsers','pages/dashboard','pages/xlsx','pages/import-profiles'].map(
   path=>readFile(new URL('../src/'+path+'.js',import.meta.url),'utf8')))).join('\n');
 const ui=runInNewContext(code+'\n;({exportCsv:profileCsvText,sample:mpImportSample,read:mpImportRead,normalize:mpImportRows,generate:mpImportGenerate,presets:quickDevices})',
   {URL,URLSearchParams,TextEncoder,TextDecoder});
@@ -46,7 +46,25 @@ test('sample CSV and all generated presets pass the actual batch validator',asyn
     assert.equal(records[0].os,os);
     assert.equal(profileBatchData({profiles:records}).length,20,title);
   });
-  for(const count of [0,-1,1.5,21])assert.throws(()=>ui.generate('Desk',count,0));
+  for(const count of [0,-1,1.5,201])assert.throws(()=>ui.generate('Desk',count,0));
+});
+
+test('manual, CSV and JSON bulk review accept 200 settings records and reject 201',async()=>{
+  const source=Array.from({length:200},(_,i)=>({name:'Review '+(i+1)}));
+  for(const rows of [ui.generate('Draft',200,0),await json(source),await csv('name\n'+source.map(r=>r.name).join('\n'))]){
+    assert.equal(rows.length,200);
+    assert.equal(profileBatchData({profiles:rows}).length,200);
+    assert.ok(rows[199].name.endsWith('200'));
+    assert.equal(new Set(rows.map(r=>r.name)).size,200);
+    assert.ok(rows.every(r=>Object.keys(r).every(k=>['name','homepage','device_type','os','browser','notes'].includes(k))));
+  }
+  await assert.rejects(csv('name\n'+source.map(r=>r.name).join('\n')+'\nExtra'),/200/);
+  await assert.rejects(json([...source,{name:'Extra'}]),/200/);
+  await assert.rejects(ui.read(new File(['x'.repeat(2000001)],'profiles.xlsx')),/2 MB/);
+  await assert.rejects(ui.read(new File(['garbage'],'profiles.XLSX')),/valid.*XLSX/);
+  await assert.rejects(ui.read(new File(['garbage'],'profiles.xlsm')),/CSV, JSON or XLSX/);
+  const oversized=source.map(r=>({...r,notes:'\u0001'.repeat(2000)}));
+  assert.throws(()=>ui.normalize(oversized),/too large/);
 });
 
 test('CSV accepts quoted commas, escaped quotes, multiline notes, UTF-8 and CRLF',async()=>{
@@ -100,7 +118,7 @@ test('malformed input or unsafe records stop the whole batch, allowing a correct
   await assert.rejects(ui.read(new File(['[invalid'],'bad.json')));
   await assert.rejects(ui.read(new File(['test'],'bad.txt')));
   await assert.rejects(ui.read(new File([Uint8Array.of(255)],'invalid.csv')),/UTF-8/);
-  await assert.rejects(csv('a'.repeat(384001)),/384 KB/);
-  await assert.rejects(json(Array.from({length:21},(_,i)=>({name:String(i)}))));
+  await assert.rejects(csv('a'.repeat(2000001)),/2 MB/);
+  await assert.rejects(json(Array.from({length:201},(_,i)=>({name:String(i)}))));
   assert.equal((await csv('name\nCorrected'))[0].name,'Corrected');
 });

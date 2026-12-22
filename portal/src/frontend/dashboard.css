@@ -163,10 +163,10 @@
   #root .shell .net-actions .btn{flex:1 1 auto}
 }
 @media(max-width:540px){
-  /* Four workspace items then three personal items. Administrators get a fourth. */
+  /* Two rows of four for members. Administrators have three rows of three. */
   #root .shell .nav.db-member{grid-template-columns:repeat(12,minmax(0,1fr))}
   #root .shell .nav.db-member a{grid-column:span 3}
-  #root .shell .nav.db-member a:nth-of-type(n+5){grid-column:span 4}
+  #root .shell .nav.db-admin{grid-template-columns:repeat(3,minmax(0,1fr))}
   #root .shell .nav a{min-height:48px;padding:5px 1px;gap:3px}
   #root .shell .top{display:grid;grid-template-columns:minmax(0,1fr) auto}
   #root .shell .top h1{font-size:clamp(18px,5.5vw,23px);letter-spacing:-.03em}

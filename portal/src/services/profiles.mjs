@@ -1,3 +1,4 @@
+import {detachTeamProfile} from './team.mjs';
 import {createHmac} from 'node:crypto';
 import {sql,transaction} from '../database/db.mjs';
 import {safeEq,validateHomepage} from '../middleware/security.mjs';
@@ -35,8 +36,8 @@ export function profileData(data){
 // and executable options cannot be supplied by an import.
 export function profileBatchData(body){
   if(!body||typeof body!=='object'||Array.isArray(body)||!Object.hasOwn(body,'profiles')||
-    Object.keys(body).length!==1||!Array.isArray(body.profiles)||body.profiles.length<1||body.profiles.length>20){
-    throw Error('Send a list of 1 to 20 profiles.');
+    Object.keys(body).length!==1||!Array.isArray(body.profiles)||body.profiles.length<1||body.profiles.length>200){
+    throw Error('Send a list of 1 to 200 profiles.');
   }
   return Array.from(body.profiles,(row,index)=>{
     try{
@@ -67,9 +68,9 @@ export function profileTagData(body){
     throw Error('Send only ids, action and tag.');
   }
   const {ids,action,tag}=body;
-  if(!Array.isArray(ids)||ids.length<1||ids.length>20||new Set(ids).size!==ids.length||
+  if(!Array.isArray(ids)||ids.length<1||ids.length>200||new Set(ids).size!==ids.length||
      !Array.from(ids).every(id=>Number.isSafeInteger(id)&&id>0)){
-    throw Error('Select 1 to 20 different profiles.');
+    throw Error('Select 1 to 200 different profiles.');
   }
   if(action!=='add'&&action!=='remove')throw Error('Choose add or remove.');
   if(typeof tag!=='string'||!/^[\p{L}\p{N}][\p{L}\p{M}\p{N}_-]{0,47}$/u.test(tag)){
@@ -156,6 +157,7 @@ async function deleteArchived(tx,user,id,token){
   const [row]=await tx.sql(archiveQuery+' AND id=? FOR UPDATE',[user.user_id,user.user_id,id]);
   if(!row)return {status:404,error:'Archived profile unavailable.'};
   if(!safeEq(token,archiveToken(user,row)))return {status:409,error:'The archive changed. Refresh and confirm this profile again.'};
+  await detachTeamProfile(tx,user,id);
   await removePin(tx,owner,id);
   await clearSelections(tx,user.user_id,id);
   if(await referenceStorage(tx.sql)){
@@ -206,8 +208,8 @@ export async function handleProfile({method,p,req,res,user,url,readJson,response
       return response(res,400,{error:'Confirm the archived profile ID.'});
     }
   }else if(!archive&&!restore){
-    // Bound the decoded request even for escaped, multi-byte notes in 20 rows.
-    const body=await readJson(req,batch?384000:tags?4096:64000);
+    // Bound the decoded request even for escaped, multi-byte notes in 200 rows.
+    const body=await readJson(req,batch?2000000:tags?8192:64000);
     try{
       data=batch?profileBatchData(body):tags?profileTagData(body):profileData(body);
       if(p==='/api/profiles')address=creationAddress(body.expectedIp);
@@ -234,7 +236,7 @@ export async function handleProfile({method,p,req,res,user,url,readJson,response
     }
     if(archive||restore){
       await tx.sql('UPDATE profiles SET is_archived=? WHERE id=? AND user_id=?',[archive?1:0,id,owner]);
-      if(archive)await clearSelections(tx,owner,id);
+      if(archive){await detachTeamProfile(tx,user,id);await clearSelections(tx,owner,id);}
       action=archive?'profile.archived':'profile.restored';
     }else if(id!==null){
       await tx.sql('UPDATE profiles SET name=?,notes=?,startup_url=?,device_type=COALESCE(?,device_type),os=COALESCE(?,os),browser=COALESCE(?,browser),browser_brand=COALESCE(?,browser_brand) WHERE id=? AND user_id=?',

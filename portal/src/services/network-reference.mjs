@@ -34,7 +34,7 @@ export function validReference(body){
   if(!body||typeof body!=='object'||Array.isArray(body)||Object.keys(body).length!==2||
      !Object.hasOwn(body,'ids')||!Object.hasOwn(body,'address'))return false;
   const {ids,address}=body;
-  return Array.isArray(ids)&&ids.length>0&&ids.length<=20&&new Set(ids).size===ids.length&&
+  return Array.isArray(ids)&&ids.length>0&&ids.length<=200&&new Set(ids).size===ids.length&&
     Array.from(ids).every(id=>Number.isSafeInteger(id)&&id>0)&&(address===null||!!canonicalAddress(address));
 }
 let verified=false;
@@ -68,8 +68,8 @@ export async function handleNetworkReference({user,method,req,res,url,readJson,r
     return response(res,200,{references});
   }
   if(method!=='PUT')return send(405,'Method not allowed.');
-  const body=await readJson(req,2048);
-  if(!validReference(body))return send(400,'Select 1 to 20 different profiles and enter one IPv4 or IPv6 address, or clear it.');
+  const body=await readJson(req,8192);
+  if(!validReference(body))return send(400,'Select 1 to 200 different profiles and enter one IPv4 or IPv6 address, or clear it.');
   const ids=body.ids.sort((a,b)=>a-b);
   const address=body.address===null?null:canonicalAddress(body.address);
   const marks=ids.map(()=>'?').join(',');

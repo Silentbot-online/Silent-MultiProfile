@@ -1,9 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="online.silentbot.multiprofile"
-    android:versionCode="10101" android:versionName="1.1.0">
+    android:versionCode="10102" android:versionName="1.1.0">
     <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="36" />
     <uses-permission android:name="android.permission.INTERNET" />
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.OPEN_DOCUMENT" />
+            <category android:name="android.intent.category.OPENABLE" />
+            <data android:mimeType="*/*" />
+        </intent>
+    </queries>
     <application android:label="Silent MultiProfile" android:icon="@drawable/portal_icon"
         android:allowBackup="false" android:usesCleartextTraffic="false"
         android:debuggable="false" android:enableOnBackInvokedCallback="true"

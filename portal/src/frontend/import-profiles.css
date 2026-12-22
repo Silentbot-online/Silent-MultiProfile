@@ -14,7 +14,7 @@
   overflow: hidden;
   box-shadow: 0 8px 26px rgb(22 33 68 / 8%);
 }
-.shell .mp-import-panel [hidden],.mp-import-panel :is(.mp-import-error,.mp-import-count):empty{display:none}
+.shell .mp-import-panel [hidden],.mp-import-panel :is(.mp-import-error,.mp-import-count):empty{display:none!important}
 .shell .mp-import-panel h2 {
   margin: 0;
   padding: 18px var(--mp-space);
@@ -36,6 +36,14 @@
 .mp-import-drop.mp-import-hover{background:#eeefff;border-color:var(--mp-accent)}
 .mp-import-drop strong{font-size:16px;color:var(--mp-ink)}
 .mp-import-drop span{font-size:13px;color:var(--mp-muted)}
+.mp-import-templates{display:flex;flex-wrap:wrap;gap:0 24px;align-items:center}
+.mp-import-guide summary{cursor:pointer;color:#4138be;font-size:14px;padding-block:12px;font-weight:600}
+.mp-import-guide summary:focus-visible{outline:2px solid #4f46e5;outline-offset:2px}
+.mp-import-panel .form-help{overflow-wrap:anywhere}
+.mp-import-confirmation{display:grid;gap:12px;min-width:0;padding:16px;border-radius:12px;background:#f3f4ff;border:1px solid #cdd3fb}
+.shell .mp-import-confirmation h3{color:var(--mp-ink);font-size:17px;margin:0;scroll-margin-top:100px}
+.mp-import-confirmation .actions{margin:0;display:flex;flex-wrap:wrap;gap:8px}
+.mp-import-panel .mp-import-error{max-height:240px;overflow-y:auto}
 .mp-import-panel .mp-import-sample{background:none;border:0;color:#4138be;text-decoration:underline;text-underline-offset:3px;font-size:14px;font-weight:650;margin-block:4px;padding:12px 0}
 .mp-import-settings{display:grid;grid-template-columns:minmax(0,1fr) minmax(85px,.35fr) minmax(0,1.2fr);gap:14px;margin-bottom:16px}
 .shell .mp-import-panel .form label{color:var(--mp-ink)}
@@ -49,7 +57,7 @@
 .mp-import-summary:has(label[hidden] + .mp-import-count:empty){display:none}
 .shell .mp-import-panel .form :is(.mp-import-preview,.mp-import-summary) label{display:flex;gap:12px;cursor:pointer;min-height:44px;align-items:center;font-size:14px}
 .shell .mp-import-panel .form input[type=checkbox]{width:18px;height:18px;flex:0 0 18px;margin:0;accent-color:var(--mp-accent);cursor:pointer;scroll-margin:16px}
-.mp-import-preview{margin:0;list-style:none;padding:0;border-radius:12px;border:1px solid var(--mp-line);max-height:270px;overflow:auto}
+.mp-import-preview{margin:0;list-style:none;padding:0;border-radius:12px;border:1px solid var(--mp-line);max-height:clamp(220px,38vh,440px);overflow:auto}
 .mp-import-preview li{overflow-wrap:anywhere;color:var(--mp-ink)}
 .mp-import-preview li label{padding:12px 14px;background:#fff}
 .mp-import-preview li label:has(input:checked){background:#f6f7ff;box-shadow:inset 3px 0 var(--mp-accent)}

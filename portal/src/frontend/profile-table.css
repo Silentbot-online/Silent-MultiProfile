@@ -160,3 +160,43 @@
 
 .shell .pt-name .pt-check-link{display:inline-flex;align-items:center;min-height:28px;font-size:12px;color:#373d9c;text-underline-offset:3px;font-weight:630}
 @media(max-width:800px){.shell .pt-name .pt-check-link{min-height:40px}}
+
+/* Keep the batch scope independent of the 50-row viewport. */
+.pt-panel #pt-bulk-panel{scroll-margin-block-start:16px}
+.pt-panel :is(.pt-select-bar,.pt-pages,#pt-review>div){
+  display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:10px 16px;
+  background:white;border-bottom:1px solid var(--pt-edge)
+}
+.pt-panel .pt-select-bar span,.pt-panel .pt-pages span{
+  color:#334266;font-size:13px;font-weight:640;font-variant-numeric:tabular-nums;overflow-wrap:anywhere
+}
+.pt-panel .pt-select-bar span{margin-right:auto}
+.pt-panel .pt-select-bar small{color:#724612;font-size:12px}
+.pt-panel :is(.pt-select-bar,.pt-pages,#pt-review) button{
+  padding:8px 12px;min-height:38px;border-radius:9px;background:#f5f7ff;
+  color:#343e91;border:1px solid #d7def1;font-size:13px;font-weight:650;overflow-wrap:anywhere
+}
+.pt-panel :is(.pt-select-bar,.pt-pages,#pt-review) button:enabled:hover{background:#e2e7ff}
+.pt-panel :is(.pt-batch,.pt-select-bar,.pt-pages) button:disabled,.pt-panel [data-pt-pick]:disabled{cursor:not-allowed;opacity:.56}
+.pt-panel .pt-pages{justify-content:center;padding-block:8px}
+.pt-panel .pt-pages span{margin-inline:8px;text-align:center}
+.pt-panel .pt-pages-bottom{border-bottom:0}
+.pt-panel #pt-review{color:#293772;background:#f5f7ff;padding:16px;border-bottom:1px solid var(--pt-edge);overflow-wrap:anywhere}
+.pt-panel #pt-review>div{padding:0;background:none;border:0}
+.pt-panel #pt-review button[id$="-apply"]{background:#3e4ea9;color:#fff;border-color:#3e4ea9}
+.pt-panel #pt-review button[id$="-apply"]:hover{background:#303d92}
+.pt-panel .pt-review-list{
+  background:white;border:1px solid var(--pt-edge);border-radius:10px;
+  max-height:180px;overflow:auto;list-style:none;padding:0;margin:10px 0;color:#283556;font-size:13px
+}
+.pt-panel .pt-review-list li{overflow-wrap:anywhere;padding:7px 12px}
+.pt-panel .pt-review-list li+li{border-top:1px solid var(--pt-edge)}
+.pt-panel .pt-review-list strong{color:#424ba6;font-size:12px;margin-right:6px}
+@container(max-width:740px){
+  .pt-panel :is(.pt-select-bar,.pt-pages,#pt-review) button{min-height:44px;flex:1 1 auto}
+  .pt-panel :is(.pt-select-bar,.pt-pages){padding:10px;gap:6px}
+  .pt-panel .pt-select-bar span,.pt-panel .pt-select-bar small{flex-basis:100%}
+  .pt-panel .pt-pages span{order:-1;flex-basis:100%}
+  .pt-panel .pt-batch button{white-space:normal}
+  .pt-panel #pt-review{padding:12px}
+}

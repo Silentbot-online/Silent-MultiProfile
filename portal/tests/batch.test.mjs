@@ -15,13 +15,13 @@ test('batch route accepts POST only and preserves existing numeric profile route
   assert.equal(isProfileRoute('/api/profiles/72/restore','POST'),true);
 });
 
-test('one to twenty rows use ordinary profile validation and retain input order',()=>{
+test('one to two hundred rows use ordinary profile validation and retain input order',()=>{
   assert.deepEqual(profileBatchData({profiles:[example]}),[profileData(example)]);
-  const profiles=Array.from({length:20},(_,i)=>({name:'Team '+i,notes:'\u09ac'.repeat(2000)}));
+  const profiles=Array.from({length:200},(_,i)=>({name:'Team '+i,notes:'\u09ac'.repeat(2000)}));
   assert.deepEqual(profileBatchData({profiles}),profiles.map(profileData));
   for(const invalid of [undefined,null,[],{},'text',{profiles:example},{profiles:[]},{profiles:[...profiles,example]},
     {profiles:[example],user_id:1},{profiles:[example],cookies:[]}]){
-    assert.throws(()=>profileBatchData(invalid),/1 to 20/);
+    assert.throws(()=>profileBatchData(invalid),/1 to 200/);
   }
 });
 

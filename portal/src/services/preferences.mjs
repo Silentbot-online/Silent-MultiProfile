@@ -6,7 +6,7 @@ export const defaultPreferences=Object.freeze({
   density:'comfortable',motion:'system',showTools:true,protectExports:false,profileReview:true,fileCheck:true
 });
 const fields=Object.keys(defaultPreferences);
-const starts=['overview','profiles','devices','browsers','account','activity','settings'];
+const starts=['overview','profiles','devices','browsers','team','account','activity','settings'];
 const orders=['updated_at:down','updated_at:up','created_at:down','created_at:up','name:up','name:down'];
 const exact=(value,keys)=>!!value&&typeof value==='object'&&!Array.isArray(value)&&
   Object.keys(value).length===keys.length&&keys.every(key=>Object.hasOwn(value,key));
