@@ -4,11 +4,10 @@ on:
     branches: ['release/portal-devices-1.1.0']
     paths:
       - 'Silent-MultiProfile-Browsers-Source.zip'
-      - '.github/workflows/verify-browser-setup.yml'
 permissions:
   contents: read
 env:
-  SOURCE_SHA: 87e068f45b63f0eeed97f457cafe0ad59ed1a7c59ab43ac0e5d973443ab53136
+  SOURCE_SHA: f1b8694a73b2c596659f4fd74c6edc43d6363496b2b432165461ff12f971aba4
 jobs:
   web:
     runs-on: ubuntu-latest
