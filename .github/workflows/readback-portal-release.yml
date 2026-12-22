@@ -1,0 +1,57 @@
+name: Verify deployed MultiProfile 1.1.0
+on:
+  push:
+    branches: ['release/portal-devices-1.1.0']
+    paths:
+      - 'MultiProfile-1.1.0-Windows-Setup-Hostinger.zip'
+      - '.github/workflows/readback-portal-release.yml'
+permissions:
+  contents: read
+jobs:
+  live:
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22.24.0'
+      - name: Verify the packaged build against both archived and tracked sources
+        run: |
+          sha256sum -c WINDOWS-SETUP-SHA256SUMS.txt
+          python3 - <<'PY'
+          from pathlib import Path
+          from zipfile import ZipFile
+          with ZipFile('Silent-MultiProfile-Windows-Setup-Source.zip') as source, ZipFile('MultiProfile-1.1.0-Windows-Setup-Hostinger.zip') as release:
+              assert source.testzip() is None and release.testzip() is None
+              prefix = 'Silent-MultiProfile-Production/'
+              for path in Path('portal').rglob('*'):
+                  if path.is_file():
+                      assert path.read_bytes() == source.read(prefix + path.relative_to('portal').as_posix()), path
+              for name in release.namelist():
+                  assert release.read(name) == source.read(prefix + name), name
+              print('PASS all tracked portal sources and', len(release.namelist()), 'deployment files')
+          PY
+      - name: Check production pages, status, API, authorization and exact downloads
+        working-directory: portal
+        env:
+          SMOKE_BASE_URL: https://multiprofile.silentbot.online
+          SMOKE_EXPECT_DEGRADED: '0'
+        run: node scripts/smoke.mjs
+  windows-downloads:
+    runs-on: windows-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22.24.0'
+      - name: Verify the hosted files, companion readiness and local browser data tests
+        working-directory: portal
+        shell: powershell
+        run: |
+          & .\release-tools\windows-check.ps1

@@ -1,0 +1,169 @@
+name: Verify Silent MultiProfile setup and portal
+on:
+  push:
+    branches: ['release/**']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Compile companion and setup from this revision
+        shell: pwsh
+        run: |
+          & ./windows/build.ps1
+          $launcher = (Resolve-Path './windows/dist/Silent-MultiProfile-Windows.exe').Path
+          & ./windows/setup/build.ps1 -LauncherPath $launcher -OutputDirectory (Join-Path $PWD 'windows/dist')
+          python release-tools/windows-downloads.py --setup windows/dist/Silent-MultiProfile-Setup-1.1.0.exe
+      - name: Launch single-file app, exercise WebView2 and verify the package catalog
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $dir = Join-Path $env:RUNNER_TEMP 'SingleFile'
+          New-Item -Type Directory -Path $dir | Out-Null
+          $exe = Join-Path $dir 'Silent-MultiProfile-Windows.exe'
+          Copy-Item -LiteralPath './windows/dist/Silent-MultiProfile-Windows.exe' -Destination $exe
+          function Test-DesktopAction([string[]]$Parameters){
+            $out=Join-Path $dir 'report.txt'
+            $err=Join-Path $dir 'issues.txt'
+            $proc=Start-Process -FilePath $exe -WorkingDirectory $dir -WindowStyle Normal -ArgumentList $Parameters -RedirectStandardOutput $out -RedirectStandardError $err -PassThru
+            if(!$proc.WaitForExit(150000)){throw "Test timed out: $Parameters"}
+            Get-Content -LiteralPath $out | ForEach-Object { Write-Host $_ }
+            if($proc.ExitCode -ne 0){
+              Get-Content -LiteralPath $err | Select-Object -First 6
+              throw "Test failed: $Parameters, code $($proc.ExitCode)"
+            }
+          }
+          Test-DesktopAction @('--test-shell')
+          winget source export winget --disable-interactivity
+          foreach($name in @('Chrome','Edge','Firefox','Brave','Opera','WebView2')){
+            Test-DesktopAction @('--check-packages',$name)
+            Write-Host "PASS verified app WinGet query $name"
+          }
+      - name: Verify all download digests
+        shell: powershell
+        run: |
+          $manifest = Get-Content -Raw -LiteralPath downloads/manifest.json | ConvertFrom-Json
+          if ($manifest.files.Count -ne 3) { throw 'Expected three download files' }
+          foreach ($file in $manifest.files) {
+            $path = Join-Path downloads $file.file
+            if ((Get-Item -LiteralPath $path).Length -ne $file.bytes -or (Get-FileHash -LiteralPath $path).Hash -ne $file.sha256) { throw 'Download mismatch' }
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-downloads
+          path: downloads/
+          if-no-files-found: error
+          retention-days: 14
+  installer:
+    needs: windows
+    runs-on: windows-latest
+    timeout-minutes: 9
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [clean, upgrade]
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v5
+        with:
+          name: windows-downloads
+          path: downloads
+      - name: Check out original setup for same-version upgrade
+        if: matrix.mode == 'upgrade'
+        uses: actions/checkout@v6
+        with:
+          repository: Silentbot-online/Silent-MultiProfile
+          ref: ba958615dd3b8cabdf7bbfb12aa466323edd1fa0
+          path: baseline
+          sparse-checkout: portal/downloads
+          persist-credentials: false
+      - name: Test install, first launch, repair and uninstall
+        shell: powershell
+        run: |
+          $manifest = Get-Content -Raw -LiteralPath downloads/manifest.json | ConvertFrom-Json
+          $installer = (Resolve-Path './downloads/Silent-MultiProfile-Setup-1.1.0.exe').Path
+          $options = @{ Installer = $installer; ExpectedLauncherHash = $manifest.launcherSha256 }
+          if ('${{ matrix.mode }}' -eq 'upgrade') {
+            $options.PreviousInstaller = Join-Path $env:GITHUB_WORKSPACE 'baseline/portal/downloads/Silent-MultiProfile-Setup-1.1.0.exe'
+          }
+          & ./windows/setup/ci-install.ps1 @options
+  browsers:
+    needs: windows
+    runs-on: windows-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [Chrome, Edge, Firefox, Brave, Opera]
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v5
+        with:
+          name: windows-downloads
+          path: downloads
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22.24.0
+      - name: Open a local fixture through the packaged companion
+        shell: pwsh
+        run: |
+          & ./release-tools/test-browsers.ps1 -Browser '${{ matrix.browser }}'
+  portal:
+    needs: windows
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v5
+        with:
+          name: windows-downloads
+          path: downloads
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22.24.0
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Clean installation, build and regression tests
+        run: |
+          npm ci --ignore-scripts --no-fund
+          npm run check:deps
+          npm run check
+          node release-tools/check-views.mjs
+          python3 release-tools/package.py
+      - name: Test account, recovery, layout and download flows in Chrome
+        env:
+          PORTAL_RUNNER_TYPE: ${{ runner.environment }}
+          SMP_BROWSER_MYSQL: '1'
+        run: |
+          python3 -m pip install playwright==1.59.0
+          sudo systemctl start mysql.service
+          node release-tools/browser-ci.mjs
+      - name: Audit runtime packages
+        run: npm audit --omit=dev --audit-level=high
+      - name: Compare source, bundle and Hostinger files
+        run: |
+          python3 release-tools/export-source.py
+          mkdir -p release
+          cp ../MultiProfile-1.1.0-Browser-Center-Hostinger.zip ../Silent-MultiProfile-Browser-Center-Source.zip ../BROWSER-CENTER-SHA256SUMS.txt release/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web-source
+          if-no-files-found: error
+          retention-days: 14
+          path: release/

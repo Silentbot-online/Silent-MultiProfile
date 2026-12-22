@@ -1,0 +1,5 @@
+3e96c5c5b5e45a6fe8cd6388c7e566daac9cca03c379e3987babc5676fa32252  Silent-MultiProfile-Windows-Setup-Source.zip
+1bc22fd45c0f4556de877929a9e2eef758f113899fa8f3723395206515bf5c3e  MultiProfile-1.1.0-Windows-Setup-Hostinger.zip
+ebff05514224ac9376cc677244abfab9680c943671bc1a51058c041b80e98f40  portal/downloads/portal-windows-source-1.1.0.zip
+f499783a4ee871b0c2f5573cdf55efd7997c4d1baac7fc08272601c90d6b866f  portal/downloads/portal-windows-preview-1.1.0.zip
+52d5e0bab0b0162089e2635912747616705ae89e09b8985047feb862ccf2ebb7  portal/downloads/Silent-MultiProfile-Setup-1.1.0.exe

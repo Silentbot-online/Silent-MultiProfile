@@ -1,0 +1,140 @@
+function overview(){
+  const focus=profileFor(sessionHere());
+  return `<section class="hero"><div><p class="eyebrow">${focus?'Selected on this device':'Workspace overview'}</p><h2>${focus?esc(focus.name):'Welcome, '+esc(me.name)+'.'}</h2><p>${focus?esc(focus.homepage||'Edit this profile to add a homepage.'):'Your account is connected. Keep your workspace profiles organized and review your account securely from anywhere.'}</p></div>
+    <div class="actions">${focus?openLink(focus)+button('edit','Edit profile',focus.id):button('new','Create profile '+svg('right'),'','primary')}</div></section>
+    <div class="grid quick">${[['profiles','Profiles',profiles.length],['devices','Signed-in browsers',devices.length],['account','Account',me.role==='admin'?'Admin':'Verified']].map(([id,title,value])=>`<a href="${route(id)}" data-nav="${id}" class="card"><span>${svg(id)}${title}</span><strong>${value}</strong>${svg('right')}</a>`).join('')}</div>${profileList()}`;
+}
+
+function deviceList(){
+  return `<div class="section"><h2>Signed-in browsers (${devices.length})</h2>${button('refresh',svg('refresh')+' Refresh')}</div>
+    <p class="hint">Assign a profile to any of your active sessions. The short ID identifies a sign-in and changes when you sign in again. Each row represents one sign-in. Browser and platform labels are estimates. Last active updates about every two minutes while you use the portal.</p>
+    <div class="table">${devices.map(d=>{
+      const profile=profileFor(d),title=d.browser+' on '+d.system;
+      return `<article class="row device ${d.current?'selected-row':''}"><div class="identity"><span class="glyph">${svg(d.kind.toLowerCase())}</span>
+        <div><div class="row-title">${esc(d.label||title)} ${d.current?'<span class="tag current">This device</span>':''}</div>
+        <div class="row-sub"><span class="record-id">${deviceID(d)}</span> · ${esc(d.label?title+' · ':'')}${esc(d.kind)} · ${esc(profile?.name||'No profile selected')}</div>
+        <div class="row-sub">Signed in ${localTime(d.signedIn)} · Last active ${localTime(d.lastActive)} · Expires ${localTime(d.expires)}</div>
+        ${pinForm(d)}<details><summary>Rename device</summary><form class="actions" data-form="rename" data-id="${esc(d.id)}"><input class="field" aria-label="Device name" value="${esc(d.label)}" placeholder="Device name" name="label" maxlength="48"><button class="btn">Save name</button></form></details></div></div>
+        <div class="actions">${d.current?button('logout','Sign out here'):confirmButton('revoke',d.id,'Sign out','End this session?')}</div></article>`;
+    }).join('')}</div>
+    ${devices.length>1?`<div class="section">${confirmButton('others','all','Sign out other devices','Keep only this browser signed in?')}</div>`:''}
+    <section class="card install"><h2>${svg('phone')} Add to home screen</h2>
+    <p>On an iPhone or iPad, open this portal in Safari and choose Share → Add to Home Screen. In Android Chrome, open the browser menu and choose Add to Home screen or Install app if available.</p>
+    <p>Use your verified account on each device. Profiles sync through your account. Cookies and browser history stay in each browser.</p></section>`;
+}
+function account(){
+  return `<div class="account-grid"><section class="card"><h2>Account details</h2><p class="hint">Account A-${Number(me.id)} · ${esc(me.email)} · ${me.role==='admin'?'Administrator':'Member'}</p>
+    <form class="form" data-form="account"><label>Display name<input class="field" name="name" autocomplete="name" required minlength="2" maxlength="120" value="${esc(me.name)}"></label><button class="btn">Save changes</button></form>
+    <hr class="divider"><h2>Account access</h2><div class="links">${linkTo('devices','Manage devices') }${linkTo('browsers','Browser setup and downloads')}${linkTo('activity','Recent activity')}</div>${button('logout','Sign out of this session')}</section>
+    <section class="card"><h2>Change password</h2><p class="hint">Use 12 or more characters, up to 72 UTF-8 bytes. Changing your password signs you out everywhere.</p>
+    <form class="form" data-form="password"><input type="hidden" autocomplete="username" value="${esc(me.email)}">
+    <label>Current password<input class="field" name="currentPassword" type="password" maxlength="256" autocomplete="current-password" required></label>
+    <label>New password<input class="field" name="password" type="password" minlength="12" maxlength="72" autocomplete="new-password" required></label>
+    <label>Confirm new password<input class="field" name="confirmation" type="password" minlength="12" maxlength="72" autocomplete="new-password" required></label>
+    ${mfaPasswordField()}<button class="btn">Change password</button></form><p class="hint"><a href="/forgot-password">Forgot password?</a></p></section>${mfaSettings()}</div>`;
+}
+const eventLabels={'terms.accepted.2026-12-22':'Accepted Terms of Service and acknowledged Privacy Policy (22 Dec 2026)','account.login':'Signed in','account.logout':'Signed out','account.created':'Account created','account.verified':'Email verified','account.name_changed':'Display name changed','account.password_changed':'Password changed','account.password_reset':'Password reset','device.revoked':'Signed out a device','device.revoked_others':'Signed out other devices','device.renamed':'Device renamed','profile.created':'Profile created','profile.updated':'Profile updated','profile.archived':'Profile archived','profile.restored':'Profile restored','profile.selected':'Profile selected','profile.deselected':'Profile deselected'};
+const quickDevices=[
+  ['Windows PC','desktop','Windows','Chrome'],['Windows laptop','laptop','Windows','Edge'],
+  ['MacBook','laptop','MacOS','Safari'],['Linux desktop','desktop','Linux','Firefox'],
+  ['Android phone','phone','Android','Chrome'],['Android tablet','tablet','Android','Samsung Internet'],
+  ['iPhone','phone','iOS','Safari'],['iPad','tablet','iOS','Safari'],
+  ['Chromebook','laptop','ChromeOS','Chrome']
+];
+function showModal(profile=null,initialPreset=null){
+  const bg=document.createElement('div');
+  bg.className='card profile-editor mp-edit';
+  const here=sessionHere();
+  const selector=(title,key,items,initial)=>{
+    const value=profile?.[key]||initial;
+    return `<label>${title}<select class="field" name="${key}">${profile&&!items.includes(value)?'<option value="">Keep existing</option>':''}${options(items,value)}</select></label>`;
+  };
+  bg.innerHTML=profileEditorMarkup(profile,here,selector);
+  const slot=document.getElementById('editor');
+  if(slot)slot.replaceChildren(bg);else document.body.appendChild(bg);
+  bg.querySelector('#cancel-modal').onclick=()=>bg.remove();
+  const form=bg.querySelector('#profile-form');
+  if(slot){
+    form.elements.name.focus();
+    const {browser,os,device_type}=form.elements;
+    const markPreset=()=>{
+      for(const button of bg.querySelectorAll('[data-preset]')){
+        const [,kind,system,brand]=quickDevices[Number(button.dataset.preset)];
+        const chosen=kind===device_type.value&&system===os.value&&brand===browser.value;
+        button.setAttribute('aria-pressed',String(chosen));
+      }
+    };
+    const update=()=>{
+      markPreset();
+      const source=browserSource(browser.value,os.value);
+      const tip=bg.querySelector('#recommend');
+      tip.innerHTML=source?publisherGuideButton(browser.value,os.value)+'<span>Install on the target device.</span>':'<span>Check availability before saving this browser and platform combination.</span>';
+      if(device_type.value==='phone'||device_type.value==='tablet')tip.innerHTML+=' <a class="setup-link" rel="noopener" href="/downloads#emulators">Mobile setup</a>';
+    };
+    const syncBrowsers=(preserve=false)=>{
+      const valid=browsers.filter(item=>browserSource(item,os.value));
+      const keep=preserve&&profile&&(!profile.browser||!valid.includes(profile.browser));
+      const chosen=keep?'':valid.includes(browser.value)?browser.value:os.value==='iOS'||os.value==='MacOS'?'Safari':'Chrome';
+      browser.innerHTML=(keep?'<option selected value="">Keep existing preference</option>':'')+options(valid,chosen);update();
+    };
+    device_type.onchange=()=>{
+      const mobile=['tablet','phone'].includes(device_type.value);
+      if(mobile&&!['Android','iOS'].includes(os.value))os.value='Android';
+      else if(!mobile&&['Android','iOS'].includes(os.value))os.value='Windows';
+      syncBrowsers();
+    };
+    os.onchange=()=>{
+      if(['iOS','Android'].includes(os.value)&&!['phone','tablet'].includes(device_type.value))device_type.value='phone';
+      else if(!['iOS','Android'].includes(os.value)&&['phone','tablet'].includes(device_type.value))device_type.value='desktop';
+      syncBrowsers();
+    };
+    bg.querySelectorAll('[data-preset]').forEach(btn=>btn.onclick=()=>{
+      const [,kind,system,brand]=quickDevices[Number(btn.dataset.preset)];
+      device_type.value=kind;os.value=system;
+      syncBrowsers();browser.value=brand;update();
+    });
+    browser.onchange=update;
+    if(!profile)os.onchange();else syncBrowsers(true);
+    if(!profile&&Number.isInteger(initialPreset)&&quickDevices[initialPreset]){
+      bg.querySelector('[data-preset="'+initialPreset+'"]').click();
+    }
+    bindProfileEditor(bg,form,profile,syncBrowsers,update);
+    bg.scrollIntoView({block:'nearest'});
+  }
+  form.addEventListener('submit',async e=>{
+    e.preventDefault();const save=e.target.querySelector('[type=submit]');
+    if(save.disabled)return;
+    const openAfter=e.submitter?.id==='save-open';
+    if(openAfter&&(!desktopPortal()||form.elements.homepage.value.trim())&&!safeHome(form.elements.homepage.value.trim())){
+      bg.querySelector('#modal-error').textContent='Enter an HTTP or HTTPS homepage to open after saving.';
+      form.elements.homepage.focus();return;
+    }
+    save.disabled=true;
+    if(slot)for(const item of bg.querySelectorAll('button'))item.disabled=true;
+    const f=new FormData(e.target),body={};
+    for(const key of ['name','homepage','notes','os','browser','device_type'])if(f.get(key)||key==='name')body[key]=f.get(key);
+    try{
+      const result=await api(profile?'/api/profiles/'+profile.id:'/api/profiles',{method:profile?'PUT':'POST',body});
+      bg.remove();queryText=deviceFilter='';archiveMode=false;
+      profileTableState.os=profileTableState.tag='';
+      profileTableState.checked.clear();profileTableState.confirm=false;
+      const id=Number(result.id),target=f.get('assignTo');
+      if(target){
+        try{await assignProfile(target,id);}
+        catch(e){
+          if(!me)return flash(e.message,true);
+          const warning='Profile '+profileID(id)+' is saved. Assignment failed. '+e.message;
+          await loadView();if(me)failure(Error(warning));return;
+        }
+      }
+      if(openAfter&&!desktopPortal()){location.assign(safeHome(body.homepage.trim()));return;}
+      await loadView('Profile '+profileID(id)+(target?' saved and assigned.':' saved.'));
+      if(openAfter&&desktopPortal()&&e.isTrusted&&me&&!error)await openDesktopProfile(id);
+    }catch(ex){
+      if(!me){bg.remove();return flash(ex.message,true);}
+      if(slot)for(const item of bg.querySelectorAll('button'))item.disabled=false;
+      save.disabled=false;bg.querySelector('#modal-error').textContent=ex.message;
+    }
+  });
+}
+

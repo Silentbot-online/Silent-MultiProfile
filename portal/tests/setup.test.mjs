@@ -1,0 +1,147 @@
+import {readFile,writeFile,mkdtemp,unlink,rmdir} from 'node:fs/promises';
+import {join} from 'node:path';
+import {tmpdir} from 'node:os';
+import {pathToFileURL} from 'node:url';
+import {runInNewContext} from 'node:vm';
+import {getRelease,readPackages} from '../src/services/releases.mjs';
+import test from 'node:test';
+import assert from 'node:assert/strict';
+const bundle=await readFile(new URL('../dist/app.js',import.meta.url),'utf8');
+const view=code=>runInNewContext(bundle+'\n'+code,{URL,URLSearchParams,document:{getElementById:()=>null},location:{pathname:'/',search:'',hash:''}});
+test('device presets have a supported browser and vendor link',()=>{
+  assert.equal(view('quickDevices.length'),9);
+  assert.equal(view('quickDevices.every(([,kind,os,browser])=>deviceTypes.includes(kind)&&platforms.includes(os)&&browsers.includes(browser)&&browserSource(browser,os).url.startsWith("https://"))'),true);
+  assert.equal(view('browserSource("Safari","Windows")'),null);
+  assert.equal(view('browserSource("Samsung Internet","Android").url.startsWith("https://play.google.com/")'),true);
+  assert.equal(view('browserSource("toString","Android")'),null);
+});
+test('session picker distinguishes active devices, escapes input and shows the assigned profile',()=>{
+  const page=view(`profiles=[{id:52,name:'<Testing>',browser:'Edge',os:'Windows',device_type:'desktop'}];
+  devices=[{id:'smp:7c2bd96a-bbee-4455-9888-abc12345ffff',label:'Local',profileId:52,current:true},{id:'smp:6fe27131-27ab-4015-9909-aacc22ff082a',label:'<Phone>',current:false}];
+  setupPage()`);
+  for(const value of ['P-0052','S-7C2BD96A','S-6FE27131','&lt;Testing&gt;','&lt;Phone&gt;','/downloads#launcher','Assign profile'])assert.ok(page.includes(value),value);
+  assert.ok(!page.includes('<Phone>'));
+  assert.match(view('profiles=[{id:34,name:"Saved",browser:"Firefox"}];pinForm({id:"smp:12345678",profileId:34})'),/value="34" selected/);
+});
+test('release service rejects files with incorrect digest and missing entries',async()=>{
+  const dir=await mkdtemp(join(tmpdir(),'mp-artifact-'));
+  const file='portal-windows-source-1.1.0.zip';
+  const manifest=join(dir,'manifest.json');
+  const bytes=await readFile(new URL('../downloads/'+file,import.meta.url));
+  try{
+    await writeFile(manifest,JSON.stringify({version:'1.1.0',files:[{file,bytes:bytes.length,sha256:'0'.repeat(64)}]}));
+    await writeFile(join(dir,file),bytes);
+    assert.deepEqual(await readPackages(new URL('./',pathToFileURL(manifest))),[]);
+  }finally{await unlink(manifest);await unlink(join(dir,file));await rmdir(dir);}
+});
+test('Windows setup must be a PE executable even when a ZIP digest matches',async()=>{
+  const dir=await mkdtemp(join(tmpdir(),'mp-setup-check-'));
+  const file='Silent-MultiProfile-Setup-1.1.0.exe';
+  const manifest=join(dir,'manifest.json');
+  const source=(await readPackages()).find(item=>item.meta.kind==='windows-source');
+  try{
+    await writeFile(join(dir,file),source.data);
+    await writeFile(manifest,JSON.stringify({version:'1.1.0',files:[{file,bytes:source.meta.bytes,sha256:source.meta.sha256}]}));
+    assert.deepEqual(await readPackages(new URL('./',pathToFileURL(manifest))),[]);
+  }finally{await unlink(manifest);await unlink(join(dir,file));await rmdir(dir);}
+});
+test('downloads display setup first with source, portable copy and per-file checksums',async()=>{
+  const release=await getRelease();
+  const render=files=>view('downloadPanel('+JSON.stringify({...release,files})+')');
+  const page=render(release.files.slice().reverse());
+  assert.match(page,/Download setup[\s\S]*Portable ZIP[\s\S]*Download source/);
+  assert.match(page,/unsigned/);
+  assert.match(page,/Start menu/);
+  for(const file of release.files){
+    assert.ok(page.includes('download href="'+file.url+'"'));
+    assert.ok(page.includes(file.sha256));
+  }
+  const portableOnly=render(release.files.filter(x=>x.kind==='windows-preview'));
+  assert.match(portableOnly,/Portable ZIP/);
+  assert.doesNotMatch(portableOnly,/Download setup|Start menu|Download source/);
+  assert.doesNotMatch(render([]),/download href=|Download setup|Portable ZIP/);
+});
+test('empty device and profile selections cannot trigger an installation or launch',()=>{
+  const markup=view('setupPage()');
+  assert.ok(markup.includes('Create a profile'));
+  assert.ok(!markup.includes('data-form="assign"'));
+  assert.doesNotMatch(markup,/file:\/\/|javascript:|\/api\/system\//);
+});
+
+test('official directory covers publisher platforms with per-browser update guidance',()=>{
+  const expected={Windows:6,MacOS:6,Linux:5,Android:6,iOS:6,ChromeOS:1};
+  for(const [system,count] of Object.entries(expected)){
+    const markup=view('catalog('+JSON.stringify(system)+')');
+    for(const id of ['browser-search','system-filter','vendor-grid','browser-count'])assert.ok(markup.includes('id="'+id+'"'));
+    assert.equal((markup.match(/data-browser=/g)||[]).length,count,system);
+    assert.equal((markup.match(/class="vendor-link browser-get" href="https:\/\//g)||[]).length,count,system);
+    assert.equal((markup.match(/class="vendor-link browser-help" href="https:\/\//g)||[]).length,count,system);
+    assert.equal((markup.match(/class="browser-update"/g)||[]).length,count,system);
+    assert.equal((markup.match(/class="setup-link browser-launcher"/g)||[]).length,system==='Windows'?5:0,system);
+    assert.doesNotMatch(markup,/undefined|javascript:|file:\/\//i);
+    assert.doesNotMatch(markup,/target="_blank"/);
+    for(const match of markup.matchAll(/<a [^>]*href="https:[^>]+>/g))assert.match(match[0],/rel="noopener noreferrer"/);
+  }
+  assert.match(view('catalogRows("Windows","Opera")'),/href="\/downloads#launcher"/);
+  assert.doesNotMatch(view('catalogRows("Windows","Samsung")'),/browser-launcher/);
+  assert.match(view('catalogRows("ChromeOS")'),/Check ChromeOS updates/);
+  assert.match(view('catalogRows("Linux","brave")'),/https:\/\/brave\.com\/linux\//);
+  assert.equal(view('browserSource("Samsung Internet","iOS")'),null);
+});
+test('Android and iOS use the correct store IDs and Safari uses Apple software updates',()=>{
+  const stores={
+    Chrome:['com.android.chrome','535886823'],Edge:['com.microsoft.emmx','1288723196'],
+    Firefox:['org.mozilla.firefox','989804926'],Brave:['com.brave.browser','1052879175'],
+    Opera:['com.opera.browser','1411869974'],'Samsung Internet':['com.sec.android.app.sbrowser',null]
+  };
+  for(const [name,[android,ios]] of Object.entries(stores)){
+    const call='browserSource('+JSON.stringify(name)+',';
+    const play=view(call+'"Android").url');
+    assert.equal(play,'https://play.google.com/store/apps/details?id='+android);
+    if(!ios)continue;
+    const appStore=new URL(view(call+'"iOS").url'));
+    assert.equal(appStore.origin,'https://apps.apple.com');
+    assert.ok(appStore.pathname.endsWith('/id'+ios));
+  }
+  assert.equal(view('browserSource("Safari","iOS").url'),'https://support.apple.com/en-us/102665');
+  assert.equal(view('browserSource("Safari","Android")'),null);
+  assert.equal(view('catalogMatches().length'),7);
+  assert.equal(view('catalogMatches("","  miCROsoft ")[0]'),'Edge');
+  assert.equal(view('catalogMatches("Android","samsung internet")[0]'),'Samsung Internet');
+  const noMatch=view('catalogRows("Android","<img>")');
+  assert.match(noMatch,/No browsers found/);
+  assert.match(noMatch,/id="browser-clear"/);
+  assert.doesNotMatch(noMatch,/<img>|data-browser=/);
+});
+
+test('portal links keep one window and desktop guides only expose supported installation choices',()=>{
+  assert.doesNotMatch(bundle,/target=["']_blank|window\.open\s*\(/);
+  const p='({id:12,name:"Alpha",homepage:"https://example.org/"})';
+  assert.match(view('openLink('+p+')'),/href="https:\/\/example.org\/" rel="noopener noreferrer" data-profile-home/);
+  const desktop=code=>view("globalThis.window={__SMP_DESKTOP__:true};location.origin='https://multiprofile.silentbot.online';"+code);
+  assert.match(desktop('openLink('+p+')'),/data-open-profile="12"/);
+  assert.doesNotMatch(desktop('openLink('+p+')'),/href=|https:\/\//);
+  const cards=desktop('catalog("Windows")');
+  assert.doesNotMatch(cards,/href="https:|data-native-setup=/);
+  for(const browser of ['Chrome','Edge','Opera','Brave','Firefox']){
+    assert.ok(cards.includes('data-install-guide="'+browser+'"'));
+    const steps=desktop('publisherGuide("'+browser+'","Windows")[1]');
+    assert.ok(steps.includes('data-native-setup="'+browser+'"'));
+    assert.match(steps,/WebView2/);
+  }
+  for(const args of ['"Safari","iOS"','"Samsung Internet","Windows"','"Chrome","Android"']){
+    assert.doesNotMatch(desktop('publisherGuide('+args+')[1]'),/data-native-setup|href=/);
+  }
+  assert.equal(view("globalThis.window={__SMP_DESKTOP__:true};location.origin='https://example.org';desktopPortal()"),false);
+});
+test('desktop profile messages identify a saved account and profile without passing private fields',()=>{
+  const encode=(homepage,id=12,owner=7)=>view('desktopProfileMessage('+JSON.stringify(owner)+','+
+    JSON.stringify({id,homepage,notes:'private note',name:'Private name'})+')');
+  assert.equal(encode('https://example.org'),'profile:7:12:https://example.org/');
+  assert.equal(encode(''),'profile:7:12:about:blank');
+  assert.equal(encode('',0),'');
+  assert.equal(encode('',4,-5),'');
+  for(const url of ['javascript:alert(1)','file:///tmp/test','https://x:y@example.org','https://example.org/?token=example','https://example.org/#reset=example']){
+    assert.equal(encode(url),'');
+  }
+});

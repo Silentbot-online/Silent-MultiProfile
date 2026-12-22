@@ -1,0 +1,94 @@
+
+> silent-multiprofile-web-portal@1.0.5 check
+> npm run build && npm run test:syntax && npm test
+
+
+> silent-multiprofile-web-portal@1.0.5 build
+> node scripts/build.mjs
+
+Web production build passed: dist/index.html, dist/app.js, dist/style.css
+
+> silent-multiprofile-web-portal@1.0.5 test:syntax
+> node scripts/check-syntax.mjs
+
+Syntax check passed for 16 JavaScript modules
+
+> silent-multiprofile-web-portal@1.0.5 test
+> node --test tests/*.test.mjs
+
+TAP version 13
+# Subtest: SMTP requires one matching sender and encrypted transport
+ok 1 - SMTP requires one matching sender and encrypted transport
+  ---
+  duration_ms: 2.3101
+  type: 'test'
+  ...
+# Subtest: schema preflight uses the existing tables without modifying them
+ok 2 - schema preflight uses the existing tables without modifying them
+  ---
+  duration_ms: 17.9128
+  type: 'test'
+  ...
+# Subtest: login and account flows are linked and support pasteable codes
+ok 3 - login and account flows are linked and support pasteable codes
+  ---
+  duration_ms: 35.0659
+  type: 'test'
+  ...
+# Subtest: actual HTTP app serves assets, never leaks backend and validates requests
+ok 4 - actual HTTP app serves assets, never leaks backend and validates requests
+  ---
+  duration_ms: 173.3963
+  type: 'test'
+  ...
+# Subtest: development origin fallback permits local requests and rejects foreign origins
+ok 5 - development origin fallback permits local requests and rejects foreign origins
+  ---
+  duration_ms: 13.3197
+  type: 'test'
+  ...
+# Subtest: password hashing rejects incorrect passwords
+ok 6 - password hashing rejects incorrect passwords
+  ---
+  duration_ms: 1569.5093
+  type: 'test'
+  ...
+# Subtest: strict domain and URL validation
+ok 7 - strict domain and URL validation
+  ---
+  duration_ms: 2.2051
+  type: 'test'
+  ...
+# Subtest: safe helpers
+ok 8 - safe helpers
+  ---
+  duration_ms: 0.3882
+  type: 'test'
+  ...
+# Subtest: expired authentication clears private UI state and returns to login
+ok 9 - expired authentication clears private UI state and returns to login
+  ---
+  duration_ms: 49.8665
+  type: 'test'
+  ...
+# Subtest: profile form rejects a second submission and recovers from an error
+ok 10 - profile form rejects a second submission and recovers from an error
+  ---
+  duration_ms: 4.0638
+  type: 'test'
+  ...
+# Subtest: new passwords exceeding bcrypt byte limit are rejected without truncation
+ok 11 - new passwords exceeding bcrypt byte limit are rejected without truncation
+  ---
+  duration_ms: 0.9596
+  type: 'test'
+  ...
+1..11
+# tests 11
+# suites 0
+# pass 11
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 1786.659

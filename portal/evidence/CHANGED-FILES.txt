@@ -1,0 +1,56 @@
+A	.gitattributes
+R094	.github/workflows/web-portal-ci.yml	.github/workflows/production.yml
+M	ARCHITECTURE.md
+A	CHANGELOG.md
+M	DEPLOYMENT.md
+M	README.md
+A	SECURITY.md
+A	database/migrations/001-check-existing.sql
+M	database/schema.sql
+A	database/seed.sql
+M	index.html
+M	package-lock.json
+M	package.json
+A	public/icon-192.png
+A	public/icon-512.png
+A	public/logo.svg
+A	public/manifest.json
+M	public/manifest.webmanifest
+A	public/silentbot.png
+A	public/touch-180.png
+A	release-tools/package.py
+M	scripts/build.mjs
+M	scripts/check-db.mjs
+M	scripts/check-release.mjs
+M	scripts/check-syntax.mjs
+D	src/app.js
+R075	server/app.mjs	src/backend/app.mjs
+R100	server/index.mjs	src/backend/index.mjs
+A	src/components/workspace.js
+R100	server/db.mjs	src/database/db.mjs
+R092	server/schema.mjs	src/database/schema.mjs
+A	src/frontend/app.js
+A	src/frontend/controller.js
+A	src/frontend/style.css
+R100	server/security.mjs	src/middleware/security.mjs
+A	src/pages/dashboard.js
+A	src/services/account.mjs
+A	src/services/devices.mjs
+R071	server/email.mjs	src/services/email.mjs
+A	src/services/profiles.mjs
+D	src/style.css
+A	tests/account.test.mjs
+M	tests/config.test.mjs
+M	tests/http.test.mjs
+A	tests/portal.test.mjs
+M	tests/security.test.mjs
+M	tests/session.test.mjs
+A	tests/smtp-capture.mjs
+A	tests/stage-entry.mjs
+A	tests/staging.mjs
+A	tsconfig.json
+A	vite.config.ts
+A	windows/Program.cs
+A	windows/README.md
+A	windows/build.ps1
+Additional release evidence under evidence/ and release-tools/check-views.mjs

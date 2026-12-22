@@ -1,0 +1,150 @@
+added 28 packages in 9s
+
+> silent-multiprofile-web-portal@1.1.0 check:deps
+> node scripts/check-release.mjs
+
+Locked runtime packages loaded
+
+> silent-multiprofile-web-portal@1.1.0 check
+> npm run typecheck && npm run build && npm run test:syntax && npm test
+
+
+> silent-multiprofile-web-portal@1.1.0 typecheck
+> tsc --noEmit
+
+
+> silent-multiprofile-web-portal@1.1.0 build
+> vite build && node scripts/build.mjs
+
+vite v6.4.6 building for production...
+transforming...
+✓ 3 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/index.html   8.55 kB │ gzip:  2.72 kB
+dist/style.css   25.60 kB │ gzip:  6.75 kB
+dist/app.js      35.82 kB │ gzip: 11.74 kB
+✓ built in 353ms
+Verified production assets
+
+> silent-multiprofile-web-portal@1.1.0 test:syntax
+> node scripts/check-syntax.mjs
+
+Syntax check passed for 27 JavaScript modules
+
+> silent-multiprofile-web-portal@1.1.0 test
+> node --test tests/*.test.mjs
+
+TAP version 13
+# Subtest: display names support Unicode, apostrophes and spaces without silent truncation
+ok 1 - display names support Unicode, apostrophes and spaces without silent truncation
+  ---
+  duration_ms: 8.7434
+  type: 'test'
+  ...
+# Subtest: password changes require current credentials and a distinct valid new password
+ok 2 - password changes require current credentials and a distinct valid new password
+  ---
+  duration_ms: 1.5522
+  type: 'test'
+  ...
+# Subtest: SMTP requires one matching sender and encrypted transport
+ok 3 - SMTP requires one matching sender and encrypted transport
+  ---
+  duration_ms: 6.2213
+  type: 'test'
+  ...
+# Subtest: schema preflight uses the existing tables without modifying them
+ok 4 - schema preflight uses the existing tables without modifying them
+  ---
+  duration_ms: 23.606
+  type: 'test'
+  ...
+# Subtest: login and account flows are linked and support pasteable codes
+ok 5 - login and account flows are linked and support pasteable codes
+  ---
+  duration_ms: 4.858
+  type: 'test'
+  ...
+# Subtest: actual HTTP app serves assets, never leaks backend and validates requests
+ok 6 - actual HTTP app serves assets, never leaks backend and validates requests
+  ---
+  duration_ms: 357.5718
+  type: 'test'
+  ...
+# Subtest: development origin fallback permits local requests and rejects foreign origins
+ok 7 - development origin fallback permits local requests and rejects foreign origins
+  ---
+  duration_ms: 20.0755
+  type: 'test'
+  ...
+# Subtest: mobile and desktop device summaries exclude private session state
+ok 8 - mobile and desktop device summaries exclude private session state
+  ---
+  duration_ms: 19.7786
+  type: 'test'
+  ...
+# Subtest: profile matching validates the platform, device and URL
+ok 9 - profile matching validates the platform, device and URL
+  ---
+  duration_ms: 3.1858
+  type: 'test'
+  ...
+# Subtest: landing page has four summary cards, six features and working account targets
+ok 10 - landing page has four summary cards, six features and working account targets
+  ---
+  duration_ms: 27.3781
+  type: 'test'
+  ...
+# Subtest: registration requires agreement and login exposes both policies
+ok 11 - registration requires agreement and login exposes both policies
+  ---
+  duration_ms: 2.6377
+  type: 'test'
+  ...
+# Subtest: password hashing rejects incorrect passwords
+ok 12 - password hashing rejects incorrect passwords
+  ---
+  duration_ms: 1894.9632
+  type: 'test'
+  ...
+# Subtest: strict domain and URL validation
+ok 13 - strict domain and URL validation
+  ---
+  duration_ms: 2.2696
+  type: 'test'
+  ...
+# Subtest: safe helpers
+ok 14 - safe helpers
+  ---
+  duration_ms: 0.4902
+  type: 'test'
+  ...
+# Subtest: expired authentication clears private UI state and returns to login
+ok 15 - expired authentication clears private UI state and returns to login
+  ---
+  duration_ms: 73.8527
+  type: 'test'
+  ...
+# Subtest: profile form rejects a second submission and recovers from an error
+ok 16 - profile form rejects a second submission and recovers from an error
+  ---
+  duration_ms: 12.5194
+  type: 'test'
+  ...
+# Subtest: new passwords exceeding bcrypt byte limit are rejected without truncation
+ok 17 - new passwords exceeding bcrypt byte limit are rejected without truncation
+  ---
+  duration_ms: 1.5914
+  type: 'test'
+  ...
+1..17
+# tests 17
+# suites 0
+# pass 17
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 2368.659
+60 753963 5cf22af651c0ad97646278d96cacc836c3bd3b9fa477665e8212a68345ead243

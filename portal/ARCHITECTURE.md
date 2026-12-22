@@ -1,0 +1,72 @@
+# Silent MultiProfile architecture
+
+The Node entry point is `src/backend/index.mjs`. The HTTP handler in `src/backend/app.mjs` routes JSON requests and serves an explicit list of Vite assets from `dist`. The browser UI comes from `src/frontend`, `src/pages` and `src/components`. Build with `npm run build` before starting the server.
+
+```mermaid
+flowchart TD
+    Browser[Mobile or desktop browser] -->|HTTPS| Portal[Portal and JSON API]
+    Portal -->|Prepared statements| DB[(MySQL)]
+    Portal -->|Verification and recovery| Mail[SMTP over TLS]
+    Mail --> Inbox[Account inbox]
+    Inbox -->|Single-use link| Browser
+```
+
+The public site includes /, /about, /contact, /privacy and /terms. Account pages include /login, /register, /forgot-password, /resend-verification, /verify-email and /reset-password. The /dashboard shell loads authenticated data for profiles, devices, account and activity. /dashboard/admin requires administrator access for its data.
+
+## HTTP interface
+
+JSON requests that change state require `Content-Type: application/json`. Use the HTTPS origin in `APP_URL`. Send the session cookie with authenticated requests. For authenticated changes, send the CSRF cookie and its matching `X-CSRF-Token` header. The UI includes `X-Portal-Account` after loading the account to detect cross-tab sign-in changes. Server authorization uses the session.
+
+| Method | Route | Input or result |
+| --- | --- | --- |
+| GET | /api/live | Process and release |
+| GET | /api/health | Database, schema, SMTP readiness |
+| POST | /api/register | name, email, password, agree=true |
+| POST | /api/verify | token |
+| POST | /api/resend-verification | email |
+| POST | /api/login | email, password, then code for MFA accounts |
+| POST | /api/forgot | email |
+| POST | /api/reset | token, password, plus an unused backup code if enrolled |
+| GET | /api/me | Signed-in account |
+| POST | /api/logout | End current session |
+| PUT | /api/account | name |
+| POST | /api/account/password | currentPassword, password. Signs out all sessions |
+| GET | /api/account/activity | Pages of 25 actions with category and cursor filters |
+| GET | /api/profiles | Active profiles. Use ?archived=1 for archived profiles |
+| POST | /api/profiles | Create an owned profile |
+| POST | /api/profiles/tags | Add or remove one hashtag from the notes of 1–20 active profiles belonging to this user |
+| PUT | /api/profiles/:id | Update an active profile |
+| DELETE | /api/profiles/:id | Archive and remove selection from active portal sessions |
+| POST | /api/profiles/:id/restore | Restore without automatically selecting |
+| GET | /api/devices | Active portal sessions, current session first |
+| PUT | /api/devices/:id | label, up to 48 characters. Empty label restores the default |
+| DELETE | /api/devices/:id | End one owned session |
+| DELETE | /api/devices/others | Keep current session and end all other portal sessions |
+| PUT | /api/devices/current/profile | profileId as a positive integer or null to clear |
+| GET | /api/admin/stats | Account and active profile totals, latest 30 audit actions |
+
+Use the exact device ID returned by the list. The API also accepts /api/sessions for /api/devices, the /api/auth/ prefix, and the aliases verify-email, forgot-password and reset-password.
+
+## Data and scope
+
+Profile input includes name, homepage, notes, browser, os and device_type. Use the supported choices in `src/services/profiles.mjs`. Name is required, with a maximum of 140 characters. Notes allow 2,000 characters. Use an HTTP or HTTPS homepage without embedded credentials. A profile stores preferences. Selecting it updates the current session only. The portal does not create browser containers, transfer cookies or control remote hardware.
+
+The account service uses users, roles, user_roles, sessions, email_verifications, password_resets, profiles, audit_logs and smp_portal_mfa_v1. The database checks live in `src/database/schema.mjs`. Device metadata uses the existing sessions.payload column. See SECURITY.md for storage limits and staging isolation.
+
+Registration requires agree=true or the HTML checkbox value on. Account creation, role mapping, verification proof, account event and terms.accepted.2026-12-22 are written in one transaction. Opening a policy link does not submit the form. Existing accounts are never marked as having accepted retroactively.
+
+## Browser and device setup
+
+The authenticated workspace at /dashboard/browsers pairs a profile with a session. PUT /api/devices/{sessionId}/profile accepts a profileId integer or null. The server validates CSRF, then checks the requesting session, active target and profile ownership under database locks. The target can be current or a session belonging to the signed-in account. The selected ID lives in the existing session payload and is loaded on refresh.
+
+GET /api/releases returns version and file metadata for /downloads. The service verifies filenames, sizes and SHA-256 against downloads/manifest.json before listing and serving the Windows setup executable, portable ZIP and Windows source ZIP. The portal never receives a workstation's list of installed applications. The Windows client reads the same profile and session API over HTTPS. Only the desktop user can initiate a browser or emulator launch.
+
+## Profile import
+
+POST /api/profiles/batch accepts a profiles array of 1 to 20 records. Only the six documented text fields are accepted. The server reads a maximum 384,000 bytes for this endpoint, validates the whole request, locks the authenticated account and session and writes profiles and their audit entries in one transaction. HTTP 201 returns ok, count and ids in input order. After an interrupted response, refresh and verify the list before retrying. The UI never imports browser sessions, credentials or fingerprint data.
+
+## Authenticator enrollment
+
+Use POST /api/account/mfa/setup with the current password. Save the returned secret and codes privately. POST /api/account/mfa/enable with the password and code to confirm. POST /api/account/mfa/disable requires the password and a fresh authenticator code or unused recovery code. All three endpoints require a current session, same-origin JSON and valid CSRF header. The user object returned by /api/me includes mfa and recoveryRemaining. HTTP 200 with requiresSecondFactor=true during login or reset is an intermediate challenge. It issues no session and does not complete the operation. Resubmit with the additional code.
+
+GET /api/account/activity supports category values all, security and profiles. Use the returned nextCursor for older entries. A cursor is resolved only inside the authenticated account.

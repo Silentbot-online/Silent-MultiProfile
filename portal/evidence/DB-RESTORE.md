@@ -1,0 +1,7 @@
+# Database rehearsal
+
+On 22 December 2026 at 05:12 UTC+06 a disposable Windows MariaDB 11.8.9 instance ran with networking disabled. A Node script invoked mariadbd.exe with --defaults-file=<isolated-config> --bootstrap --console on a separate data directory, never on the live service. The database/schema.sql SHA-256 was 6c6093c2dccf4a6f021b61df6cee0364d979fadc590ef8b69f645909f5404cb6.
+
+The script created a fresh randomly named QA database, applied schema.sql and seed.sql, checked the eight InnoDB tables and one user role, ran database/migrations/001-check-existing.sql and executed the two synthetic SQL files here. It reran compatibility and persistence checks, compressed the stopped data directory file by file, expanded it to another directory and compared the restored bytes. It pointed a second local configuration at the copy, reopened the engine and checked the expected rows. All these checks passed. A temporary change to a profile was rolled back and the original name persisted.
+
+The SQL files use MariaDB procedural assertions for the isolated bootstrap session. They exercise synthetic transactions and require a fresh empty fixture schema each run. Never use a populated schema for these assertions. The private cold data directory and local server configuration are excluded. Staging separately covered the application with the mysql2 driver. The Hostinger production snapshot was never restored.

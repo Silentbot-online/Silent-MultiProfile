@@ -1,0 +1,63 @@
+name: Verify browser setup and Windows preview
+on:
+  push:
+    branches: ['release/portal-devices-1.1.0']
+    paths:
+      - 'Silent-MultiProfile-Windows-Setup-Source.zip'
+      - 'BROWSER-SETUP.md'
+      - '.github/workflows/verify-browser-setup.yml'
+permissions:
+  contents: read
+env:
+  SOURCE_SHA: 3e96c5c5b5e45a6fe8cd6388c7e566daac9cca03c379e3987babc5676fa32252
+jobs:
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22.24.0
+      - name: Verify and extract source
+        run: |
+          echo "$SOURCE_SHA  Silent-MultiProfile-Windows-Setup-Source.zip" | sha256sum -c -
+          unzip -q Silent-MultiProfile-Windows-Setup-Source.zip -d verification
+      - name: Install, build, test and compare deployment payload
+        working-directory: verification/Silent-MultiProfile-Production
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm run check:deps
+          npm run check
+          node release-tools/check-views.mjs
+          python3 release-tools/package.py
+          python3 - <<'PY'
+          import zipfile, pathlib
+          with zipfile.ZipFile('../../Silent-MultiProfile-Windows-Setup-Source.zip') as src, zipfile.ZipFile('../MultiProfile-1.1.0-Windows-Setup-Hostinger.zip') as web:
+              for n in web.namelist():
+                  assert web.read(n)==src.read('Silent-MultiProfile-Production/'+n), n
+              print('All web package files match the release')
+          PY
+          npm audit --omit=dev --audit-level=high
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 9
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22.24.0
+      - name: Check published packages and local browser storage
+        env:
+          STAGING: ${{ startsWith(github.event.head_commit.message, 'Check staged') }}
+        shell: powershell
+        run: |
+          $src = 'Silent-MultiProfile-Windows-Setup-Source.zip'
+          if ((Get-FileHash -LiteralPath $src).Hash -ne $env:SOURCE_SHA) { throw 'Source checksum mismatch' }
+          Expand-Archive -LiteralPath $src -DestinationPath verification
+          Set-Location -LiteralPath 'verification\Silent-MultiProfile-Production'
+          & .\release-tools\windows-check.ps1 -Staging:($env:STAGING -eq 'true')

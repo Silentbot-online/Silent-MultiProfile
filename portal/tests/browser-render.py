@@ -1,0 +1,439 @@
+"""Run with python3 against a loopback portal or use node release-tools/browser-ci.mjs."""
+import base64
+import csv
+import hashlib
+import hmac
+import json
+import os
+import re
+import secrets
+import sys
+import time
+from email import message_from_bytes, policy
+from pathlib import Path
+from urllib.parse import urlsplit
+
+from playwright.sync_api import expect, sync_playwright
+
+base = os.getenv('PREVIEW_URL', 'http://127.0.0.1:3000').rstrip('/')
+origin = urlsplit(base)
+if (origin.scheme != 'http' or origin.hostname not in ('127.0.0.1', 'localhost', '::1')
+        or origin.username or origin.password or origin.path or origin.query or origin.fragment):
+    raise SystemExit('Use a loopback HTTP origin')
+manifest = json.loads((Path(__file__).resolve().parents[1] / 'downloads/manifest.json').read_text('utf8'))
+viewports = [('desktop', 1660, 891), ('tablet', 820, 1024), ('phone', 390, 844), ('small', 320, 640)]
+
+
+def layout(page):
+    sizes = page.evaluate("""() => {
+        const doc = document.documentElement
+        return [doc.scrollWidth, innerWidth, doc.scrollHeight, innerHeight]
+    }""")
+    width, visible, height, window_height = sizes
+    assert width <= visible + 1 and height >= window_height > 0, (urlsplit(page.url).path, sizes)
+
+
+def heading(page, label):
+    expect(page.get_by_role('heading', name=label, exact=True)).to_be_visible()
+    layout(page)
+
+
+def go(page, path):
+    response = page.goto(base + path, wait_until='domcontentloaded')
+    assert response and response.status == 200 and response.url == base + path, path
+
+
+def guide_round_trip(page, trigger, title, *, nested_firefox=False, escape=False):
+    original_url, original_title = page.url, page.title()
+    tabs = page.context.pages
+    root = page.locator('#root')
+    panel = page.locator('#smp-guide')
+    trigger.click()
+    expect(panel.locator('#smp-heading')).to_have_text(title)
+    expect(root).to_be_hidden()
+    assert root.evaluate('el => el.inert')
+    assert page.url == original_url and page.context.pages == tabs
+    layout(page)
+    if nested_firefox:
+        panel.locator('button[data-install-guide="Firefox"][data-platform="Windows"]').click()
+        expect(panel.locator('#smp-heading')).to_have_text('Mozilla Firefox for Windows')
+        expect(panel.get_by_role('heading', name='Updates', exact=True)).to_be_visible()
+        expect(panel.locator('[data-native-setup]')).to_have_count(0)
+        # Only inspect the publisher address, never leave this local test portal.
+        assert urlsplit(panel.locator('a.vendor-link').get_attribute('href')).hostname == 'www.firefox.com'
+        layout(page)
+    if escape:
+        page.keyboard.press('Escape')
+    else:
+        panel.locator('#smp-return').click()
+    expect(panel).to_have_count(0)
+    expect(root).to_be_visible()
+    assert not root.evaluate('el => el.inert')
+    expect(trigger).to_be_focused()
+    assert (page.url, page.title(), page.context.pages) == (original_url, original_title, tabs)
+    layout(page)
+
+
+def auth_test(page):
+    go(page, '/')
+    expect(page.locator('.landing-hero h1')).to_contain_text('Digital Identity Management')
+    layout(page)
+    for path in ('/about', '/contact', '/privacy', '/terms', '/login', '/register'):
+        expect(page.locator(f'.mast a[href="{path}"]').first).to_be_visible()
+    page.locator('.landing-hero a[href="/login"]').click()
+    heading(page, 'Welcome back')
+    expect(page.get_by_role('button', name='Sign in', exact=True)).to_be_visible()
+    expect(page.get_by_label('Email address')).to_be_visible()
+    expect(page.get_by_label('Password', exact=True)).to_be_visible()
+    for href in ('/privacy', '/terms'):
+        expect(page.locator(f'.access-legal a[href="{href}"]')).to_be_visible()
+    for label, title in [('Create an account', 'Create your account'),
+                         ('Forgot password?', 'Password recovery'),
+                         ('Resend verification', 'Email verification')]:
+        page.get_by_role('link', name=label, exact=True).click()
+        heading(page, title)
+        if label == 'Create an account':
+            agree = page.locator('[name="agree"]')
+            expect(agree).not_to_be_checked()
+            assert agree.evaluate('el => el.required && el.validity.valueMissing')
+            name = page.locator('#auth-form [name=name]')
+            email = page.locator('#auth-form [name=email]')
+            name.fill('Unsaved registration')
+            email.fill('draft@stage.invalid')
+            for path, legal_title in [('/terms', 'Terms of Service'), ('/privacy', 'Privacy Policy')]:
+                link = page.locator(f'.agree a[href="{path}"]')
+                expect(link).to_be_visible()
+                expect(link).to_have_attribute('rel', 'noopener')
+                guide_round_trip(page, link, legal_title, escape=path == '/privacy')
+                expect(name).to_have_value('Unsaved registration')
+                expect(email).to_have_value('draft@stage.invalid')
+                if path == '/terms':
+                    expect(agree).not_to_be_checked()
+                    agree.check()
+                else:
+                    expect(agree).to_be_checked()
+            assert agree.evaluate('el => el.checkValidity()')
+        page.get_by_role('link', name='Back to sign in', exact=True).click()
+        heading(page, 'Welcome back')
+    for path, title in [('/terms', 'Terms of Service'), ('/privacy', 'Privacy Policy'),
+                        ('/about', 'About Silent MultiProfile'), ('/contact', 'Contact & support')]:
+        go(page, path)
+        heading(page, title)
+        expect(page.get_by_role('link', name='Return to Homepage')).to_have_attribute('href', '/')
+
+
+def download_test(page):
+    go(page, '/downloads')
+    heading(page, 'Downloads & updates')
+    panel = page.locator('#launcher')
+    expect(panel).to_contain_text(re.compile(r'unsigned', re.I))
+    records = {f['file']: f for f in manifest['files']}
+    assert len(manifest['files']) == 3 and set(records) == {
+        'portal-windows-source-1.1.0.zip', 'portal-windows-preview-1.1.0.zip',
+        'Silent-MultiProfile-Setup-1.1.0.exe'}
+    response = page.request.get(base + '/api/releases')
+    assert response.ok
+    catalogue = response.json()
+    assert catalogue['version'] == manifest['version'] and len(catalogue['files']) == len(records)
+    for meta in catalogue['files']:
+        name = meta['file']
+        expected = records.pop(name)
+        assert all(meta[key] == expected[key] for key in ('bytes', 'sha256'))
+        assert urlsplit(meta['url']).path == '/downloads/' + name
+        link = panel.locator(f'a[href="{meta["url"]}"]')
+        expect(link).to_be_visible()
+        item = panel.locator('.download-item').filter(has=page.locator(f'a[href="{meta["url"]}"]'))
+        item.locator('summary').click()
+        expect(item.locator('code').last).to_have_text(expected['sha256'])
+        layout(page)
+        item.locator('summary').click()
+        with page.expect_download() as pending:
+            link.click()
+        download = pending.value
+        assert download.suggested_filename == name and download.failure() is None, name
+        data = download.path().read_bytes()
+        assert len(data) == expected['bytes'] and hashlib.sha256(data).hexdigest() == expected['sha256'], name
+        assert data.startswith(b'MZ' if name.endswith('.exe') else b'PK'), name
+        download.delete()
+    assert not records
+    layout(page)
+    page.locator('#system-filter').select_option('Windows')
+    expect(page.locator('#vendor-grid')).to_contain_text('Microsoft Edge')
+    page.locator('#system-filter').select_option('iOS')
+    expect(page.locator('#vendor-grid')).to_contain_text('Apple Safari')
+    layout(page)
+
+
+def directory_test(page):
+    system = page.locator('#system-filter')
+    search = page.locator('#browser-search')
+    cards = page.locator('.vendor[data-browser]')
+    for platform, count in [('Windows', 6), ('MacOS', 6), ('Linux', 5),
+                            ('Android', 6), ('iOS', 6), ('ChromeOS', 1), ('', 7)]:
+        system.select_option(value=platform)
+        expect(cards).to_have_count(count)
+        expect(cards.locator('a.browser-get')).to_have_count(count)
+        expect(cards.locator('a.browser-help')).to_have_count(count)
+        expect(page.locator('#browser-count')).to_have_text(f'{count} browser' + ('s' if count != 1 else ''))
+        for link in cards.locator('a.browser-get, a.browser-help').all():
+            assert urlsplit(link.get_attribute('href')).scheme == 'https'
+        if platform == 'Windows':
+            expect(cards.locator('a.browser-launcher')).to_have_count(5)
+        layout(page)
+    for name in ('Chrome', 'Edge', 'Firefox', 'Brave', 'Opera', 'Samsung Internet', 'Safari'):
+        search.fill(name.split()[0].lower())
+        expect(cards).to_have_count(1)
+        expect(cards).to_have_attribute('data-browser', name)
+        expect(cards.locator('a.browser-get')).to_be_visible()
+        cards.locator('.browser-update summary').click()
+        expect(cards.locator('a.browser-help')).to_be_visible()
+        layout(page)
+    system.select_option(value='Windows')
+    expect(cards).to_have_count(0)
+    page.locator('#browser-clear').click()
+    expect(search).to_have_value('')
+    expect(system).to_have_value('')
+    expect(cards).to_have_count(7)
+    system.select_option(value='Windows')
+    search.fill('firefox')
+    guide_round_trip(page, cards.locator('a.browser-launcher'), 'Windows browser setup', nested_firefox=True)
+    expect(system).to_have_value('Windows')
+    expect(search).to_have_value('firefox')
+    expect(cards).to_have_count(1)
+    expect(cards).to_have_attribute('data-browser', 'Firefox')
+    print('PASS single-window setup guide, nested publisher instructions and saved registration draft')
+
+
+def exported_profiles(page):
+    with page.expect_download() as pending:
+        page.locator('#pt-export').click()
+    download = pending.value
+    try:
+        assert download.suggested_filename.startswith('Silent-MultiProfile-profiles-')
+        assert download.suggested_filename.endswith('.csv') and download.failure() is None
+        with download.path().open('rb') as raw:
+            assert raw.read(3) == b'\xef\xbb\xbf'
+        with download.path().open(encoding='utf-8-sig', newline='') as stream:
+            reader = csv.DictReader(stream, strict=True)
+            assert reader.fieldnames == ['name', 'homepage', 'device_type', 'os', 'browser', 'notes']
+            return list(reader)
+    finally:
+        download.delete()
+
+
+def profile_organization_test(page, notes):
+    # A second profile with the same tag prefix catches substring matching.
+    page.locator('.pt-new').click()
+    form = page.locator('#profile-form')
+    form.locator('[name=name]').fill('Second workspace')
+    form.locator('[name=notes]').fill('Second #qa2')
+    form.locator('[name=os]').select_option(value='Linux')
+    form.locator('[name=browser]').select_option(value='Firefox')
+    form.get_by_role('button', name='Save profile', exact=True).click()
+    picks = page.locator('[data-pt-pick]')
+    scope = page.locator('#pt-export-scope')
+    tags = page.locator('#pt-tag')
+    clear = page.locator('[data-pt-bulk="reset"]')
+    expect(picks).to_have_count(2)
+    expect(scope).to_have_text('2 shown')
+    page.locator('.pt-tag-chip[data-pt-tag="qa"]').click()
+    expect(tags).to_have_value('qa')
+    expect(scope).to_have_text('1 shown')
+    filtered = exported_profiles(page)
+    assert len(filtered) == 1 and filtered[0]['name'] == 'QA workspace'
+    assert filtered[0]['notes'] == notes and filtered[0]['browser'] == 'Edge'
+    tags.select_option(value='বাংলা')
+    expect(picks).to_have_count(1)
+    page.locator('#pt-system').select_option(value='Linux')
+    expect(page.locator('#pt-export')).to_be_disabled()
+    expect(scope).to_have_text('0 shown')
+    clear.click()
+    expect(tags).to_have_value('')
+    expect(picks).to_have_count(2)
+    page.locator('[data-pt-pick][aria-label="Include Second workspace in bulk actions"]').click()
+    expect(scope).to_have_text('1 selected')
+    selected = exported_profiles(page)
+    assert len(selected) == 1 and selected[0]['name'] == 'Second workspace'
+    assert selected[0]['notes'] == 'Second #qa2' and selected[0]['browser'] == 'Firefox'
+    clear.click()
+    expect(scope).to_have_text('2 shown')
+    layout(page)
+
+    for action, count in [('add', 2), ('remove', 0)]:
+        page.locator('[data-pt-all]').click()
+        expect(scope).to_have_text('2 selected')
+        tag_input = page.locator('#pt-bulk-tag')
+        tag_input.fill('#review')
+        layout(page)
+        with page.expect_response(lambda r: r.request.method == 'POST' and
+                                  r.url == base + '/api/profiles/tags') as pending:
+            page.locator(f'[data-pt-tag-action="{action}"]').click()
+        assert pending.value.ok, (action, pending.value.status)
+        expect(page.locator('#status')).to_contain_text('Tag #review')
+        expect(tag_input).to_have_count(0)
+        expect(scope).to_have_text('2 shown')
+        expect(page.locator('[data-pt-pick]:checked')).to_have_count(0)
+        page.reload()
+        expect(picks).to_have_count(2)
+        expect(page.locator('.pt-tag-chip[data-pt-tag="review"]')).to_have_count(count)
+    page.locator('#pt-sort').select_option(value='name:up')
+    assert exported_profiles(page) == filtered + selected
+    print('PASS exact and Unicode tag filters, bulk tag persistence, selected and filtered CSV exports')
+
+
+def profile_test(page):
+    go(page, '/dashboard/profiles')
+    heading(page, 'Profile management')
+    page.locator('.pt-new').click()
+    form = page.locator('#profile-form')
+    form.locator('[name=name]').fill('QA workspace')
+    notes = 'Review, "team" #QA #বাংলা'
+    form.locator('[name=notes]').fill(notes)
+    system = form.locator('[name=os]')
+    browser = form.locator('[name=browser]')
+    for platform, name in [('MacOS', 'Safari'), ('Android', 'Samsung Internet'), ('Linux', 'Firefox'),
+                           ('Android', 'Opera'), ('Windows', 'Brave'), ('Windows', 'Edge'), ('ChromeOS', 'Chrome')]:
+        system.select_option(value=platform)
+        browser.select_option(value=name)
+        expect(browser).to_have_value(name)
+    expect(browser.locator('option')).to_have_count(1)
+    layout(page)
+    save = form.get_by_role('button', name='Save profile', exact=True)
+    save.click()
+    expect(page.locator('#status')).to_contain_text('saved.')
+    page.locator('[data-op="edit"]').first.click()
+    expect(system).to_have_value('ChromeOS')
+    expect(browser.locator('option')).to_have_count(1)
+    system.select_option(value='Windows')
+    browser.select_option(value='Firefox')
+    guide_round_trip(page, form.locator('#recommend [data-install-guide="Firefox"]'),
+                     'Mozilla Firefox for Windows')
+    expect(form.locator('[name=name]')).to_have_value('QA workspace')
+    expect(form.locator('[name=notes]')).to_have_value(notes)
+    expect(system).to_have_value('Windows')
+    expect(browser).to_have_value('Firefox')
+    form.locator('#reset-profile').click()
+    expect(system).to_have_value('ChromeOS')
+    expect(browser).to_have_value('Chrome')
+    system.select_option(value='Windows')
+    browser.select_option(value='Edge')
+    save.click()
+    expect(form).to_have_count(0)
+    expect(page.locator('.pt-config strong')).to_have_text('Edge')
+    profile_organization_test(page, notes)
+    page.get_by_role('link', name='Browser setup for QA workspace').click()
+    heading(page, 'Browser setup')
+    expect(page.locator('#launch-plan')).to_contain_text('QA workspace')
+    page.locator('form[data-form="assign"] button[type="submit"]').click()
+    expect(page.locator('#status')).to_contain_text('assigned to')
+    page.reload()
+    expect(page.locator('#launch-plan')).to_contain_text('Edge')
+    layout(page)
+    print('PASS profile create, edit, reset, device assignment and saved browser')
+
+
+def captured_code(kind):
+    # Only available to the pipe created by the CI harness. No public test endpoint.
+    print('READ_CAPTURE', flush=True)
+    mail = message_from_bytes(base64.b64decode(sys.stdin.readline()), policy=policy.default)
+    text = mail.get_body(preferencelist=('plain',)).get_content()
+    match = re.search(re.escape(base) + r'/[\w-]+#' + kind + r'=([0-9a-f]{64})', text)
+    if not match:
+        raise RuntimeError('Expected a one-time link in the private TLS mail capture')
+    return match.group(1)
+
+
+def account_test(page):
+    email = 'playwright-' + secrets.token_hex(5) + '@stage.invalid'
+    password = secrets.token_hex(16)
+    form = page.locator('#auth-form')
+
+    def submit(**fields):
+        for name, value in fields.items():
+            form.locator(f'input[name="{name}"]').fill(value)
+        form.locator('button[type="submit"]').click()
+
+    go(page, '/register')
+    form.locator('[name="agree"]').check()
+    submit(name='Browser Test', email=email, password=password, confirmation=password)
+    heading(page, 'Verify your email')
+    submit(token=captured_code('verify'))
+    heading(page, 'Welcome back')
+    submit(email=email, password=password)
+    heading(page, 'Dashboard')
+    profile_test(page)
+    go(page, '/dashboard/account')
+    heading(page, 'Account & security')
+    page.locator('#mfa-start').click()
+    mfa = page.locator('#mfa-step form')
+    mfa.locator('[name="password"]').fill(password)
+    mfa.locator('[type="submit"]').click()
+    codes = page.locator('.mfa-codes code')
+    expect(codes).to_have_count(8)
+    layout(page)
+    backups = codes.all_inner_texts()
+    assert len(set(backups)) == 8
+    key = base64.b32decode(page.locator('.mfa-enrollment code').first.inner_text())
+    mfa.locator('[name="password"]').fill(password)
+    mfa.locator('[name="saved"]').check()
+    # Verify the newly issued test key with a standard authenticator calculation.
+    digest = hmac.digest(key, (int(time.time()) // 30).to_bytes(8, 'big'), 'sha1')
+    offset = digest[-1] & 15
+    number = int.from_bytes(digest[offset:offset + 4], 'big') & 0x7fffffff
+    mfa.locator('[name="code"]').fill(f'{number % 1000000:06d}')
+    mfa.locator('[type="submit"]').click()
+    heading(page, 'Welcome back')
+    submit(email=email, password=password)
+    submit(code=backups[0])
+    heading(page, 'Dashboard')
+    page.locator('header [data-op="logout"]').click()
+    heading(page, 'Welcome back')
+    page.locator('.auth-links a[href="/forgot-password"]').click()
+    submit(email=email)
+    heading(page, 'Choose a new password')
+    replacement = secrets.token_hex(16)
+    submit(token=captured_code('reset'), password=replacement, confirmation=replacement)
+    submit(code=backups[1])
+    heading(page, 'Welcome back')
+    submit(email=email, password=replacement)
+    heading(page, 'Dashboard')
+    page.locator('header [data-op="logout"]').click()
+    heading(page, 'Welcome back')
+
+
+def main():
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(channel=os.getenv('CHROME_CHANNEL', 'chrome'), headless=True)
+        print('Browser version', browser.version)
+        try:
+            for name, width, height in viewports:
+                context = browser.new_context(viewport={'width': width, 'height': height},
+                                              is_mobile=width <= 820, has_touch=width <= 820,
+                                              accept_downloads=True)
+                # Keep the fixture local, including when the HTML references hosted fonts.
+                context.route('**/*', lambda route: route.continue_()
+                              if route.request.url.startswith(base + '/') else route.abort())
+                page = context.new_page()
+                page.set_default_timeout(10000)
+                errors = []
+                page.on('pageerror', lambda error: errors.append(type(error).__name__))
+                page.on('response', lambda r: errors.append((urlsplit(r.url).path, r.status))
+                        if r.status >= 400 and r.url.startswith(base + '/') else None)
+                try:
+                    auth_test(page)
+                    download_test(page)
+                    directory_test(page)
+                    print("PASS", name, "browser search, platform filters and update links")
+                    if os.getenv('INBOX_TEST') == '1' and name in ('desktop', 'phone'):
+                        account_test(page)
+                        print('PASS', name, 'signup, mail verification, MFA, backup login, reset and sign-out')
+                    assert not errors, errors
+                    print('PASS', name, 'layout, navigation, registration agreement, legal links and downloads')
+                finally:
+                    context.close()
+        finally:
+            browser.close()
+
+
+if __name__ == '__main__':
+    main()
