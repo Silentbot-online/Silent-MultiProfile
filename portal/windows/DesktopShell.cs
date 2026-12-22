@@ -200,7 +200,7 @@ internal sealed class DesktopShell : Form
         var bar = new Panel { Dock=DockStyle.Bottom,Height=42,BackColor=PanelInk,Padding=new Padding(6) };
         var field = pageInput;
         var go = Action("Go",()=> {
-            if (viewer==null || viewer.CoreWebView2==null || !Site(field.Text.Trim())) {
+            if (viewer==null || viewer.CoreWebView2==null || !AllowedSite(field.Text.Trim())) {
                 Note("Enter an address starting with https:// or http://",true);return;
             }
             viewer.CoreWebView2.Navigate(field.Text.Trim());field.Clear();
@@ -275,7 +275,7 @@ internal sealed class DesktopShell : Form
         return Uri.TryCreate(value,UriKind.Absolute,out u) && u.Scheme==Uri.UriSchemeHttps && u.IsDefaultPort &&
             u.IdnHost=="multiprofile.silentbot.online" && String.IsNullOrEmpty(u.UserInfo);
     }
-    static bool Site(string value)
+    static bool AllowedSite(string value)
     {
         Uri u;
         return value=="about:blank" || (!String.IsNullOrWhiteSpace(value) && value.Length<=8192 &&
@@ -312,14 +312,14 @@ internal sealed class DesktopShell : Form
         core.Settings.IsZoomControlEnabled=false;
         core.LaunchingExternalUriScheme += (s,e)=> { e.Cancel=true; Note("External apps cannot be opened from this view.",true); };
         core.NavigationStarting += (s,e)=> {
-            if (trusted ? !IsPortal(e.Uri) : !Site(e.Uri)) {
+            if (trusted ? !IsPortal(e.Uri) : !AllowedSite(e.Uri)) {
                 e.Cancel=true;
                 Note("This destination is unavailable in this view.",true);
             } else if (!trusted) address.Text="Opening site...";
         };
         core.NewWindowRequested += (s,e)=> {
             e.Handled=true;
-            if (e.IsUserInitiated && (trusted ? IsPortal(e.Uri) : Site(e.Uri))) {
+            if (e.IsUserInitiated && (trusted ? IsPortal(e.Uri) : AllowedSite(e.Uri))) {
                 string next=e.Uri;
                 BeginInvoke((Action)delegate { if (!view.IsDisposed && view.CoreWebView2!=null) view.CoreWebView2.Navigate(next); });
             } else Note("The page requested a separate window. This app uses a single view.",true);
@@ -390,7 +390,7 @@ internal sealed class DesktopShell : Form
         if (fields.Length!=4 || fields[0]!="profile" ||
             !long.TryParse(fields[1],NumberStyles.None,CultureInfo.InvariantCulture,out account) || account<=0 ||
             !long.TryParse(fields[2],NumberStyles.None,CultureInfo.InvariantCulture,out profile) || profile<=0 ||
-            !Site(fields[3]))return false;
+            !AllowedSite(fields[3]))return false;
         url=fields[3];return true;
     }
     void PortalMessage(object sender,CoreWebView2WebMessageReceivedEventArgs e)
@@ -426,7 +426,7 @@ internal sealed class DesktopShell : Form
     }
     async Task LoadProfile(long account,long id,string url)
     {
-        if (loadingProfile || account<=0 || id<=0 || !Site(url))return;
+        if (loadingProfile || account<=0 || id<=0 || !AllowedSite(url))return;
         loadingProfile=true;
         try {
             DisposeProfile();
