@@ -50,7 +50,8 @@ function returnFromGuide(){
 }
 function launcherGuide(){
   return ['Windows browser setup',`
-    <h2>Browse inside Silent MultiProfile</h2>
+    <h2>Open a saved profile</h2>
+    <p>${nativeLauncher()?'Play opens the selected Windows browser in a separate window. For private browsing or an embedded view, choose Setup on the profile row, then Open in app.':'To open the selected Windows browser, close the old app and use Repair or update in the latest 1.1.0 installer.'}</p>
     <p>Open in app uses the embedded Edge WebView2 browser. Your selected profile keeps its local data separately. Choose Workspace to return to the portal.</p>
     <h2>Set up an installed browser</h2>
     <p>Choose a browser below for installation and update instructions. Installing a browser does not change the embedded engine.</p>
@@ -73,7 +74,7 @@ function bindPortalGuides(){
       }
       if(!event.isTrusted||!desktopPortal())return;
       if(button.dataset.openProfile&&root.contains(button)){
-        void openDesktopProfile(Number(button.dataset.openProfile));
+        void openDesktopProfile(Number(button.dataset.openProfile),button.dataset.embedded==='true');
         return;
       }
       const name=button.dataset.nativeSetup;

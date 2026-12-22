@@ -74,6 +74,10 @@ function showModal(profile=null,initialPreset=null){
       markPreset();
       const source=browserSource(browser.value,os.value);
       const tip=bg.querySelector('#recommend');
+      if(nativeLauncher()){
+        const target=selectedBrowser({browser:browser.value||profile?.browser})||'app';
+        bg.querySelector('#save-open').innerHTML=svg('open')+' Save &amp; open in '+target;
+      }
       tip.innerHTML=source?publisherGuideButton(browser.value,os.value)+'<span>Install on the target device.</span>':'<span>Check availability before saving this browser and platform combination.</span>';
       if(device_type.value==='phone'||device_type.value==='tablet')tip.innerHTML+=' <a class="setup-link" rel="noopener" href="/downloads#emulators">Mobile setup</a>';
     };

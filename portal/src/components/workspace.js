@@ -41,7 +41,13 @@ function desktopPortal(){
     (location.origin==='https://multiprofile.silentbot.online'||
       (location.protocol==='http:'&&['localhost','127.0.0.1'].includes(location.hostname)));
 }
-function desktopProfileMessage(owner,p){
+function nativeLauncher(){
+  return desktopPortal()&&window.__SMP_NATIVE_LAUNCH__===true;
+}
+function selectedBrowser(p){
+  return nativeLauncher()&&nativeBrowsers.includes(p.browser)?p.browser:'';
+}
+function desktopProfileMessage(owner,p,embedded=false){
   if(!Number.isSafeInteger(owner)||owner<1||!Number.isSafeInteger(p?.id)||p.id<1)return '';
   const url=p.homepage?safeHome(p.homepage):'about:blank';
   if(!url)return '';
@@ -49,12 +55,17 @@ function desktopProfileMessage(owner,p){
   for(const key of [...parsed.searchParams.keys(),...new URLSearchParams(parsed.hash.slice(1).split('?').pop()).keys()]){
     if(/^(?:password|passwd|pwd|pass|secret|token|access_token|refresh_token|id_token|api[_-]?key|auth|session(?:_?id)?|cookies?|verify|reset)$/i.test(key))return '';
   }
+  const browser=embedded?'':selectedBrowser(p);
+  if(browser)return 'open:'+owner+':'+p.id+':'+browser+':'+url;
   return 'profile:'+owner+':'+p.id+':'+url;
 }
-function desktopProfileButton(p,compact=false){
-  return `<button type="button" class="${compact?'pt-play':'btn launch'}" data-open-profile="${Number(p.id)}" aria-label="Open in app: ${esc(p.name)}" title="Open in app using Edge WebView2">${compact?svg('right'):'Open in app '+svg('open')}</button>`;
+function desktopProfileButton(p,compact=false,embedded=false){
+  const browser=embedded?'':selectedBrowser(p);
+  const label=browser?'Open in '+browser:'Open in app';
+  const title=browser?label+' on this PC in a separate window':'Open in app using Edge WebView2';
+  return `<button type="button" class="${compact?'pt-play':'btn launch'}" data-open-profile="${Number(p.id)}"${embedded?' data-embedded="true"':''} aria-label="${label}: ${esc(p.name)}" title="${title}">${compact?svg('right'):label+' '+svg('open')}</button>`;
 }
-async function openDesktopProfile(id){
+async function openDesktopProfile(id,embedded=false){
   if(!desktopPortal()||!me||pending)return;
   const owner=Number(me.id);
   const selected=profiles.find(p=>Number(p.id)===id);
@@ -64,15 +75,16 @@ async function openDesktopProfile(id){
     const [account,list]=await Promise.all([api('/api/me'),api('/api/profiles')]);
     const latest=list.profiles.find(p=>Number(p.id)===id);
     if(!me||Number(me.id)!==owner||Number(account.user.id)!==owner||!latest||
-        latest.homepage!==selected.homepage||latest.name!==selected.name){
+        latest.homepage!==selected.homepage||latest.name!==selected.name||latest.browser!==selected.browser||
+        latest.os!==selected.os||latest.device_type!==selected.device_type){
       throw Error('This profile changed. Refresh the workspace and review it before opening.');
     }
-    const message=desktopProfileMessage(owner,{id,homepage:latest.homepage});
+    const message=desktopProfileMessage(owner,{id,homepage:latest.homepage,browser:latest.browser},embedded);
     if(!message)throw Error('Choose a public web address without credentials or private codes, or leave the homepage empty.');
     if(!window.chrome?.webview?.postMessage)throw Error('The desktop connection is unavailable. Reopen Silent MultiProfile.');
     window.chrome.webview.postMessage(message);
     const status=document.getElementById('status');
-    if(status)status.textContent='Requested '+latest.name+' in the app using Edge WebView2.';
+    if(status)status.textContent='Requested '+latest.name+(message.startsWith('open:')?' in '+latest.browser+'. Check the Windows status bar for details.':' in the app using Edge WebView2.');
   }catch(ex){failure(ex);}
   finally{pending=false;}
 }

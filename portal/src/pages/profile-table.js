@@ -200,7 +200,7 @@ function profileList(){
       ${profileTools&&!archiveMode?`<label class="only-pins"><input type="checkbox" id="only-pins" ${onlyPinned?'checked':''}>Pinned only</label>`:''}
       <button type="button" data-pt-bulk="reset">Clear filters</button>
     </div>${tagShelf()}<div id="profile-list">${profileRows()}</div>
-    <div class="pt-help">Pin keeps favorites first across devices. Select assigns this session. ${desktopPortal()?'Open in app uses Edge WebView2 with a separate profile folder, regardless of your installed browser preference.':'Play opens its homepage in this window. Use Back to return. For a separate local browser folder, use the <a href="/downloads">Windows launcher</a>.'}</div></div>`;
+    <div class="pt-help">Pin keeps favorites first across devices. Select assigns this session. ${nativeLauncher()?'Play opens the selected Windows browser on this PC. For private browsing, phone or tablet previews, choose Setup, then Open in app.':desktopPortal()?'Open in app uses Edge WebView2. To use the selected browser, run Repair or update with the latest 1.1.0 setup.':'Play opens its homepage in this window. Use Back to return. For a separate local browser folder, use the <a href="/downloads">Windows launcher</a>.'}</div></div>`;
 }
 async function applyProfileSelection(panel){
   if(pending||!profileTableState.confirm)return;

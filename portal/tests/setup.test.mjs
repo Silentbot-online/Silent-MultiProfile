@@ -145,3 +145,39 @@ test('desktop profile messages identify a saved account and profile without pass
     assert.equal(encode(url),'');
   }
 });
+const nativeView=code=>view(`globalThis.window={__SMP_DESKTOP__:true,__SMP_NATIVE_LAUNCH__:true};
+  location.origin='https://multiprofile.silentbot.online';
+  const savedProfile={id:12,name:'<Alpha>',homepage:'https://example.org/a:b',device_type:'desktop',os:'Windows',browser:'Chrome'};
+  `+code);
+test('Windows profile actions identify the selected browser and retain the explicit embedded option',()=>{
+  for(const browser of ['Chrome','Edge','Firefox','Brave','Opera']){
+    const render=code=>nativeView('savedProfile.browser='+JSON.stringify(browser)+';'+code);
+    const html=render('launchInstructions(savedProfile)');
+    assert.ok(html.includes('aria-label="Open in '+browser+': &lt;Alpha&gt;"'));
+    assert.match(html,/data-embedded="true" aria-label="Open in app:/);
+    assert.ok(render('profileRecord(savedProfile)').includes('title="Open in '+browser+' on this PC'));
+    assert.equal(render('desktopProfileMessage(7,savedProfile)'),'open:7:12:'+browser+':https://example.org/a:b');
+    assert.equal(render('desktopProfileMessage(7,{...savedProfile,homepage:""})'),'open:7:12:'+browser+':about:blank');
+    assert.equal(render('desktopProfileMessage(7,savedProfile,true)'),'profile:7:12:https://example.org/a:b');
+  }
+  for(const setup of ['window.__SMP_NATIVE_LAUNCH__=1','window.__SMP_DESKTOP__=false','location.origin="https://example.org"',
+    'savedProfile.browser="Safari"','savedProfile.browser="Chrome:invalid"','savedProfile.browser="Samsung Internet"']){
+    assert.equal(nativeView(setup+';desktopProfileMessage(7,savedProfile)'),'profile:7:12:https://example.org/a:b');
+  }
+  assert.equal(nativeView('desktopProfileMessage(7,{...savedProfile,homepage:"https://example.org/?token=secret"})'),'');
+});
+test('desktop launch refreshes the account and rejects changed or archived profiles before dispatch',async()=>{
+  const run=(changes={},user=7,embedded=false)=>nativeView(`
+    me={id:7};profiles=[savedProfile];
+    const messages=[];
+    window.chrome={webview:{postMessage:value=>messages.push(value)}};
+    api=async url=>url==='/api/me'?{user:{id:${user}}}:{profiles:[{...savedProfile,...${JSON.stringify(changes)}}]};
+    openDesktopProfile(12,${embedded}).then(()=>[messages.join(','),pending,error].join('|'))
+  `);
+  assert.equal(await run(),'open:7:12:Chrome:https://example.org/a:b|false|false');
+  assert.equal(await run({},7,true),'profile:7:12:https://example.org/a:b|false|false');
+  assert.equal(await run({},8),'|false|true');
+  for(const change of [{id:99},{name:'Changed'},{homepage:''},{os:'Linux'},{device_type:'phone'},{browser:'Firefox'}]){
+    assert.equal(await run(change),'|false|true');
+  }
+});

@@ -1,16 +1,17 @@
 # Silent MultiProfile for Windows 1.1.0
 
-**Unsigned preview for Windows x64.** The app displays the [portal](https://multiprofile.silentbot.online/) and one saved profile at a time using Microsoft Edge WebView2. Chrome, Edge, Firefox, Brave and Opera are separate Windows applications. Installing one or choosing it in a portal profile does not change the in-app engine.
+**Unsigned preview for Windows x64.** In the [portal](https://multiprofile.silentbot.online/), choose a saved profile and press **Play**. The updated launcher opens Chrome, Edge, Firefox, Brave or Opera in its own window, using the installed Windows browser. Choose **Setup → Open in app** for the embedded Microsoft Edge WebView2 view. If you already have an earlier 1.1.0 build, close it and choose **Repair or update** in the new installer.
 
 ## Start using the app
 
 1. Use Windows x64 with .NET Framework 4.8, Microsoft Edge WebView2 Evergreen Runtime and a writable local application data folder. Portal access requires an internet connection.
 2. Compare the package SHA-256 with the checksum for the same release. To install, run the verified setup file, select **Install** and choose **Open app**. For portable use, extract the verified ZIP to a new folder such as `D:\Apps\SilentMultiProfile` and start `Silent-MultiProfile-Windows.exe`. Use one copy at a time. Respect Windows security warnings and your organization's software policy.
 3. In **Workspace**, sign in or register and verify your email. Complete two-step verification if enabled. In **Profiles**, choose **New profile**, enter a name and optionally a homepage, then save.
-4. Choose **Open in app** for a saved profile. If the profile has no homepage, enter an HTTP or HTTPS address in **Profile view** and press **Go**. Check the site shown above the page before entering data. **Back** goes through the site's history. **Reload** refreshes the page.
-5. By default **Workspace** returns to the portal and **Profile view** resumes browsing. **Close profile** ends the current view. Opening another profile replaces it. Close your profile and sign out in **Workspace** before leaving a shared PC.
+4. Select the saved browser and choose **Save & open** or press **Play** on its row. If the launcher cannot verify the browser, it opens **Browser setup**. Install or rescan the selected browser and retry. Close a running Firefox window for that profile before reopening it. A blank homepage starts an empty page.
+5. To stay in the app, choose **Setup → Open in app**. A phone or tablet width preview changes only the embedded view. A mobile preset launched in an installed Windows browser still runs that Windows browser. Safari and Samsung Internet have no native Windows action.
+6. Close any separate browser windows yourself before leaving a shared PC. Signing out, returning to Workspace and closing the launcher do not close installed browsers. Use **Close profile** for the embedded view and sign out in **Workspace**.
 
-This release needs a matching version of the portal to display **Open in app**. Use **Settings → Reload workspace** after a web update. The app uses one view for a site, blocks external app links and disables saved-password prompts and general autofill. Some sites that require additional windows, installed extensions or external applications may not work.
+Use **Settings → Reload workspace** after a web update. Embedded views block external app links and disable saved-password prompts and general autofill. A normal web session uses the current browser. It cannot select another installed browser.
 
 ## Install or update software
 
@@ -24,7 +25,7 @@ Under **Browser setup**, choose Chrome, Edge, Firefox, Brave, Opera or WebView2.
 
 ## Desktop preferences
 
-Choose **Settings** in the Windows sidebar. These preferences apply to all portal accounts using the same Windows user on this PC.
+Choose **Settings** in the Windows sidebar. These preferences apply to the embedded views for all portal accounts using the same Windows user on this PC. Either private setting blocks launching persistent installed-browser profiles. Use **Setup → Open in app** to open privately.
 
 | Control | Behavior |
 | --- | --- |
@@ -45,6 +46,7 @@ Choose **Settings** in the Windows sidebar. These preferences apply to all porta
 | `%LOCALAPPDATA%\SilentMultiProfile\Embedded\Settings\preferences-v1.json` | Reading size, private browsing default and close-on-return choice |
 | `%LOCALAPPDATA%\SilentMultiProfile\Embedded\Portal` | WebView2 working folder for the private portal view |
 | `%LOCALAPPDATA%\SilentMultiProfile\Embedded\A<account-id>-P<profile-id>` | Local website data for that profile in regular mode |
+| `%LOCALAPPDATA%\SilentMultiProfile\BrowserData\account-<id>\profile-<id>\<browser>` | Local data for one installed browser, portal account and profile. Switching back to a previous choice reuses its folder. |
 | `%LOCALAPPDATA%\SilentBot\MultiProfile\WebView2Sdk\` | Verified SDK components extracted from the executable |
 
 **Settings → Use private browsing for the next profile** applies to the next successful open. This leaves existing regular browsing data and downloaded files in place. The app does not copy sessions from installed browsers. Older external-browser folders remain separate. Moving the portable executable to another drive leaves these local folders where they are. Use separate Windows accounts for different people.

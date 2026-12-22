@@ -213,7 +213,7 @@ internal sealed class DesktopShell : Form
         Tab("Profile view", () => { if (viewer != null) Display(session,"Profile view"); });
         tabs["Profile view"].Visible = false;
         rail.Controls.Add(Copy("Unsigned preview", Grey));
-        var engineLabel=Copy("Pages use Microsoft Edge WebView2.", Grey);
+        var engineLabel=Copy("Open in app uses Edge WebView2. Installed browsers open in their own windows.", Grey);
         engineLabel.MaximumSize=new Size(155,0);
         rail.Controls.Add(engineLabel);
         ConstructSetup();
@@ -237,7 +237,7 @@ internal sealed class DesktopShell : Form
     {
         setup.Controls.Add(Copy("WINDOWS   /   SOFTWARE", Teal));
         setup.Controls.Add(TitleLine("Browser setup"));
-        setup.Controls.Add(Copy("Choose a browser to check its installed version or request a Windows package. Installing another browser does not switch the engine used inside the workspace.", Grey));
+        setup.Controls.Add(Copy("Install the browser saved in your profile, then rescan and return to Workspace. Open in app always uses Edge WebView2.", Grey));
         foreach (var guide in Browser.Guides) if (guide.CanLaunch) picker.Items.Add(guide.Name);
         picker.Items.Add("WebView2");
         picker.SelectedIndexChanged += delegate { operation.Text = ""; RefreshDetails(); };
@@ -310,7 +310,8 @@ internal sealed class DesktopShell : Form
         settings.Controls.Add(Copy("SETTINGS   /   THIS WINDOWS USER", Teal));
         settings.Controls.Add(TitleLine("Reading size"));
         settings.Controls.Add(Row(Action("Smaller",()=>UpdateDraft(draftPercent-5)),readingSize,Action("Larger",()=>UpdateDraft(draftPercent+5)),Action("Reset",()=>UpdateDraft(100))));
-        settings.Controls.Add(TitleLine("Profile defaults"));
+        settings.Controls.Add(TitleLine("In-app profile defaults"));
+        settings.Controls.Add(Copy("Private mode blocks launches in installed browsers. Choose Open in app for a private session. Close separate browser windows yourself, even after signing out.",Grey));
         settings.Controls.Add(privateDefault);
         settings.Controls.Add(closeDefault);
         settings.Controls.Add(Copy("Private mode leaves existing local data and downloads in place. Closing a profile can discard unsaved work on that site.",Grey));
@@ -558,7 +559,7 @@ internal sealed class DesktopShell : Form
             var core=portal.CoreWebView2;
             core.WebMessageReceived += PortalMessage;
             await core.AddScriptToExecuteOnDocumentCreatedAsync(
-                "if(window===window.top&&location.origin==='https://multiprofile.silentbot.online'){Object.defineProperty(window,'__SMP_DESKTOP__',{value:true});}");
+                "if(window===window.top&&location.origin==='https://multiprofile.silentbot.online'){Object.defineProperties(window,{__SMP_DESKTOP__:{value:true},__SMP_NATIVE_LAUNCH__:{value:true}});}");
             if (IsDisposed || portal==null) return;
             core.NavigationCompleted += (s,e)=> {
                 if (e.IsSuccess && IsPortal(core.Source)) Note("Workspace    /    multiprofile.silentbot.online");
@@ -589,13 +590,14 @@ internal sealed class DesktopShell : Form
             !AllowedSite(fields[3]))return false;
         url=fields[3];return true;
     }
+    Browser.Selection diagnosticSelection;
     void PortalMessage(object sender,CoreWebView2WebMessageReceivedEventArgs e)
     {
         if (portal==null || !IsPortal(e.Source) || !IsPortal(portal.CoreWebView2.Source))return;
         string value;
         try {value=e.TryGetWebMessageAsString();} catch {return;}
         if (String.IsNullOrEmpty(value) || value.Length>2100) return;
-        if (value=="signed-out") { DisposeProfile(); ReturnHome(); return; }
+        if (value=="signed-out") { diagnosticSelection=null; DisposeProfile(); ReturnHome(); return; }
         if (!workspace.Visible || starting) return;
         if (value.StartsWith("setup:",StringComparison.Ordinal)) {
             string name=value.Substring(6);
@@ -603,6 +605,29 @@ internal sealed class DesktopShell : Form
             return;
         }
         long account,id;string url;
+        if (value.StartsWith("open:",StringComparison.Ordinal)) {
+            var request=Browser.Selection.Parse(value);
+            if (request==null) { Note("Check the saved browser and homepage, then refresh your profiles.",true); return; }
+            if (preferences.Private || temporary.Checked) {
+                Note("Private mode is on. Choose Open in app or change your privacy settings.",true);
+                return;
+            }
+            if (working || loadingProfile) { Note("Wait for the current operation to finish, then retry.",true); return; }
+            // --test-shell checks real WebView2 delivery without opening any installed software.
+            if (checking) { diagnosticSelection=request; return; }
+            try {
+                var opened=request.Start();
+                if (opened==null) {
+                    ShowSetup(request.Name);
+                    Note("No verified "+request.Name+" installation found. Check Browser setup and rescan.",true);
+                    return;
+                }
+                Note("Requested P-"+request.Profile.ToString("D4")+" in "+opened.Name+". Close that window separately.");
+            } catch {
+                Note("Could not start "+request.Name+". Close any window using this profile, rescan and retry.",true);
+            }
+            return;
+        }
         if (ParseProfile(value,out account,out id,out url)) ShowProfile(account,id,url);
     }
     void DisposeProfile()
@@ -668,12 +693,30 @@ internal sealed class DesktopShell : Form
         try {
             if (portal==null)throw new InvalidOperationException();
             step="login";
-            await WaitForDocument(portal,"window.__SMP_DESKTOP__===true && document.querySelector('#auth-form')");
+            await WaitForDocument(portal,"window.__SMP_DESKTOP__===true && window.__SMP_NATIVE_LAUNCH__===true && document.querySelector('#auth-form')");
             Console.WriteLine("PASS WebView2 portal startup");
             step="navigation";
             NavigatePortal("downloads");
             await WaitForDocument(portal,"window.__SMP_DESKTOP__===true && document.querySelector('#browser-search')");
             if (!portal.CoreWebView2.Profile.IsInPrivateModeEnabled)throw new InvalidOperationException();
+            step="selected browser bridge";
+            foreach (var name in new[]{"Chrome","Edge","Firefox","Brave","Opera"}) {
+                diagnosticSelection=null;
+                await portal.CoreWebView2.ExecuteScriptAsync("window.chrome.webview.postMessage('open:91:21:"+name+":https://example.org/a:b')");
+                for(int i=0;i<50 && diagnosticSelection==null;i++) await Task.Delay(100);
+                if (diagnosticSelection==null || diagnosticSelection.Name!=name || diagnosticSelection.Account!=91 ||
+                    diagnosticSelection.Profile!=21 || diagnosticSelection.Homepage!="https://example.org/a:b")
+                    throw new InvalidOperationException();
+            }
+            await portal.CoreWebView2.ExecuteScriptAsync("window.chrome.webview.postMessage('signed-out')");
+            for(int i=0;i<50 && diagnosticSelection!=null;i++) await Task.Delay(100);
+            if (diagnosticSelection!=null) throw new InvalidOperationException();
+            temporary.Checked=true;
+            await portal.CoreWebView2.ExecuteScriptAsync("window.chrome.webview.postMessage('open:91:21:Chrome:about:blank')");
+            for(int i=0;i<50 && !foot.Text.StartsWith("Private mode");i++) await Task.Delay(100);
+            if (diagnosticSelection!=null || !foot.Text.StartsWith("Private mode")) throw new InvalidOperationException();
+            temporary.Checked=false;
+            Console.WriteLine("PASS selected browser bridge, sign-out and private mode guard");
             step="setup";
             await portal.CoreWebView2.ExecuteScriptAsync("window.chrome.webview.postMessage('setup:Firefox')");
             for(int i=0;i<80 && (working || !setup.Visible);i++) await Task.Delay(250);
@@ -685,7 +728,7 @@ internal sealed class DesktopShell : Form
             await LoadProfile(1,1,Program.Portal+"login");
             if (viewer==null || viewer.CoreWebView2.Settings.IsWebMessageEnabled ||
                 viewer.CoreWebView2.Environment.UserDataFolder==portal.CoreWebView2.Environment.UserDataFolder)throw new InvalidOperationException();
-            await WaitForDocument(viewer,"document.querySelector('#auth-form') && window.__SMP_DESKTOP__===undefined");
+            await WaitForDocument(viewer,"document.querySelector('#auth-form') && window.__SMP_DESKTOP__===undefined && window.__SMP_NATIVE_LAUNCH__===undefined");
             if (!viewer.CoreWebView2.Profile.IsInPrivateModeEnabled || !session.Visible || !IsPortal(viewer.CoreWebView2.Source)) throw new InvalidOperationException();
             step="responsive preview";
             var page=viewer.CoreWebView2;

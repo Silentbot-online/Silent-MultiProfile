@@ -18,7 +18,7 @@ Setup uses `%LOCALAPPDATA%\Programs\Silent MultiProfile`. If you prefer drive D,
 
 Close the current profile, sign out and exit the app. Verify the new setup package even if both builds say 1.1.0. Open Setup and choose **Repair or update**. Reopen from Start. Confirm that **Workspace** and **Browser setup** appear.
 
-The desktop now uses Microsoft Edge WebView2 inside the app. Native browsers remain independent applications. Profiles saved in your portal account carry over. Cookies, logins and history from earlier native browser windows are not imported. You may need to sign in again to websites.
+Press **Play** on a profile to request its installed Windows browser. Chrome, Edge, Firefox, Brave and Opera open in separate windows. **Setup → Open in app** uses Microsoft Edge WebView2. Each choice keeps its data separately on the PC. The launcher reuses existing folders for the same account, profile and browser. Close separate windows yourself before signing out.
 
 ## Troubleshooting
 

@@ -101,7 +101,7 @@ function publisherGuide(name,os){
     <h2>Installation</h2><p>${esc(hint)}</p>
     ${setup?`<button type="button" class="btn" data-native-setup="${esc(name)}">Windows setup for ${esc(item.help)}</button><p role="status" id="smp-setup-status"></p>`:''}
     <h2>Updates</h2><p>${esc(browserUpdate(name,os).steps)}</p>
-    ${desktopPortal()?'<p>Open in app always uses Edge WebView2. Setting up a Windows browser is separate and never changes the embedded browser.</p>':
+    ${nativeLauncher()?'<p>Play opens supported Windows browsers in a separate window. Open in app uses Edge WebView2.</p>':desktopPortal()?'<p>Open in app always uses Edge WebView2. Setting up a Windows browser is separate and never changes the embedded browser.</p>':
       '<p>Save any profile edits before following a publisher link. Use Back to return to Silent MultiProfile.</p>'+vendorLink(source)}`];
 }
 const prettyOS=name=>name==='MacOS'?'macOS':name;
@@ -141,9 +141,9 @@ function launchInstructions(p){
   return `<div class="launch-plan">
       <div class="plan-summary"><span class="glyph">${svg(p.device_type)}</span><div><strong>${esc(p.name)}</strong>
       <span>${profileID(p.id)} · ${esc(p.browser)} · ${esc(prettyOS(p.os))} · ${esc(p.device_type)}</span></div></div>
-      <p>${desktopPortal()?'Open in app uses Edge WebView2. Choose browser setup below for a separate installation on the target device.':!link?'This browser and platform are not listed together. Edit the profile to choose a supported pair.':windows?'In the Windows app, sign in and choose Open in app. Each saved profile uses its own local Edge WebView2 folder. Browser setup manages Windows installations separately.':'On the target device, install or update this browser and sign into the portal there. Use Open homepage from that browser. It shares existing storage. Use Back to return.'}</p>
+      <p>${selectedBrowser(p)?'Open in '+selectedBrowser(p)+' starts the installed Windows browser on this PC with its own profile folder. It uses this PC, even for mobile presets. Open in app uses separate Edge WebView2 storage and supports private mode.':desktopPortal()?'Open in app uses Edge WebView2. Choose browser setup below for a separate installation on the target device.':!link?'This browser and platform are not listed together. Edit the profile to choose a supported pair.':windows?'In the updated Windows app, select Play to use the installed browser or choose Open in app for Edge WebView2. This web page opens the homepage in your current browser.':'On the target device, install or update this browser and sign into the portal there. Use Open homepage from that browser. It shares existing storage. Use Back to return.'}</p>
       <div class="setup-links">${vendorLink(link,'',p.browser,p.os)}${windows?'<a class="setup-link" href="/downloads#launcher">Windows launcher</a>':''}
-      <a class="setup-link" href="/dashboard/devices?profiles=${Number(p.id)}#network">Check connection for ${profileID(p.id)}</a><a class="setup-link" href="/dashboard/profiles">Manage profiles</a>${openLink(p)}</div></div>`;
+      <a class="setup-link" href="/dashboard/devices?profiles=${Number(p.id)}#network">Check connection for ${profileID(p.id)}</a><a class="setup-link" href="/dashboard/profiles">Manage profiles</a>${openLink(p)}${selectedBrowser(p)?desktopProfileButton(p,false,true):''}</div></div>`;
 }
 function catalogMatches(system='',query=''){
   const term=query.trim().toLowerCase();
@@ -166,7 +166,7 @@ function catalogRows(system='',query='',matches=catalogMatches(system,query)){
     const launcher=item.local&&os==='Windows';
     const update=browserUpdate(name,os);
     const stores=system||name==='Safari'?'':['Android','iOS'].map(mobile=>vendorLink(browserSource(name,mobile),'browser-store',name,mobile)).join('');
-    const note=launcher?(desktopPortal()?'Set up a Windows browser separately. In-app profiles use Edge WebView2.':'Manage this browser in the Windows app. Profiles open in Edge WebView2.'):
+    const note=launcher?(desktopPortal()&&!nativeLauncher()?'Set up a Windows browser separately. In-app profiles use Edge WebView2.':'Select this browser in a profile to open it from the updated Windows app.'):
       name==='Safari'?'Included with supported Apple devices.':
       os==='ChromeOS'?'Chrome updates with your Chromebook.':
       name==='Samsung Internet'?'Install Samsung Browser and open it manually on your device.':
@@ -269,15 +269,15 @@ function downloadPanel(release){
   const buttons=button(setup,'Download setup')+button(portable,'Portable ZIP')+button(source,'Download source');
   return `<div class="release-line"><span class="kicker">Windows${executable?' · Unsigned preview':''}</span><span class="version-tag">v${esc(release.version)}</span></div>
     <h2>Silent MultiProfile for Windows</h2>
-    <p>Open saved profiles in one window with Edge WebView2. Each profile has its own local folder. Requires x64 Windows, .NET Framework 4.8, WebView2 Runtime and a verified account. Browser setup uses WinGet for separate Windows installations.</p>
+    <p>Open profiles in installed copies of Chrome, Edge, Firefox, Brave or Opera. Each account, profile and browser combination has its own local folder. Choose Open in app to use Edge WebView2. Requires x64 Windows, .NET Framework 4.8, WebView2 Runtime and a verified account. Browser setup uses WinGet for separate Windows installations.</p>
     ${executable?'<p class="unsigned">This Windows preview is unsigned. Verify the SHA-256 checksum and review the source before running it. If Windows blocks the app, leave protection enabled.</p>':''}
     <div class="download-items">${buttons||'<p>Downloads are unavailable. Please check again later.</p>'}</div>
     ${buttons?`<details><summary>Install and open a profile</summary><ol>
-      ${setup?'<li>Choose <strong>Download setup</strong>. Run the verified EXE and select Install or Repair or update. Open Silent MultiProfile from the Start menu. Setup applies to your Windows account.</li>':''}
+      ${setup?'<li>Choose <strong>Download setup</strong>. Close the old app and run the verified EXE. Choose <strong>Install</strong> for a new copy or <strong>Repair or update</strong> even if you already have 1.1.0. Open Silent MultiProfile from the Start menu. Setup applies to your Windows account.</li>':''}
       ${portable?`<li>${setup?'For a portable copy instead, choose':'Choose'} <strong>Portable ZIP</strong>. Extract the ZIP to a folder you control, such as a folder on drive D. Open Silent-MultiProfile-Windows.exe.</li>`:''}
       ${!executable?'<li>Extract the source ZIP and follow its Windows build guide.</li>':''}
       <li>Sign in and complete two-step verification if enabled. <a href="/dashboard/profiles">Create a profile</a> or choose an existing one.</li>
-      <li>Choose <strong>Open in app</strong> in Profiles. Choose <strong>Workspace</strong> to return or <strong>Close profile</strong> to finish.</li>
+      <li>Select the play button beside your profile to open the selected Windows browser in a separate window. For private mode or responsive previews, choose <strong>Setup</strong> on that row, then <strong>Open in app</strong>. Close external windows separately when you finish.</li>
       <li>To manage a separate installation, choose <strong>Browser setup</strong>. Select Chrome, Edge, Firefox, Brave, Opera or WebView2. Check the version, choose <strong>Download and install</strong> or <strong>Update</strong>, complete any Windows prompts, then choose <strong>Rescan PC</strong>.</li>
     </ol></details>`:''}
     ${executable?`<details><summary>Updates and removal</summary>

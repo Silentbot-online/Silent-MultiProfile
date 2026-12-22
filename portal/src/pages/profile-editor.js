@@ -30,8 +30,8 @@ function profileEditorMarkup(profile,here,selector){
       <div class="mp-buttons"><button type="button" id="reset-profile">Reset</button>
         <button type="button" id="cancel-modal">Cancel</button>
         <button type="submit">Save profile</button>
-        <button class="mp-primary" type="submit" id="save-open">${svg('open')} Save &amp; open${desktopPortal()?' in app':''}</button></div>
-      <small>${desktopPortal()?'Save &amp; open in app uses Edge WebView2. Installed browsers are managed separately in <a href="/downloads#launcher">Windows setup</a>.':'Save &amp; open uses this window and its existing browser storage. Use Back to return. For a separate local folder, use the <a href="/downloads#launcher" rel="noopener">Windows launcher</a>.'}</small></div>
+        <button class="mp-primary" type="submit" id="save-open">${svg('open')} Save &amp; open${desktopPortal()&&!nativeLauncher()?' in app':''}</button></div>
+      <small>${nativeLauncher()?'Chrome, Edge, Firefox, Brave and Opera open in separate windows on this PC. Other choices use Edge WebView2 in the app. <a href="/downloads#launcher">Windows setup</a>':desktopPortal()?'Save &amp; open in app uses Edge WebView2. Installed browsers are managed separately in <a href="/downloads#launcher">Windows setup</a>.':'Save &amp; open uses this window and its existing browser storage. Use Back to return. For a separate local folder, use the <a href="/downloads#launcher" rel="noopener">Windows launcher</a>.'}</small></div>
     </form>`;
 }
 function availableConfigurations(){
