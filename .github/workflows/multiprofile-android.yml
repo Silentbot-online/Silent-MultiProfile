@@ -38,7 +38,11 @@ jobs:
           sudo apt-get -qq install -y libpulse0 libxkbcommon-x11-0 libxcb-cursor0 libnss3 libxcomposite1 libxcursor1 libxi6 libxtst6 libxrandr2 libgl1 libegl1
           sdkmanager --install "$image" 'emulator' > "$RUNNER_TEMP/sdk.log" || { tail -c 500 "$RUNNER_TEMP/sdk.log"; exit 1; }
           test -s "$ANDROID_HOME/system-images/android-35/google_apis/x86_64/system.img"
+          export ANDROID_AVD_HOME="$HOME/.android/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
           echo no | avdmanager create avd --force -n smpqa -k "$image" -d pixel_6
+          avdmanager list avd
+          test -s "$ANDROID_AVD_HOME/smpqa.ini" || { find "$HOME" -name 'smpqa.ini' 2>/dev/null; exit 1; }
           sudo chown "$(id -un)" /dev/kvm
           emulator -version
           emulator -accel-check
