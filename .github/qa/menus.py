@@ -171,9 +171,27 @@ def collaboration_test(browser):
         go(p,'/dashboard/profiles')
         p.locator('#pt-import').click()
         panel=p.locator('.mp-import-panel')
-        panel.locator('[data-mode=manual]').click()
-        panel.locator('[name=prefix]').fill('Review')
-        panel.locator('[name=quantity]').fill('200')
+        import io, zipfile
+        with p.expect_download() as received:
+            panel.locator('#mp-import-xlsx').click()
+        with zipfile.ZipFile(received.value.path()) as z:
+            parts = {name:z.read(name) for name in z.namelist()}
+        sheet='xl/worksheets/sheet1.xml'
+        data=parts[sheet].decode()
+        header=data[:data.index('</row>')+6]
+        suffix=data[data.index('</sheetData>'):]
+        cells=[]
+        for n in range(2,202):
+            values=['Review '+str(n-1),'','desktop','Windows','Chrome','Schedule']
+            fields=''.join(f'<c r="{chr(65+col)}{n}" t="inlineStr"><is><t>{value}</t></is></c>' for col,value in enumerate(values))
+            cells.append(f'<row r="{n}">{fields}</row>')
+        parts[sheet]=(header+''.join(cells)+suffix).encode()
+        output=io.BytesIO()
+        with zipfile.ZipFile(output,'w',compression=zipfile.ZIP_DEFLATED) as z:
+            for name,data in parts.items(): z.writestr(name,data)
+        panel.locator('[type=file]').set_input_files(dict(name='approved.xlsx',
+            mimeType='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',buffer=output.getvalue()))
+        expect(panel.locator('button[type=submit]')).to_have_text('Review 200 profiles')
         panel.locator('button[type=submit]').click()
         panel.locator('#mp-import-confirm').click()
         expect(p.locator('#status')).to_contain_text('200 profiles created',timeout=18000)
@@ -199,7 +217,7 @@ def collaboration_test(browser):
         import csv
         with event.value.path().open(encoding='utf-8-sig',newline='') as fh:
             assert len(list(csv.DictReader(fh)))==200
-        print('PASS 200 profiles created, paged, selected, tagged, untagged and exported in Chrome')
+        print('PASS 200 XLSX profiles created, paged, selected, tagged, untagged and exported in Chrome')
         go(p,'/dashboard/devices')
         expect(p.locator('#net-select-filtered')).to_be_enabled()
         p.locator('#net-select-filtered').click()
