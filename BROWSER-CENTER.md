@@ -1,4 +1,4 @@
-# Silent MultiProfile 1.1.0 • Browser Center
+# Silent MultiProfile 1.1.0 • Windows workspace
 
 Use the files from one release commit. Compare SHA-256 with [BROWSER-CENTER-SHA256SUMS.txt](BROWSER-CENTER-SHA256SUMS.txt). Windows packages are **unsigned previews**. If Windows or your organization blocks unsigned apps, keep the protection in place.
 
@@ -10,42 +10,38 @@ Use the files from one release commit. Compare SHA-256 with [BROWSER-CENTER-SHA2
 | Full portal, server, Windows source, schema, tests and built assets | [Silent-MultiProfile-Browser-Center-Source.zip](Silent-MultiProfile-Browser-Center-Source.zip) |
 | Node deployment with prebuilt assets | [MultiProfile-1.1.0-Browser-Center-Hostinger.zip](MultiProfile-1.1.0-Browser-Center-Hostinger.zip) |
 
-### Organize saved profiles
 
-Open [Profile management](https://multiprofile.silentbot.online/dashboard/profiles) and save a profile with `#work` in its notes. Filter by a tag using its button or the Tag menu. To update several profiles, check 1–20 active rows, enter the label and choose **Add tag** or **Remove tag**. A tag change is saved in the existing note and follows your signed-in account. If the group includes an unavailable record or a note would exceed its limit, the operation leaves the whole group unchanged.
+## Install or update
 
-**Export CSV** saves the checked rows or, if none are checked, all matching rows in the current sort order. The CSV includes names, homepages, device types, platforms, preferred browsers and notes. Keep this file private. Import accepts CSV or JSON in batches of up to 20 and creates new records. Browser storage, credentials and sign-in sessions stay out of the export fields.
+Visit [Downloads](https://multiprofile.silentbot.online/downloads). The **unsigned x64 Windows preview** uses .NET Framework 4.8 and Microsoft Edge WebView2 Runtime. Compare checksums even if you already have version 1.1.0.
 
-### Set up a browser
+- To update, sign out, close the old app and run the verified setup. Choose **Repair or update**. For a new installation choose **Install**, then **Open app**.
+- To run from D, extract the verified portable ZIP into a new folder there. Start **Silent-MultiProfile-Windows.exe**. Profile and runtime data still use local application data for your Windows account.
+- Retain the previous setup while testing. See the [build instructions](portal/windows/README.md) and [recovery guide](portal/DEPLOYMENT.md).
 
-1. Sign into the portal and choose **Profiles → New profile**. Choose a platform and a compatible browser, then save the profile. On the **Browsers** page you can assign it to a signed-in device. Refresh that device to see the assignment.
-2. On Windows, close the old companion. Run the verified setup file and choose **Install** or **Repair or update**. For portable use, extract the portable archive into a new folder on D and launch the executable there. Do not run both copies together.
-3. Choose **Download page** to open the publisher's site for Chrome, Edge, Firefox, Brave or Opera. Finish the publisher's installation on this PC. Use **Update help** for an existing installation. After updating or installing, restart that browser if required, then choose **Rescan browsers** to display the verified local versions.
-4. Sign in to the companion with your verified account, complete the authenticator step if enabled, then select your profile and browser. Choose **Open browser**. A website assignment never starts software on a remote device.
-5. For phones and tablets, use the store or operating system link from **Downloads**. Open the browser on that device and sign in. Safari and Samsung Browser use manual setup. A mobile-sized desktop window only previews layout.
+## Use a profile
 
-### Deployment and evidence
+1. Choose **Workspace**. Sign in or register. Check your mailbox for verification and recovery. If you enabled two-step sign-in, use your authenticator or a recovery code.
+2. Under **Profiles**, choose **New profile**. Enter a name and select a platform and browser. A homepage is optional in the desktop app. Assign a device if needed. Choose **Save** or **Save & open in app**.
+3. For an existing entry choose **Open in app**. The top bar shows the current site. Enter an address in the bottom bar and choose **Go**. Use **Back** and **Reload** inside the view.
+4. Choose **Workspace** to return, or **Profile view** to resume. Opening another profile replaces the current view. Use **Close profile** and sign out before leaving a shared PC.
+5. **Settings** adjusts reading size and offers private browsing for the next profile. Check services, reload the workspace, review the runtime and open the downloads page there. Save edits before reloading or navigating away.
 
-Only the release branch contains these packages. A green package job records a tested GitHub upload. Check the remote files and health separately after a Hostinger promotion. Follow [DEPLOYMENT.md](portal/DEPLOYMENT.md) to test, promote or roll back the Node application. Keep the existing private environment and database. The root gateway is a separate application.
+In-app profiles use Edge WebView2 with separate local folders by account and profile. Browser preferences organize profiles. They do not swap the embedded engine, run a mobile OS, add browser extensions or copy existing sign-ins into the app.
 
-See [ROADMAP.md](portal/ROADMAP.md), the [Windows guide](portal/windows/README.md) and the [workflow](.github/workflows/verify-portal-windows-setup.yml). Hosted tests exercise real Windows browsers with synthetic data on a local page, a clean installation and a same-version update. The email checks use a private test inbox. They cannot certify a particular user device, external mail delivery or third-party browser auto-updates.
+## Manage software in the same window
 
-### Results for the December 22 Browser Center packages
+| Control | Function |
+| --- | --- |
+| **Browser setup** | Scan standard Windows installation paths and display verified versions. |
+| **Check version** | Query the Microsoft WinGet source and check for an upgrade when WinGet can match an installed package. |
+| **Download and install** | Start WinGet installation for the chosen package. Complete any Windows and publisher prompts. |
+| **Update** | Request a WinGet upgrade. Close the selected browser first. |
+| **Rescan PC** | Refresh versions after Windows setup. Restart Silent MultiProfile after runtime setup. |
+| **Return to workspace** | Go back without opening a browser tab. |
 
-The [release checks](https://github.com/Silentbot-online/Silent-MultiProfile/actions/runs/50979872930) produced [the files at this commit](https://github.com/Silentbot-online/Silent-MultiProfile/tree/ba958615dd3b8cabdf7bbfb12aa466323edd1fa0). All ten jobs passed. The site version stays at 1.1.0. The new installer has SHA-256 `cc98910e7caf7ab4328d0a9bc985aa2d160141868eb6fd6f0fd3679405d87816`.
+Windows packages include Chrome, Edge, Firefox, Brave, Opera and WebView2 Runtime. Microsoft App Installer, the standard WinGet source and the appropriate Windows permissions are required. The app does not accept license or elevation prompts for you.
 
-| Windows browser | Tested executable version | Verified on a hosted Windows runner |
-| --- | --- | --- |
-| Chrome | 159.0.8154.59 | Installed copy verified and opened |
-| Edge | 159.0.4402.55 | Installed copy verified and opened |
-| Firefox | 162.0.0.3 | Installed copy verified, closed and reopened |
-| Brave | 159.1.101.67 | Publisher download, signature, installation and launch |
-| Opera | 142.0.6098.45 | Publisher download, signature, installation and launch |
+The desktop app keeps setup guides inside the workspace. The regular web portal provides publisher and store links. Manage Safari, Samsung Browser and mobile installations on the target device. Websites requiring a popup, extension or external app may be unavailable in the embedded view.
 
-Each browser opened four local test pages. The checks compared a short-lived cookie and local storage for two synthetic users and two profile IDs, then revisited the first workspace. Only Firefox required closing the process before reopening. Separate windows or folders do not establish a security boundary between people sharing a Windows sign-in.
-
-The Windows installer passed clean install and same-version upgrade from the previous setup, cancellation, shortcut, first launch, repair and uninstall. All 59 portal tests passed. The browser tests used local MySQL, captured mail and Chrome at four viewport sizes. They covered signup, verification, MFA, backup codes, password reset, profile editing and device assignment on desktop and phone layouts.
-
-The [production baseline](https://github.com/Silentbot-online/Silent-MultiProfile/actions/runs/50958032533) checked the prior upload. All 24 checks passed, including API health and exact prior download hashes. The latest rollout kept the same version string. The Hostinger ZIP contains 89 files that match the 134-file project source. Staging completed 23 checks with synthetic accounts, including 20-profile tag edits, cross-account rejection and rejection of a batch that would overflow one note.
-
-Production readiness verified the schema, SMTP connection and downloadable packages. An HTTPS check confirmed the bundle identifier `8f17a5f4590f`, anonymous authorization responses and the installer and ZIP hashes. This does not verify arrival in a real mailbox. See [public release checks](https://github.com/Silentbot-online/Silent-MultiProfile/actions/workflows/verify-browser-center-archives.yml) for independent comparisons with the uploaded build.
+[Capability and test record](PROFILE-CAPABILITIES.md) · [Roadmap](portal/ROADMAP.md) · [Windows setup source](portal/windows/setup/)
