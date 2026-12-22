@@ -1,6 +1,6 @@
-a9fbec6be39ef22224786f468ea722505cb6878bc7a4c8bcdec90e92393fbd61  Silent-MultiProfile-Browser-Center-Source.zip
-4f9e0aa6f6a3a92be42de471e1b8a2aac4e52bfaf31b7eab060d0796c897400a  MultiProfile-1.1.0-Browser-Center-Hostinger.zip
-19e7cbf278bc76bf54a48afef0c1a0cab7b815af8f563a9a3ce12c3a4a32d0fa  portal/downloads/portal-windows-source-1.1.0.zip
-c00a931a091177debee3bddf83bcc5a186253046773dc1f735dec9f8c6e137f3  portal/downloads/portal-windows-preview-1.1.0.zip
-3f8ca1fd751c23b10a20ab3475877f7906f3c3ee9fa698b942b7055c3e1eb5f9  portal/downloads/Silent-MultiProfile-Setup-1.1.0.exe
-91a5b980fa1977def53b3074298cb7a6db0dbe9876b79b6d85d21e2349b5a461  portal/downloads/Silent-MultiProfile-1.1.0.apk
+b8e10d9856d793a1998abd20718e96a650e8a6b34cbf2679075b9d89ee9185da  Silent-MultiProfile-Browser-Center-Source.zip
+f49278cac22b137429423b33704f6abb52b63d553a799f0bcbf8682631bd00f0  MultiProfile-1.1.0-Browser-Center-Hostinger.zip
+044454cc861e4ad22d2d565fcb0b9eb46ba2a24d59b232ab3a30a844dea2c02d  portal/downloads/portal-windows-source-1.1.0.zip
+5594ab35d9168e185cd1b336bd1d27b7a40cd09ac7a155a0ff07a56dd653b72c  portal/downloads/portal-windows-preview-1.1.0.zip
+5d7fdba38453f16f7a2950caf8785046b0a53214e8ebc503791903e8b52b7347  portal/downloads/Silent-MultiProfile-Setup-1.1.0.exe
+13f03792e810d22acd92aefe1ca9b790806801c06640a33d052bf31e6a58a16d  portal/downloads/Silent-MultiProfile-1.1.0.apk
