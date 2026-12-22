@@ -57,7 +57,7 @@ jobs:
         shell: powershell
         run: |
           $manifest = Get-Content -Raw -LiteralPath downloads/manifest.json | ConvertFrom-Json
-          if ($manifest.files.Count -ne 3) { throw 'Expected three download files' }
+          if ($manifest.files.Count -ne 4) { throw 'Expected four build artifacts' }
           foreach ($file in $manifest.files) {
             $path = Join-Path downloads $file.file
             if ((Get-Item -LiteralPath $path).Length -ne $file.bytes -or (Get-FileHash -LiteralPath $path).Hash -ne $file.sha256) { throw 'Download mismatch' }
@@ -197,6 +197,6 @@ jobs:
           sha256sum -c BROWSER-CENTER-SHA256SUMS.txt
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add -f -- BROWSER-CENTER-SHA256SUMS.txt Silent-MultiProfile-Browser-Center-Source.zip MultiProfile-1.1.0-Browser-Center-Hostinger.zip portal/downloads/manifest.json portal/downloads/Silent-MultiProfile-Setup-1.1.0.exe portal/downloads/portal-windows-preview-1.1.0.zip portal/downloads/portal-windows-source-1.1.0.zip
-          git commit -m "Publish tested profile tools and Browser Center 1.1.0 packages"
+          git add -f -- BROWSER-CENTER-SHA256SUMS.txt Silent-MultiProfile-Browser-Center-Source.zip MultiProfile-1.1.0-Browser-Center-Hostinger.zip portal/downloads/manifest.json portal/downloads/Silent-MultiProfile-1.1.0.apk portal/downloads/Silent-MultiProfile-Setup-1.1.0.exe portal/downloads/portal-windows-preview-1.1.0.zip portal/downloads/portal-windows-source-1.1.0.zip
+          git commit -m "Publish verified Windows and Android 1.1.0 installers and complete sources"
           git push origin HEAD:refs/heads/release/portal-devices-1.1.0

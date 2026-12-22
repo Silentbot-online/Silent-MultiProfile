@@ -1,13 +1,13 @@
 # Silent MultiProfile for Windows 1.1.0
 
-**Unsigned preview for Windows x64.** In the [portal](https://multiprofile.silentbot.online/), choose a saved profile and press **Play**. The updated launcher opens Chrome, Edge, Firefox, Brave or Opera in its own window, using the installed Windows browser. Choose **Setup → Open in app** for the embedded Microsoft Edge WebView2 view. If you already have an earlier 1.1.0 build, close it and choose **Repair or update** in the new installer.
+**Unsigned preview for Windows x64.** In the [portal](https://multiprofile.silentbot.online/), choose a saved profile and press **Play**. Play opens in the application by default with Microsoft Edge WebView2. Use **Open profiles in → Selected browser** to request Chrome, Edge, Firefox, Brave or Opera in a separate window. The choice is per account for this workspace session. If you already have an earlier 1.1.0 build, close it and choose **Repair or update** in the new installer.
 
 ## Start using the app
 
 1. Use Windows x64 with .NET Framework 4.8, Microsoft Edge WebView2 Evergreen Runtime and a writable local application data folder. Portal access requires an internet connection.
-2. Compare the package SHA-256 with the checksum for the same release. To install, run the verified setup file, select **Install** and choose **Open app**. For portable use, extract the verified ZIP to a new folder such as `D:\Apps\SilentMultiProfile` and start `Silent-MultiProfile-Windows.exe`. Use one copy at a time. Respect Windows security warnings and your organization's software policy.
+2. Compare the package SHA-256 with the checksum for the same release. To install, run the verified setup file, select **Install** and choose **Open app**. For portable use, obtain the verified ZIP from the GitHub release branch and extract it to a new folder such as `D:\Apps\SilentMultiProfile` and start `Silent-MultiProfile-Windows.exe`. Use one copy at a time. Respect Windows security warnings and your organization's software policy.
 3. In **Workspace**, sign in or register and verify your email. Complete two-step verification if enabled. In **Profiles**, choose **New profile**, enter a name and optionally a homepage, then save.
-4. Select the saved browser and choose **Save & open** or press **Play** on its row. If the launcher cannot verify the browser, it opens **Browser setup**. Install or rescan the selected browser and retry. Close a running Firefox window for that profile before reopening it. A blank homepage starts an empty page.
+4. Choose your opening mode in Profiles. Select the saved browser and choose **Save & open** or press **Play** on its row. If the launcher cannot verify the browser, it opens **Browser setup**. Install or rescan the selected browser and retry. Close a running Firefox window for that profile before reopening it. A blank homepage starts an empty page.
 5. To stay in the app, choose **Setup → Open in app**. A phone or tablet width preview changes only the embedded view. A mobile preset launched in an installed Windows browser still runs that Windows browser. Safari and Samsung Internet have no native Windows action.
 6. Close any separate browser windows yourself before leaving a shared PC. Signing out, returning to Workspace and closing the launcher do not close installed browsers. Use **Close profile** for the embedded view and sign out in **Workspace**.
 
@@ -17,11 +17,11 @@ Use **Settings → Reload workspace** after a web update. Embedded views block e
 
 Under **Browser setup**, choose Chrome, Edge, Firefox, Brave, Opera or WebView2. **Rescan PC** refreshes the local inventory. **Check version** queries the Microsoft WinGet source. It may not list an update already offered by the publisher.
 
-- For a missing package choose **Download and install**. For a recognized installation close that browser and choose **Update**.
-- Review Windows and publisher prompts yourself. Leave the app open until the operation finishes. Rescan afterward and restart the app after a runtime change.
+- Choose **Download** or **Download update** and wait for the app to verify the package hash and publisher. Keep the app open. If WinGet provides a series of byte counts, the app can show speed. Otherwise it displays download status only.
+- Choose **Install downloaded file** or discard the staged package. Review Windows and publisher prompts yourself. Leave the app open until the operation finishes. Rescan afterward and restart the app after a runtime change.
 - If WinGet or its source cannot be verified, review Microsoft App Installer or use the publisher's official installer. A local scan can miss alternate installation paths and unverifiable binaries. Safari and Samsung Browser require separate setup on their supported devices.
 
-**Settings → Updates and source** opens the portal downloads page for the desktop app itself. Use the checksums to distinguish builds that share version 1.1.0. To update a portable copy, close it and extract the new package to a different folder. Setup manages only installed copies.
+**Settings → Updates and source** opens the portal downloads page for the desktop app itself. Use the account download checker or the GitHub checksums to distinguish builds that share version 1.1.0. To update a portable copy, close it and extract the new package to a different folder. Setup manages only installed copies.
 
 ## Desktop preferences
 

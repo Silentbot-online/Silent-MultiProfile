@@ -75,7 +75,7 @@ function showModal(profile=null,initialPreset=null){
       const source=browserSource(browser.value,os.value);
       const tip=bg.querySelector('#recommend');
       if(nativeLauncher()){
-        const target=selectedBrowser({browser:browser.value||profile?.browser})||'app';
+        const target=preferEmbedded()?'app':selectedBrowser({browser:browser.value||profile?.browser})||'app';
         bg.querySelector('#save-open').innerHTML=svg('open')+' Save &amp; open in '+target;
       }
       tip.innerHTML=source?publisherGuideButton(browser.value,os.value)+'<span>Install on the target device.</span>':'<span>Check availability before saving this browser and platform combination.</span>';
@@ -139,7 +139,7 @@ function showModal(profile=null,initialPreset=null){
       }
       if(openAfter&&!desktopPortal()){location.assign(safeHome(body.homepage.trim()));return;}
       await loadView('Profile '+profileID(id)+(target?' saved and assigned.':' saved.'));
-      if(openAfter&&desktopPortal()&&e.isTrusted&&me&&!error)await openDesktopProfile(id);
+      if(openAfter&&desktopPortal()&&e.isTrusted&&me&&!error)await openDesktopProfile(id,preferEmbedded());
     }catch(ex){
       if(!me){bg.remove();return flash(ex.message,true);}
       if(slot)for(const item of bg.querySelectorAll('button'))item.disabled=false;

@@ -59,8 +59,7 @@ def guide_round_trip(page, trigger, title, *, nested_firefox=False, escape=False
         expect(panel.locator('#smp-heading')).to_have_text('Mozilla Firefox for Windows')
         expect(panel.get_by_role('heading', name='Updates', exact=True)).to_be_visible()
         expect(panel.locator('[data-native-setup]')).to_have_count(0)
-        # Only inspect the publisher address, never leave this local test portal.
-        assert urlsplit(panel.locator('a.vendor-link').get_attribute('href')).hostname == 'www.firefox.com'
+        expect(panel.locator('a[href^="https:"]')).to_have_count(0)
         layout(page)
     if escape:
         page.keyboard.press('Escape')
@@ -134,10 +133,11 @@ def download_test(page):
     heading(page, 'Downloads & updates')
     panel = page.locator('#launcher')
     expect(panel).to_contain_text(re.compile(r'unsigned', re.I))
-    records = {f['file']: f for f in manifest['files']}
-    assert len(manifest['files']) == 3 and set(records) == {
-        'portal-windows-source-1.1.0.zip', 'portal-windows-preview-1.1.0.zip',
-        'Silent-MultiProfile-Setup-1.1.0.exe'}
+    records = {f['file']: f for f in manifest['files'] if f['file'].endswith(('.exe', '.apk'))}
+    assert set(records) == {'Silent-MultiProfile-1.1.0.apk', 'Silent-MultiProfile-Setup-1.1.0.exe'}
+    expect(panel.locator('a[download]')).to_have_count(2)
+    expect(panel.locator('a[href$=".zip"]')).to_have_count(0)
+    expect(panel).not_to_contain_text(re.compile(r'Portable ZIP|Download source|SHA-256', re.I))
     response = page.request.get(base + '/api/releases')
     assert response.ok
     catalogue = response.json()
@@ -149,11 +149,7 @@ def download_test(page):
         assert urlsplit(meta['url']).path == '/downloads/' + name
         link = panel.locator(f'a[href="{meta["url"]}"]')
         expect(link).to_be_visible()
-        item = panel.locator('.download-item').filter(has=page.locator(f'a[href="{meta["url"]}"]'))
-        item.locator('summary').click()
-        expect(item.locator('code').last).to_have_text(expected['sha256'])
         layout(page)
-        item.locator('summary').click()
         with page.expect_download() as pending:
             link.click()
         download = pending.value
@@ -179,11 +175,11 @@ def directory_test(page):
                             ('Android', 6), ('iOS', 6), ('ChromeOS', 1), ('', 7)]:
         system.select_option(value=platform)
         expect(cards).to_have_count(count)
-        expect(cards.locator('a.browser-get')).to_have_count(count)
-        expect(cards.locator('a.browser-help')).to_have_count(count)
+        expect(cards.locator('button.browser-get')).to_have_count(count)
+        expect(cards.locator('button.browser-help')).to_have_count(count)
         expect(page.locator('#browser-count')).to_have_text(f'{count} browser' + ('s' if count != 1 else ''))
-        for link in cards.locator('a.browser-get, a.browser-help').all():
-            assert urlsplit(link.get_attribute('href')).scheme == 'https'
+        for link in cards.locator('button.browser-get, button.browser-help').all():
+            assert link.get_attribute('data-install-guide') and not link.get_attribute('href')
         if platform == 'Windows':
             expect(cards.locator('a.browser-launcher')).to_have_count(5)
         layout(page)
@@ -191,9 +187,9 @@ def directory_test(page):
         search.fill(name.split()[0].lower())
         expect(cards).to_have_count(1)
         expect(cards).to_have_attribute('data-browser', name)
-        expect(cards.locator('a.browser-get')).to_be_visible()
+        expect(cards.locator('button.browser-get')).to_be_visible()
         cards.locator('.browser-update summary').click()
-        expect(cards.locator('a.browser-help')).to_be_visible()
+        expect(cards.locator('button.browser-help')).to_be_visible()
         layout(page)
     system.select_option(value='Windows')
     expect(cards).to_have_count(0)
@@ -382,17 +378,17 @@ def workspace_settings_test(page, login):
     settings_link.click()
     expect(page).to_have_url(base + '/dashboard/settings')
     check_values(defaults, tools=True, protect=False)
-    source = Path(__file__).resolve().parents[1] / 'downloads/portal-windows-source-1.1.0.zip'
+    source = Path(__file__).resolve().parents[1] / 'downloads/Silent-MultiProfile-Setup-1.1.0.exe'
     page.locator('#ws-input').set_input_files(source)
     expect(page.locator('#ws-digest')).to_contain_text('Match confirmed')
     wrong = bytearray(source.read_bytes())
     wrong[-1] ^= 1
-    page.locator('#ws-input').set_input_files(dict(name=source.name, mimeType='application/zip', buffer=bytes(wrong)))
+    page.locator('#ws-input').set_input_files(dict(name=source.name, mimeType='application/octet-stream', buffer=bytes(wrong)))
     expect(page.locator('#ws-digest')).to_contain_text('No match')
     form.locator('[name=fileCheck]').uncheck()
     page.locator('#prefs-revert').click()
     expect(form.locator('[name=fileCheck]')).to_be_checked()
-    print('PASS Windows source checksum, same-size mismatch and settings revert')
+    print('PASS Windows EXE checksum, same-size mismatch and settings revert')
     for key, value in choices.items():
         form.locator(f'select[name="{key}"]').select_option(value=value)
     form.locator('[name="showTools"]').uncheck()

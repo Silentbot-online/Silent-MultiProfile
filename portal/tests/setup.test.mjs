@@ -25,7 +25,7 @@ test('session picker distinguishes active devices, escapes input and shows the a
 });
 test('release service rejects files with incorrect digest and missing entries',async()=>{
   const dir=await mkdtemp(join(tmpdir(),'mp-artifact-'));
-  const file='portal-windows-source-1.1.0.zip';
+  const file='Silent-MultiProfile-1.1.0.apk';
   const manifest=join(dir,'manifest.json');
   const bytes=await readFile(new URL('../downloads/'+file,import.meta.url));
   try{
@@ -38,28 +38,28 @@ test('Windows setup must be a PE executable even when a ZIP digest matches',asyn
   const dir=await mkdtemp(join(tmpdir(),'mp-setup-check-'));
   const file='Silent-MultiProfile-Setup-1.1.0.exe';
   const manifest=join(dir,'manifest.json');
-  const source=(await readPackages()).find(item=>item.meta.kind==='windows-source');
+  const source=(await readPackages()).find(item=>item.meta.kind==='android-apk');
   try{
     await writeFile(join(dir,file),source.data);
     await writeFile(manifest,JSON.stringify({version:'1.1.0',files:[{file,bytes:source.meta.bytes,sha256:source.meta.sha256}]}));
     assert.deepEqual(await readPackages(new URL('./',pathToFileURL(manifest))),[]);
   }finally{await unlink(manifest);await unlink(join(dir,file));await rmdir(dir);}
 });
-test('downloads display setup first with source, portable copy and per-file checksums',async()=>{
+test('installer page shows EXE and APK only and rejects older catalog entries',async()=>{
   const release=await getRelease();
   const render=files=>view('downloadPanel('+JSON.stringify({...release,files})+')');
-  const page=render(release.files.slice().reverse());
-  assert.match(page,/Download setup[\s\S]*Portable ZIP[\s\S]*Download source/);
+  const obsolete=[{kind:'windows-preview',file:'portal.zip',url:'/downloads/portal.zip'},{kind:'windows-source',file:'source.zip',url:'/downloads/source.zip'}];
+  const page=render([...obsolete,...release.files.slice().reverse()]);
+  assert.match(page,/Download for Windows[\s\S]*Download for Android/);
   assert.match(page,/unsigned/);
   assert.match(page,/Start menu/);
-  for(const file of release.files){
-    assert.ok(page.includes('download href="'+file.url+'"'));
-    assert.ok(page.includes(file.sha256));
-  }
-  const portableOnly=render(release.files.filter(x=>x.kind==='windows-preview'));
-  assert.match(portableOnly,/Portable ZIP/);
-  assert.doesNotMatch(portableOnly,/Download setup|Start menu|Download source/);
-  assert.doesNotMatch(render([]),/download href=|Download setup|Portable ZIP/);
+  assert.equal((page.match(/download href=/g)||[]).length,2);
+  assert.doesNotMatch(page,/Portable ZIP|\.zip|Download source|SHA-256/i);
+  for(const file of release.files)assert.ok(page.includes('download href="'+file.url+'"'));
+  assert.doesNotMatch(render(obsolete),/download href=|Start menu/);
+  assert.doesNotMatch(render(release.files.map(x=>({...x,url:'https:\/\/example.org/'}))),/download href=/);
+  assert.doesNotMatch(render([]),/download href=/);
+  assert.doesNotMatch(view("location.pathname='/downloads';catalog('Windows')"),/href="https:/);
 });
 test('empty device and profile selections cannot trigger an installation or launch',()=>{
   const markup=view('setupPage()');
@@ -155,7 +155,9 @@ test('Windows profile actions identify the selected browser and retain the expli
     const html=render('launchInstructions(savedProfile)');
     assert.ok(html.includes('aria-label="Open in '+browser+': &lt;Alpha&gt;"'));
     assert.match(html,/data-embedded="true" aria-label="Open in app:/);
-    assert.ok(render('profileRecord(savedProfile)').includes('title="Open in '+browser+' on this PC'));
+    assert.match(render('profileRecord(savedProfile)'),/data-embedded="true"/);
+    assert.ok(render("chooseLaunchMode('installed');profileRecord(savedProfile)").includes('title="Open in '+browser+' on this PC'));
+    assert.equal(render("me={id:7};chooseLaunchMode('installed');me={id:8};preferEmbedded()"),true);
     assert.equal(render('desktopProfileMessage(7,savedProfile)'),'open:7:12:'+browser+':https://example.org/a:b');
     assert.equal(render('desktopProfileMessage(7,{...savedProfile,homepage:""})'),'open:7:12:'+browser+':about:blank');
     assert.equal(render('desktopProfileMessage(7,savedProfile,true)'),'profile:7:12:https://example.org/a:b');

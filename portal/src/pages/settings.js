@@ -103,7 +103,7 @@ function settingsPage(){
       <p>Choose which tools appear in your workspace. Changes take effect when you save.</p>
       <div class="ws-grid">
         ${settingToggle('profileReview','Profile review','Find repeated names, missing homepages and incompatible browser choices above your saved profiles.')}
-        ${settingToggle('fileCheck','Download checker','Compare a Windows download to the release checksum here. The file stays on this device.')}
+        ${settingToggle('fileCheck','Download checker','Compare an installer to the release checksum here. The file stays on this device.')}
       </div>
     </section>
     <div class="ws-save"><div id="prefs-feedback" role="status" aria-live="polite"></div><div class="ws-actions">
@@ -113,9 +113,9 @@ function settingsPage(){
   </form>
   ${typeof addonCenter==='function'?addonCenter():''}
   <section id="ws-verify" class="card ws-card" ${workspacePrefs.fileCheck?'':'hidden'}>
-    <h2>${svg('download')} Check a Windows download</h2>
-    <p>Choose the setup EXE, portable ZIP or Windows source ZIP. A match confirms the file is identical to this release. The Windows preview is unsigned.</p>
-    <div class="ws-actions"><label class="ws-file">Select a download<input id="ws-input" type="file" accept=".zip,.exe"></label><a href="/downloads" class="btn ghost">Downloads</a></div>
+    <h2>${svg('download')} Check a download</h2>
+    <p>Select the Windows EXE or Android APK. A match confirms the file is identical to this release. The Windows preview is unsigned.</p>
+    <div class="ws-actions"><label class="ws-file">Select a download<input id="ws-input" type="file" accept=".apk,.exe"></label><a href="/downloads" class="btn ghost">Downloads</a></div>
     <output id="ws-digest" aria-live="polite"></output>
   </section>
   <section class="card ws-card ws-guide"><h2>${svg('devices')} Finish setup</h2>
@@ -145,7 +145,7 @@ function bindDownloadCheck(){
       const match=await checkReleaseFile(file,await api('/api/releases'));
       if(id!==request||!input.isConnected)return;
       output.dataset.result=match?'success':'warning';
-      output.textContent=match?'Match confirmed · '+match.file+' · SHA-256 '+match.sha256:'No match for the current release. Do not run this copy. Check the latest download.';
+      output.textContent=match?'Match confirmed · '+match.file:'No match for the current release. Do not run this copy. Check the latest download.';
     }catch(e){
       if(id!==request||!input.isConnected)return;
       output.dataset.result='warning';output.textContent=e.status?e.message:'Verification unavailable. Check your connection and select the file again.';

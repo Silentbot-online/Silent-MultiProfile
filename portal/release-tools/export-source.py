@@ -20,11 +20,11 @@ def check(n):
     p = Path(n)
     if (not p.is_file() or p.is_symlink() or not p.resolve().is_relative_to(base)
             or any(d in p.parts for d in ('.git', 'node_modules', '.ssh', '__pycache__'))
-            or p.suffix.lower() in {'.pfx', '.p12', '.pem', '.key', '.log', '.pyc', '.bak'}
+            or p.suffix.lower() in {'.pfx', '.p12', '.pem', '.key', '.log', '.pyc', '.bak', '.jks', '.keystore', '.dpapi', '.p8', '.pk8'}
             or ('.env' in p.name and n != '.env.example') or p.name in {'.npmrc', 'id_rsa'}):
         raise ValueError('Unexpected source file ' + n)
     return p.read_bytes()
-for n in ('package-lock.json', 'src/backend/index.mjs', 'windows/Browser.cs', 'windows/setup/Setup.cs',
+for n in ('package-lock.json', 'src/backend/index.mjs', 'windows/Browser.cs', 'android/AndroidManifest.xml', 'android/src/MainActivity.java', 'android/release.apk.b64', 'windows/setup/Setup.cs',
           '.github/workflows/production.yml', 'dist/index.html', 'database/schema.sql', '.env.example'):
     if n not in names:
         raise ValueError('Missing source ' + n)

@@ -139,7 +139,7 @@ function profileRecord(p){
   const id=Number(p.id);
   const selected=!archiveMode&&sessionHere()?.profileId===id;
   const href=safeHome(p.homepage);
-  const launch=!archiveMode&&desktopPortal()?desktopProfileButton(p,true):!archiveMode&&href?
+  const launch=!archiveMode&&desktopPortal()?desktopProfileButton(p,true,preferEmbedded()):!archiveMode&&href?
     `<a class="pt-play" href="${esc(href)}" rel="noopener noreferrer" data-profile-home aria-label="Open homepage for ${esc(p.name)}" title="Open homepage in this window"><svg viewBox="0 0 20 20" width="19" height="19" fill="currentColor" aria-hidden="true"><path d="M5 3.5a1 1 0 0 1 1.5-.86l10.5 6.5a1 1 0 0 1 0 1.72l-10.5 6.5a1 1 0 0 1-1.5-.86Z"/></svg></a>`:
     `<span class="pt-device" title="${archiveMode?'Archived profile':'Add a homepage in Edit to open a tab'}">${svg(deviceTypes.includes(p.device_type)?p.device_type:'computer')}</span>`;
   return `<tr class="${selected?'pt-pinned':''}">
@@ -182,6 +182,8 @@ function profileList(){
   const sort=state.sort+':'+(state.descending?'down':'up');
   return `<div class="section pt-title"><h2>${archiveMode?'Archived':'Saved'} profiles</h2></div>${typeof reviewPanel==='function'?reviewPanel():''}<div id="editor"></div>
     <div class="pt-panel" id="profile-table-panel">
+    ${nativeLauncher()&&!archiveMode?`<div class="smp-destination"><label for="open-mode">Open profiles in</label>
+      <select class="field" id="open-mode"><option value="embedded" ${preferEmbedded()?'selected':''}>This app · WebView2</option><option value="installed" ${preferEmbedded()?'':'selected'}>Selected browser · separate window</option></select></div>`:''}
     <div class="pt-tools">
       ${button('new',svg('plus')+' New profile','','pt-new')}
       <label class="pt-toggle" title="Start new profiles with this preset"><input id="pt-quick" type="checkbox" role="switch" ${state.quick?'checked':''}>Quick</label>
@@ -200,7 +202,7 @@ function profileList(){
       ${profileTools&&!archiveMode?`<label class="only-pins"><input type="checkbox" id="only-pins" ${onlyPinned?'checked':''}>Pinned only</label>`:''}
       <button type="button" data-pt-bulk="reset">Clear filters</button>
     </div>${tagShelf()}<div id="profile-list">${profileRows()}</div>
-    <div class="pt-help">Pin keeps favorites first across devices. Select assigns this session. ${nativeLauncher()?'Play opens the selected Windows browser on this PC. For private browsing, phone or tablet previews, choose Setup, then Open in app.':desktopPortal()?'Open in app uses Edge WebView2. To use the selected browser, run Repair or update with the latest 1.1.0 setup.':'Play opens its homepage in this window. Use Back to return. For a separate local browser folder, use the <a href="/downloads">Windows launcher</a>.'}</div></div>`;
+    <div class="pt-help">Pin keeps favorites first across devices. Select assigns this session. ${nativeLauncher()?'Play uses the opening mode above. Choose Setup for both options. Private mode and screen previews use the app view.':desktopPortal()?'Open in app uses Edge WebView2. To use the selected browser, run Repair or update with the latest 1.1.0 setup.':'Play opens its homepage in this window. Use Back to return. For a separate local browser folder, use the <a href="/downloads">Windows launcher</a>.'}</div></div>`;
 }
 async function applyProfileSelection(panel){
   if(pending||!profileTableState.confirm)return;
@@ -232,6 +234,14 @@ function bindProfileTable(){
   const state=profileTableState;
   const quick=panel.querySelector('#pt-quick');
   quick.onchange=()=>{state.quick=quick.checked;};
+  const destination=panel.querySelector('#open-mode');
+  if(destination)destination.onchange=()=>{
+    chooseLaunchMode(destination.value);
+    redraw();
+    const action=document.querySelector('#profile-form #save-open');
+    const browser=document.querySelector('#profile-form [name=browser]');
+    if(action&&browser)action.innerHTML=svg('open')+' Save &amp; open in '+(preferEmbedded()?'app':selectedBrowser({browser:browser.value})||'app');
+  };
   panel.querySelector('#pt-preset').onchange=e=>{
     state.preset=Number(e.target.value);state.quick=quick.checked=true;
   };

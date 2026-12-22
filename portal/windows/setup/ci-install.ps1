@@ -23,6 +23,10 @@ using System;
 using System.Runtime.InteropServices;
 public static class InstallerButton {
     [DllImport("user32.dll")] public static extern bool IsChild(IntPtr parent, IntPtr child);
+    [DllImport("user32.dll", EntryPoint="SendMessageW",CharSet=CharSet.Unicode)] private static extern IntPtr SetText(IntPtr h, uint msg, IntPtr w, string l);
+    public static bool SetFolder(IntPtr parent, IntPtr child, string path) {
+        return child != IntPtr.Zero && IsChild(parent,child) && SetText(child, 0x000C, IntPtr.Zero, path) != IntPtr.Zero;
+    }
     [DllImport("user32.dll", EntryPoint="PostMessageW")] private static extern bool PostMessage(IntPtr h, uint msg, IntPtr w, IntPtr l);
     public static bool Activate(IntPtr parent, IntPtr child) {
         return child != IntPtr.Zero && IsChild(parent,child) && PostMessage(child, 0x00F5, IntPtr.Zero, IntPtr.Zero);
@@ -64,9 +68,30 @@ function Invoke-SetupButton([Diagnostics.Process]$Process, [string]$Caption) {
     }
     throw "Timed out waiting for Setup button $Caption."
 }
-function Invoke-SetupCycle([string]$Action, [string]$Finish, [int]$Expected = 0) {
+function Set-SetupParentFolder([Diagnostics.Process]$Process, [string]$ParentFolder) {
+    $condition = [System.Windows.Automation.PropertyCondition]::new(
+        [System.Windows.Automation.AutomationElement]::ControlTypeProperty,
+        [System.Windows.Automation.ControlType]::Edit)
+    $deadline = [DateTime]::UtcNow.AddSeconds(25)
+    while ([DateTime]::UtcNow -lt $deadline) {
+        $Process.Refresh()
+        if ($Process.HasExited) { throw 'Setup did not offer a destination.' }
+        if ($Process.MainWindowHandle -ne [IntPtr]::Zero) {
+            $root = [System.Windows.Automation.AutomationElement]::FromHandle($Process.MainWindowHandle)
+            $edits = $root.FindAll([System.Windows.Automation.TreeScope]::Descendants,$condition)
+            if ($edits.Count -eq 1 -and $edits[0].Current.ProcessId -eq $Process.Id -and
+                [InstallerButton]::SetFolder($Process.MainWindowHandle,[IntPtr]$edits[0].Current.NativeWindowHandle,$ParentFolder)) {
+                return
+            }
+        }
+        Start-Sleep -Milliseconds 250
+    }
+    throw 'Unable to select a custom installation folder.'
+}
+function Invoke-SetupCycle([string]$Action, [string]$Finish, [int]$Expected = 0, [string]$ParentFolder = '') {
     # The setup dialog is the UI under test on this disposable hosted desktop.
     $process = Start-Process -FilePath $Installer -PassThru -WindowStyle Normal
+    if ($ParentFolder) { Set-SetupParentFolder $process $ParentFolder }
     Invoke-SetupButton $process $Action
     if ($Finish) { Invoke-SetupButton $process $Finish }
     if (!$process.WaitForExit(20000) -or $process.ExitCode -ne $Expected) { throw "Unexpected installer result after $Action" }
@@ -125,3 +150,20 @@ $uninstall = Start-Process -FilePath "$env:WINDIR\System32\msiexec.exe" -Argumen
 if ($uninstall.ExitCode -ne 0 -or (Test-Path -LiteralPath $application) -or (Test-Path -LiteralPath $link) -or (Test-Path -LiteralPath $key)) { throw "Uninstall error $($uninstall.ExitCode)" }
 if ((Get-Content -LiteralPath $keep) -ne 'preserve') { throw 'User file lost during repair or uninstall' }
 Write-Output 'PASS uninstall preserved unrelated data'
+if (!$PreviousInstaller) {
+    $defaultFile = $keep
+    $parent = Join-Path $env:RUNNER_TEMP ('Installer Test ' + [Guid]::NewGuid().ToString('N'))
+    $folder = Join-Path $parent 'Silent MultiProfile'
+    $application = Join-Path $folder 'Silent-MultiProfile-Windows.exe'
+    Invoke-SetupCycle 'Install' 'Done' 0 $parent
+    Assert-Installation
+    if ((Get-ItemProperty -LiteralPath $key).InstallDirectory.TrimEnd('\') -ne $folder) { throw 'Incorrect saved folder.' }
+    $keep = Join-Path $folder 'independent-file.txt'
+    Set-Content -LiteralPath $keep -Value 'custom'
+    Invoke-SetupCycle 'Repair or update' 'Done'
+    Assert-Installation
+    $uninstall = Start-Process -FilePath "$env:WINDIR\System32\msiexec.exe" -ArgumentList @('/x',$product,'/qn','/norestart') -WindowStyle Hidden -PassThru -Wait
+    if ($uninstall.ExitCode -ne 0 -or (Test-Path -LiteralPath $application) -or (Test-Path -LiteralPath $link) -or (Test-Path -LiteralPath $key)) { throw "Custom folder uninstall error $($uninstall.ExitCode)" }
+    if ((Get-Content -LiteralPath $keep) -ne 'custom' -or (Get-Content -LiteralPath $defaultFile) -ne 'preserve') { throw 'Unexpected loss of unrelated files' }
+    Write-Output 'PASS custom path with spaces, persistent location, shortcut, repair, uninstall and unrelated files'
+}

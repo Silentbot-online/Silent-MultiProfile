@@ -44,6 +44,20 @@ function desktopPortal(){
 function nativeLauncher(){
   return desktopPortal()&&window.__SMP_NATIVE_LAUNCH__===true;
 }
+// Stored only in this page session. A different account gets the embedded default.
+const launchChoices=new Map();
+function preferEmbedded(){
+  if(!nativeLauncher())return false;
+  const owner=String(me?.id||'');
+  if(launchChoices.has(owner))return launchChoices.get(owner)==='embedded';
+  try{return sessionStorage.getItem('launch.mode.'+owner)!=='installed';}catch{return true;}
+}
+function chooseLaunchMode(value){
+  const owner=String(me?.id||'');
+  const mode=value==='installed'?'installed':'embedded';
+  launchChoices.set(owner,mode);
+  try{sessionStorage.setItem('launch.mode.'+owner,mode);}catch{}
+}
 function selectedBrowser(p){
   return nativeLauncher()&&nativeBrowsers.includes(p.browser)?p.browser:'';
 }

@@ -5,18 +5,20 @@ Setup installs the unsigned 1.1.0 desktop preview for the current Windows user. 
 ## Verify and install
 
 1. Obtain `Silent-MultiProfile-Setup-1.1.0.exe` and the SHA-256 for the same build from a trusted release. In the download folder run the command below. Stop if the full digest differs, the source is uncertain or your Windows policy blocks unsigned software. A checksum by itself cannot verify the publisher.
-2. Close all copies of the app. Run Setup under your own Windows account. Check the destination, then choose **Install** or **Cancel**.
+2. Close all copies of the app. Run Setup under your own Windows account. Keep the default, choose **Browse...** or type a parent folder. Check the displayed destination, then choose **Install** or **Cancel**.
 3. Choose **Open app** to start now or **Done** to finish. You can reopen **Silent MultiProfile** from Start. Sign in under **Workspace**. Follow the [desktop guide](../README.md) to open a saved profile, manage local software or inspect SDK license notices.
 
 ```powershell
 Get-FileHash -Algorithm SHA256 -LiteralPath .\Silent-MultiProfile-Setup-1.1.0.exe
 ```
 
-Setup uses `%LOCALAPPDATA%\Programs\Silent MultiProfile`. If you prefer drive D, use the separate portable ZIP and extract it into a fresh folder such as `D:\Apps\SilentMultiProfile`. Keep portable copies outside the managed installation folder.
+Setup defaults to `%LOCALAPPDATA%\Programs\Silent MultiProfile`. To use drive D, select a private folder you can write to, such as `D:\Apps`. Setup creates `D:\Apps\Silent MultiProfile`. The destination must be new and on a fixed local drive. Avoid shared, redirected or linked folders. **Use default** resets the selection. Browser profiles and settings stay in your Windows account’s local application data folder.
 
 ## Upgrade or repair
 
 Close the current profile, sign out and exit the app. Verify the new setup package even if both builds say 1.1.0. Open Setup and choose **Repair or update**. Reopen from Start. Confirm that **Workspace** and **Browser setup** appear.
+
+Updates and repairs keep the original installation location. To change drives, uninstall the managed copy through Windows Settings and install again. Leave any unrelated files in place and choose a fresh destination.
 
 Press **Play** on a profile to request its installed Windows browser. Chrome, Edge, Firefox, Brave and Opera open in separate windows. **Setup → Open in app** uses Microsoft Edge WebView2. Each choice keeps its data separately on the PC. The launcher reuses existing folders for the same account, profile and browser. Close separate windows yourself before signing out.
 
@@ -48,4 +50,4 @@ Get-FileHash -Algorithm SHA256 -LiteralPath .\dist\Silent-MultiProfile-Setup-1.1
 
 The build checks the launcher identity, verifies the compressed payload, embeds a per-user MSI and runs the setup executable's package integrity check. Each rebuilt MSI has a new package identifier. Distribute the exact tested files with their own checksums.
 
-Use `setup\ci-install.ps1` only on a clean GitHub-hosted Windows runner. It exercises cancellation, installation, first launch, repair and uninstall while checking that an unrelated file survives. The optional `-PreviousInstaller` path exercises the pinned earlier build. Use `-ExpectedLauncherHash` to compare the installed executable with the reviewed portable payload. These checks are separate from portal sign-in, runtime navigation and native browser installation tests.
+Use `setup\ci-install.ps1` only on a clean GitHub-hosted Windows runner. It exercises cancellation, installation, first launch, repair and uninstall while checking that an unrelated file survives. The clean test also checks a custom parent path containing spaces, the shortcut and registry location, repair and uninstall. The optional `-PreviousInstaller` path exercises the pinned earlier build. Use `-ExpectedLauncherHash` to compare the installed executable with the reviewed launcher payload. These checks are separate from portal sign-in, runtime navigation and native browser installation tests.

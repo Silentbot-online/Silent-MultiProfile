@@ -130,7 +130,10 @@ internal sealed class DesktopShell : Form
     readonly Dictionary<string,Button> tabs = new Dictionary<string,Button>();
     readonly List<Browser> inventory = new List<Browser>();
     readonly bool checking;
-    Button install, update, check, scan;
+    Button install, download, discard, cancelDownload, check, scan;
+    BrowserPackages.Downloaded staged;
+    System.Threading.CancellationTokenSource activeQuery;
+    readonly ProgressBar transfer = new ProgressBar { Width=385, Height=7, Style=ProgressBarStyle.Marquee, Visible=false };
     WebView2 portal, viewer;
     bool working, starting, loadingProfile;
     double ReadingZoom { get { return preferences.Percent / 100.0; } }
@@ -232,6 +235,10 @@ internal sealed class DesktopShell : Form
                 ev.Cancel = true; Note("Finish or cancel the current Windows package operation first.", true);
             }
         };
+        FormClosed += delegate {
+            if (activeQuery!=null) activeQuery.Cancel();
+            if (staged!=null) { staged.Dispose(); staged=null; }
+        };
     }
     void ConstructSetup()
     {
@@ -246,12 +253,21 @@ internal sealed class DesktopShell : Form
         setup.Controls.Add(local);
         setup.Controls.Add(available);
         check = Action("Check version", () => Package("Check"));
-        install = Action("Download and install", () => Package("Install"));
-        update = Action("Update", () => Package("Update"));
-        install.BackColor = Accent; update.BackColor = Accent;
-        setup.Controls.Add(Row(check,install,update));
+        download = Action("Download", () => Package("Download"));
+        cancelDownload = Action("Cancel", () => {
+            if (activeQuery!=null) { activeQuery.Cancel(); cancelDownload.Enabled=false; operation.Text="Canceling..."; }
+        });
+        install = Action("Install downloaded file", () => Package("Install"));
+        discard = Action("Discard", () => {
+            if (working || staged==null) return;
+            staged.Dispose(); staged=null; operation.Text="Download discarded."; RefreshDetails();
+        });
+        install.BackColor = Accent; download.BackColor = Accent;
+        setup.Controls.Add(Row(check,download,cancelDownload));
+        setup.Controls.Add(transfer);
         setup.Controls.Add(operation);
-        setup.Controls.Add(Copy("WinGet uses the Microsoft package source. Close the selected browser before updating. Windows or the publisher may ask you to confirm installation. If a package is unavailable, this app will not fetch a substitute.",Grey));
+        setup.Controls.Add(Row(install,discard));
+        setup.Controls.Add(Copy("Use Workspace while WinGet downloads. Return here to install the verified file before quitting the app. Close the selected browser before updating. Complete any prompts from Windows and the publisher.",Grey));
         setup.Controls.Add(TitleLine("Verified on this PC"));
         setup.Controls.Add(versions);
         setup.Controls.Add(Copy("Safari updates with Apple devices. Samsung Browser requires manual setup. Mobile app stores and system updates cannot be controlled by this Windows app.",Grey));
@@ -408,10 +424,10 @@ internal sealed class DesktopShell : Form
     }
     void ShowSetup(string name)
     {
-        if (!working && name != null && picker.Items.Contains(name)) picker.SelectedItem = name;
+        if (!working && staged==null && name != null && picker.Items.Contains(name)) picker.SelectedItem = name;
         Display(setup,"Browser setup");
         Note("Choose a package action here. A web page cannot install software.");
-        if (!working) Scan();
+        if (!working && staged==null) Scan();
     }
     bool scanned;
     string runtime;
@@ -422,10 +438,13 @@ internal sealed class DesktopShell : Form
         string version = name == "WebView2" ? runtime : active == null ? null : active.Version;
         local.Text = !scanned ? "Scanning your PC..." : version == null ? "No verified installation found." : "Installed   /   " + version;
         available.Text = "Package   /   " + BrowserPackages.PackageId(name) + (name == "WebView2" ? "    •    Restart the app after installation." : "");
-        install.Enabled = scanned && !working && version == null;
-        update.Enabled = scanned && !working && version != null;
-        check.Enabled = scanned && !working;
-        picker.Enabled = scan.Enabled = !working;
+        download.Text=download.AccessibleName=version==null ? "Download" : "Download update";
+        install.Visible=discard.Visible=staged!=null;
+        install.Enabled=discard.Enabled=staged!=null && !working && staged.Name==name;
+        download.Enabled=check.Enabled=scanned && !working && staged==null;
+        picker.Enabled=scan.Enabled=!working && staged==null;
+        cancelDownload.Visible=cancelDownload.Enabled=activeQuery!=null;
+        transfer.Visible=working;
         var lines = inventory.ConvertAll(b=>b.ToString());
         if (runtime != null) lines.Add("WebView2 Runtime   "+runtime);
         versions.Text = !scanned ? "" : lines.Count==0 ? "No supported installations verified." : String.Join(Environment.NewLine, lines.ToArray());
@@ -450,20 +469,46 @@ internal sealed class DesktopShell : Form
     {
         if (working || !scanned) return;
         string name = picker.Text;
-        if (BrowserPackages.PackageId(name)==null) return;
+        if (BrowserPackages.PackageId(name)==null || checking) return;
+        if (action=="Install" ? staged==null || staged.Name!=name : staged!=null) return;
+        var query=action=="Install" ? null : new System.Threading.CancellationTokenSource();
+        activeQuery=query;
         working=true; RefreshDetails();
-        operation.Text = action=="Check" ? "Checking the Windows package catalog..." : "Waiting for Windows to complete the "+action.ToLowerInvariant()+". Keep this window open.";
+        operation.Text = query!=null ? "Checking the Windows package catalog..." : "Verifying the file and waiting for publisher setup. Complete any prompts.";
         operation.ForeColor=Teal;
         try {
-            var result=await BrowserPackages.Run(name,action);
-            await RefreshSoftware();
+            BrowserPackages.Result result;
+            if (query!=null) {
+                var progress=new Progress<string>(value=>{
+                    if (!IsDisposed && query==activeQuery && !query.IsCancellationRequested)
+                        operation.Text=value;
+                });
+                result=await BrowserPackages.Run(name,action,progress,query.Token);
+                activeQuery=null;
+                if (IsDisposed || query.IsCancellationRequested) {
+                    if (result.Package!=null) result.Package.Dispose();
+                    if (!IsDisposed) operation.Text="Canceled. Nothing was installed.";
+                    return;
+                }
+                staged=result.Package;
+            } else {
+                var ready=staged; staged=null;
+                result=await Task.Run(()=>ready.Install());
+                await RefreshSoftware();
+            }
             if (!IsDisposed) {
                 operation.Text=result.Message;
                 operation.ForeColor=result.Success ? Teal : Color.FromArgb(255,196,158);
+                Note(name+"   /   "+result.Message,!result.Success);
             }
         }
-        catch { operation.Text="Windows could not complete this request. Check App Installer and rescan."; }
-        finally { working=false; if (!IsDisposed) RefreshDetails(); }
+        catch { if (!IsDisposed) operation.Text="Windows could not complete this request. Check App Installer and rescan."; }
+        finally {
+            activeQuery=null;
+            if (query!=null) query.Dispose();
+            working=false;
+            if (!IsDisposed) RefreshDetails();
+        }
     }
     internal static bool IsPortal(string value)
     {
@@ -802,7 +847,7 @@ internal sealed class DesktopShell : Form
             shell.SavePreferences();
             if (shell.ReadingZoom!=1 || shell.preferences.Private || shell.preferences.CloseOnReturn || !shell.temporary.Enabled) return false;
             return shell.picker.Items.Count==6 && shell.previewMode.SelectedIndex==0 && !shell.rotatePreview.Enabled && !shell.resetPreview.Enabled && shell.viewer==null && shell.portal==null &&
-                !shell.install.Enabled && !shell.update.Enabled && !shell.check.Enabled && !shell.temporary.Checked;
+                !shell.install.Enabled && !shell.download.Enabled && !shell.check.Enabled && !shell.temporary.Checked;
         }
     }
 }

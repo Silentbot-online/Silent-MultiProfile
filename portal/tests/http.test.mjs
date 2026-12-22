@@ -34,8 +34,14 @@ test('actual HTTP app serves assets, never leaks backend and validates requests'
     for(const path of ['/downloads','/dashboard/browsers']){r=await fetch(url+path);assert.equal(r.status,200);assert.match(await r.text(),/app\.js/);}
     const catalogue=await (await fetch(url+'/api/releases')).json();
     assert.equal(catalogue.version,'1.1.0');
-    assert.deepEqual(catalogue.files.map(x=>x.kind).sort(),['windows-preview','windows-setup','windows-source']);
+    assert.deepEqual(catalogue.files.map(x=>x.kind).sort(),['android-apk','windows-setup']);
     assert.equal(catalogue.files.find(x=>x.kind==='windows-setup').url,'/downloads/Silent-MultiProfile-Setup-1.1.0.exe');
+    assert.equal(catalogue.files.find(x=>x.kind==='android-apk').url,'/downloads/Silent-MultiProfile-1.1.0.apk');
+    for(const kind of ['source','preview'])for(const method of ['GET','HEAD']){
+      const stale=await fetch(url+'/downloads/portal-windows-'+kind+'-1.1.0.zip',{method});
+      assert.equal(stale.status,404);
+      assert.equal(stale.headers.has('content-disposition'),false);
+    }
     for(const file of catalogue.files){
       const setup=file.kind==='windows-setup';
       const head=await fetch(url+file.url,{method:'HEAD'});
@@ -45,13 +51,15 @@ test('actual HTTP app serves assets, never leaks backend and validates requests'
       assert.equal(head.headers.get('etag'),'"'+file.sha256+'"');
       const download=await fetch(url+file.url);
       assert.equal(download.status,200);
-      assert.equal(download.headers.get('content-type'),setup?'application/octet-stream':'application/zip');
+      assert.equal(download.headers.get('content-type'),setup?'application/octet-stream':'application/vnd.android.package-archive');
+      assert.equal(head.headers.get('content-type'),download.headers.get('content-type'));
       assert.equal(download.headers.get('content-disposition'),'attachment; filename="'+file.file+'"');
       assert.equal(download.headers.get('x-content-type-options'),'nosniff');
       assert.match(download.headers.get('cache-control'),/no-cache/);
       const bytes=Buffer.from(await download.arrayBuffer());
       assert.equal(bytes.length,file.bytes);
       assert.equal(bytes.subarray(0,2).toString(),setup?'MZ':'PK');
+      if(!setup)assert.ok(bytes.includes('AndroidManifest.xml')&&bytes.includes('classes.dex'));
       assert.equal(createHash('sha256').update(bytes).digest('hex'),file.sha256);
     }
     for(const path of ['/downloads/portal-missing.zip','/downloads/manifest.json','/windows/Browser.cs','/downloads/portal-1.1.0.exe','/downloads/Silent-MultiProfile-Setup-1.1.0.exe.bak','/downloads/Silent-MultiProfile-Setup-1.0.0.exe'])assert.equal((await fetch(url+path)).status,404);

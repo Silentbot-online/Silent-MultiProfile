@@ -96,9 +96,13 @@ async function run(){
   await request({},'/api/unknown','GET',undefined,404);
   ok((await request({},'/api/live')).release==='1.1.0');
   const releases=await request({},'/api/releases');
-  ok(releases.version==='1.1.0'&&releases.files.length===3&&releases.files.every(file=>file.bytes>0&&file.sha256.length===64));
+  ok(releases.version==='1.1.0'&&releases.files.length===2&&releases.files.every(file=>file.bytes>0&&file.sha256.length===64));
   ok(releases.files.find(x=>x.kind==='windows-setup')?.url==='/downloads/Silent-MultiProfile-Setup-1.1.0.exe');
-  pass('Windows setup and verified download catalogue');
+  ok(releases.files.find(x=>x.kind==='android-apk')?.url==='/downloads/Silent-MultiProfile-1.1.0.apk');
+  for(const kind of ['source','preview'])for(const method of ['GET','HEAD']){
+    await request({},'/downloads/portal-windows-'+kind+'-1.1.0.zip',method,undefined,404);
+  }
+  pass('Windows setup Android APK and retired ZIP downloads');
   const health=await request({},'/api/health','GET',undefined,503);if(health.error!=='Mail service unavailable'){step='dependency unavailable';ok(false);}
   await request({},'/api/register','POST',{name:'Stage Member',email:loginA.email,password:loginA.password,agree:true},503);
   pass('routes and degraded SMTP');

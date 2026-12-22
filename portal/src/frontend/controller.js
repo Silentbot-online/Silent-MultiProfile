@@ -51,12 +51,12 @@ function returnFromGuide(){
 function launcherGuide(){
   return ['Windows browser setup',`
     <h2>Open a saved profile</h2>
-    <p>${nativeLauncher()?'Play opens the selected Windows browser in a separate window. For private browsing or an embedded view, choose Setup on the profile row, then Open in app.':'To open the selected Windows browser, close the old app and use Repair or update in the latest 1.1.0 installer.'}</p>
+    <p>${nativeLauncher()?'In Profiles, choose This app or Selected browser before pressing Play. Installed browsers use their own windows. Choose Setup on any profile to see both options.':'To open the selected Windows browser, close the old app and use Repair or update in the latest 1.1.0 installer.'}</p>
     <p>Open in app uses the embedded Edge WebView2 browser. Your selected profile keeps its local data separately. Choose Workspace to return to the portal.</p>
     <h2>Set up an installed browser</h2>
     <p>Choose a browser below for installation and update instructions. Installing a browser does not change the embedded engine.</p>
     <div class="smp-setup-buttons">${nativeBrowsers.map(name=>publisherGuideButton(name,'Windows')).join('')}</div>
-    ${desktopPortal()?'':'<p>Save your edits first. On the Downloads page, verify the unsigned setup package and its SHA-256 checksum before installing. Keep Windows protections enabled.</p>'}`];
+    ${desktopPortal()?'':'<p>Save your edits first. On the Downloads page, review the unsigned Windows preview before installing. Keep Windows protections enabled.</p>'}`];
 }
 function bindPortalGuides(){
   window.addEventListener('popstate',closePortalGuide);

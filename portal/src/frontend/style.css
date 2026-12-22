@@ -394,3 +394,62 @@ select.field{font:inherit;color-scheme:dark;min-width:0}
 .mp-edit-card .profile-recommend button.vendor-link{border-color:#b6c3ee;background:#edf2ff;color:#2a428d}
 .mp-edit-card .profile-recommend button.vendor-link:hover{background:#dce6ff}
 .pt-panel button.pt-play{padding:0}
+
+/* Download center. Keep the product illustration separate from working controls. */
+.public-site .smp-downloads{max-width:1180px;padding-top:44px}
+.smp-downloads .download-title{display:grid;grid-template-columns:1.04fr 1fr;align-items:center;gap:32px}
+.public-site .smp-downloads h1{font-size:clamp(34px,4.25vw,50px);background:linear-gradient(110deg,#fafcff 10%,#adbcff 57%,#7af7d2);background-clip:text;color:transparent}
+.smp-downloads .download-title p{font-size:17px;margin:18px 0;max-width:46ch}
+.smp-downloads .download-title a{display:inline-flex;align-items:center;gap:7px;font-weight:600;text-decoration:none}
+.smp-art{position:relative;width:100%;max-width:505px;min-width:0;justify-self:center;aspect-ratio:1.7;margin:0;isolation:isolate;container-type:inline-size;pointer-events:none}
+.smp-art:before{content:"";position:absolute;inset:1% 0;background:radial-gradient(ellipse at 40% 56%,#5342cb82,transparent 67%),radial-gradient(ellipse at 75% 43%,#12ceb238,transparent 55%)}
+.smp-screen,.smp-phone{position:absolute;box-shadow:0 20px 50px #0005,inset 0 0 0 1px #ffffff17;border:1px solid #5d6496;background:linear-gradient(135deg,#202b49,#10182d);overflow:hidden}
+.smp-screen{inset:7% 12% 9% 4%;border-radius:3cqw;transform:perspective(1300px) rotateY(-7deg) rotateX(5deg) rotateZ(-2deg)}
+.smp-chrome{display:flex;align-items:center;gap:1.4cqw;background:#0b1427;border-bottom:1px solid #fff1;font-size:2.1cqw;padding:1.2cqw 2cqw;font-weight:700}
+.smp-chrome img{width:4.5cqw;height:4.5cqw}
+.smp-chrome i{width:1.35cqw;height:1.35cqw;border-radius:50%;background:#687798}
+.smp-chrome i:first-of-type{margin-left:auto}
+.smp-glass{display:flex;height:100%;gap:3cqw}
+.smp-art-rail{display:flex;flex-direction:column;background:#0f172b;padding:2.8cqw 2.5cqw;gap:4.1cqw;color:#94a5c0}
+.public-site .smp-art svg{width:3.2cqw;height:3.2cqw}
+.smp-art-rail svg:nth-child(2){color:#8cf1df}
+.smp-art-content{width:72%;padding-block:3cqw;font-size:2.9cqw}
+.smp-sample{display:flex;align-items:center;gap:2cqw;margin-top:1.3cqw;padding:1.4cqw 2.5cqw;font-size:2.2cqw;background:#ffffff08;border:1px solid #ffffff12;border-radius:1.5cqw}
+.smp-sample b{width:4.7cqw;height:4.7cqw;display:grid;place-items:center;color:#cdcaff;background:#463e89;border-radius:1.3cqw}
+.smp-sample:nth-child(3) b{color:#abf3de;background:#175461}
+.smp-sample:nth-child(4) b{color:#ffd8a0;background:#5f433c}
+.smp-sample small{margin-inline:auto 3cqw;color:#b7c5da}
+.smp-sample svg{color:#78e1cd}
+.smp-phone{width:23%;height:74%;bottom:2%;right:2%;border:1cqw solid #060b14;border-radius:4cqw;outline:1px solid #7f8aa9;display:flex;align-items:center;flex-direction:column;gap:1.8cqw;transform:rotate(4deg)}
+.smp-phone i{background:#060b14;border-radius:8px;width:35%;height:1.5cqw;margin-top:.7cqw}
+.smp-phone img{width:5.6cqw}
+.smp-phone strong{font-size:2.45cqw}
+.smp-phone span{width:80%;height:4.7cqw;border-radius:1.4cqw;background:linear-gradient(90deg,#55cdb7 9%,#35405a 9%)}
+.smp-phone span:nth-last-child(2){background:linear-gradient(90deg,#8b85f5 9%,#35405a 9%)}
+.smp-downloads .launcher{padding:0;background:none;border:0;margin-top:32px}
+.smp-downloads .download-items,.smp-steps{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px}
+.smp-downloads .smp-installer{display:flex;flex-direction:column;padding:clamp(18px,2.6vw,30px);background:linear-gradient(122deg,#1c2544,#121c33);border:1px solid #38446a;border-radius:20px}
+.smp-downloads .smp-installer:nth-child(2){background:linear-gradient(122deg,#142e3a,#101d30);border-color:#26505f}
+.smp-target{display:flex;align-items:center;gap:12px}
+.smp-target>span{margin-left:auto;color:#b9c8e5;font:12px ui-monospace,monospace}
+.smp-target>svg{color:#b9b2ff;width:28px;height:28px}
+.smp-installer:nth-child(2) svg{color:#7fe6d5}
+.smp-installer p{margin:14px 0 24px;flex:1}
+.smp-downloads .smp-installer .download-btn{display:flex;min-height:50px;padding-inline:10px;align-items:center;font-size:16px;font-weight:700}
+.smp-downloads .smp-installer:nth-child(2) .download-btn{background:#78e6d4;color:#042621}
+.smp-downloads .smp-installer:nth-child(2) .download-btn:hover{background:#a5f7e9}
+.smp-installer:nth-child(2) .download-btn svg{color:inherit}
+.smp-downloads .smp-installer small{text-align:center;margin-bottom:0}
+.smp-downloads .smp-notice{max-width:none;text-align:center;color:#bdcbe4;font-size:13px}
+.smp-steps{grid-template-columns:repeat(3,minmax(0,1fr));gap:28px;margin:44px 0 28px}
+.smp-steps b{font:600 14px ui-monospace,monospace;color:#89ead5}
+.smp-steps h3{margin:9px 0;font-size:19px}
+.smp-steps p{font-size:14px;margin:0}
+.smp-downloads .launcher details>p{margin:0 0 10px}
+.smp-downloads :is(.download-btn,summary):focus-visible{outline:3px solid #bac9ff;outline-offset:4px}
+.smp-downloads .browser-catalog{margin-top:48px}
+@media(max-width:790px){.smp-downloads .download-title,.smp-downloads .download-items,.smp-steps{grid-template-columns:1fr}.smp-downloads .download-title{text-align:center;gap:14px}.smp-downloads .download-title p{margin:14px auto;font-size:15px}.smp-art{max-width:350px}.smp-steps{gap:18px}.smp-steps b{float:left;margin:6px 12px 0 0}.smp-steps h3{margin:0 0 6px}.smp-target{gap:9px}.smp-downloads .launcher{margin-top:18px}.public-site .smp-downloads{padding-top:30px}}
+@media(forced-colors:active){.public-site .smp-downloads h1{color:CanvasText}}
+
+.smp-destination{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:14px 16px;color:#c5d4eb;font-size:13px;font-weight:600;border-bottom:1px solid #2f3d5b}
+.smp-destination .field{max-width:min(100%,340px);width:auto;min-width:0;font-size:13px}

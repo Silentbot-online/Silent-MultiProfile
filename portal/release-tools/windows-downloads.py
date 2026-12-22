@@ -1,5 +1,6 @@
 """Assemble the companion and installer together after building both on Windows."""
 import argparse
+import base64
 import hashlib
 import io
 import json
@@ -70,6 +71,15 @@ def main():
         f'portal-windows-preview-{version}.zip': archive({launcher:app, **doc_files}),
         installer: setup
     }
+    android = root / 'android'
+    apk_name = f'Silent-MultiProfile-{version}.apk'
+    apk = base64.b64decode((android/'release.apk.b64').read_bytes().strip(), validate=True)
+    if (android/'SHA256SUMS').read_text().strip() != digest(apk)+'  '+apk_name:
+        raise ValueError('Android release checksum mismatch')
+    with zipfile.ZipFile(io.BytesIO(apk)) as z:
+        if z.testzip() or not {'AndroidManifest.xml','classes.dex','resources.arsc'} <= set(z.namelist()):
+            raise ValueError('Incomplete Android application')
+    payload[apk_name] = apk
     entries = [dict(file=n, bytes=len(data), sha256=digest(data)) for n,data in payload.items()]
     payload['manifest.json'] = (json.dumps(dict(version=version,launcherSha256=digest(app),files=entries),indent=2)+'\n').encode()
     dest.mkdir(exist_ok=True)

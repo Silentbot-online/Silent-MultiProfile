@@ -103,6 +103,33 @@ internal sealed class Browser
     [DllImport("wintrust.dll", ExactSpelling = true)]
     [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
     private static extern int WinVerifyTrust(IntPtr window, ref Guid action, ref TrustData data);
+    [DllImport("wintrust.dll", ExactSpelling = true)]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    private static extern IntPtr WTHelperProvDataFromStateData(IntPtr state);
+    [DllImport("wintrust.dll", ExactSpelling = true)]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    private static extern IntPtr WTHelperGetProvSignerFromChain(IntPtr provider, uint index, bool counter, uint counterIndex);
+    [DllImport("wintrust.dll", ExactSpelling = true)]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    private static extern IntPtr WTHelperGetProvCertFromChain(IntPtr signer, uint index);
+
+    // Windows Installer packages are compound documents. Read the certificate
+    // from the verified WinTrust chain instead of parsing them as PE files.
+    private static bool InstallerPublisher(IntPtr state, string publisher)
+    {
+        if (state == IntPtr.Zero) return false;
+        var data = WTHelperProvDataFromStateData(state);
+        if (data == IntPtr.Zero) return false;
+        var chain = WTHelperGetProvSignerFromChain(data, 0, false, 0);
+        if (chain == IntPtr.Zero) return false;
+        var leaf = WTHelperGetProvCertFromChain(chain, 0);
+        if (leaf == IntPtr.Zero || Marshal.ReadInt32(leaf) < 2 * IntPtr.Size) return false;
+        // CRYPT_PROVIDER_CERT begins with cbStruct, then aligned PCCERT_CONTEXT.
+        var cert = Marshal.ReadIntPtr(leaf, IntPtr.Size);
+        if (cert == IntPtr.Zero) return false;
+        using (var signer = new X509Certificate2(cert))
+            return String.Equals(signer.GetNameInfo(X509NameType.SimpleName, false), publisher, StringComparison.OrdinalIgnoreCase);
+    }
 
     // Use the Windows Authenticode policy and cached URL data. No interactive
     // trust prompts or certificate downloads during local inventory.
@@ -124,6 +151,20 @@ internal sealed class Browser
             Marshal.StructureToPtr(file, memory, false);
             var data = new TrustData { Size = (uint)Marshal.SizeOf(typeof(TrustData)),
                 UI = 2, Choice = 1, Info = memory, Flags = 0x1000 };
+            if (String.Equals(Path.GetExtension(path), ".msi", StringComparison.OrdinalIgnoreCase))
+            {
+                data.StateAction = 1;
+                try
+                {
+                    return WinVerifyTrust(new IntPtr(-1), ref action, ref data) == 0 &&
+                        InstallerPublisher(data.StateAction == 1 ? data.State : IntPtr.Zero, publisher);
+                }
+                finally
+                {
+                    data.StateAction = 2;
+                    WinVerifyTrust(new IntPtr(-1), ref action, ref data);
+                }
+            }
             if (WinVerifyTrust(new IntPtr(-1), ref action, ref data) != 0) return false;
             using (var signer = new X509Certificate2(X509Certificate.CreateFromSignedFile(path)))
             {

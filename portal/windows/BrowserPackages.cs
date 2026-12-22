@@ -2,6 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Globalization;
+using System.Text.RegularExpressions;
+using System.Security.Cryptography;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
@@ -24,8 +27,9 @@ internal static class BrowserPackages
     {
         internal readonly bool Success, Unavailable;
         internal readonly string Message;
-        internal Result(string message, bool success = false, bool unavailable = false)
-        { Message = message; Success = success; Unavailable = unavailable; }
+        internal readonly Downloaded Package;
+        internal Result(string message, bool success = false, bool unavailable = false, Downloaded package = null)
+        { Message = message; Success = success; Unavailable = unavailable; Package = package; }
     }
 
     internal static string PackageId(string name)
@@ -52,8 +56,7 @@ internal static class BrowserPackages
             case "Check": return "show" + pick + " --disable-interactivity";
             case "Installed": return "list" + pick + " --disable-interactivity";
             case "Available": return "list" + pick + " --upgrade-available --disable-interactivity";
-            case "Install": return "install" + pick + " --interactive --no-upgrade";
-            case "Update": return "upgrade" + pick + " --interactive";
+            case "Download": return "download" + pick + " --disable-interactivity";
             default: throw new ArgumentException();
         }
     }
@@ -118,34 +121,90 @@ internal static class BrowserPackages
             fields.TryGetValue("Data", out value) && SourceId.Equals(value);
     }
 
-    private static uint Invoke(string file, string args, bool interactive, out string output)
+    private static string Publisher(string name)
+    {
+        switch (name)
+        {
+            case "Chrome": return "Google LLC";
+            case "WebView2": case "Edge": return "Microsoft Corporation";
+            case "Firefox": return "Mozilla Corporation";
+            case "Brave": return "Brave Software, Inc.";
+            case "Opera": return "Opera Norway AS";
+            default: throw new ArgumentException();
+        }
+    }
+    private static string Digest(FileStream file)
+    {
+        file.Position = 0;
+        using (var sha = SHA256.Create()) return BitConverter.ToString(sha.ComputeHash(file)).Replace("-", "");
+    }
+    private static string ExpectedDigest(string output)
+    {
+        // No dependency on WinGet's translated field labels. Fail closed when
+        // a catalog listing is ambiguous or the selected version changed.
+        var entries = Regex.Matches(output, @"(?im)^[^\r\n]{0,96}:\s*([a-f0-9]{64})[ \t]*\r?$");
+        return entries.Count == 1 ? entries[0].Groups[1].Value.ToUpperInvariant() : null;
+    }
+    private static double Megabytes(string value, string unit)
+    {
+        double amount = Double.Parse(value.Replace(',', '.'), CultureInfo.InvariantCulture);
+        return amount * (unit == "GB" ? 1024 : unit == "MB" ? 1 : unit == "KB" ? 1.0/1024 : 1.0/1048576);
+    }
+    private sealed class Transfer
+    {
+        readonly Stopwatch clock = Stopwatch.StartNew();
+        double previous, lastTime = -1;
+        internal string Status(string line)
+        {
+            var m = Regex.Match(line, @"(\d{1,6}(?:[.,]\d{1,4})?)\s*([KMG]?B)\s*/\s*(\d{1,6}(?:[.,]\d{1,4})?)\s*([KMG]?B)");
+            if (!m.Success) return null;
+            var now = clock.Elapsed.TotalSeconds;
+            var size = Megabytes(m.Groups[1].Value,m.Groups[2].Value);
+            var total = Megabytes(m.Groups[3].Value,m.Groups[4].Value);
+            if (total <= 0 || size > total || (now - lastTime < .5 && size < total)) return null;
+            string status = String.Format(CultureInfo.InvariantCulture, "{0:F1} / {1:F1} MiB",size,total);
+            if (lastTime >= 0 && now-lastTime >= .5 && size >= previous)
+                status += String.Format(CultureInfo.InvariantCulture,"   {0:F2} MiB/s",(size-previous)/(now-lastTime));
+            previous=size; lastTime=now;
+            return status;
+        }
+    }
+
+    private static uint Invoke(string file, string args, out string output,
+        IProgress<string> progress = null, CancellationToken stop = default(CancellationToken))
     {
         var start = new ProcessStartInfo(file, args) {
             UseShellExecute = false, WorkingDirectory = Environment.SystemDirectory,
-            RedirectStandardOutput = !interactive, RedirectStandardError = !interactive,
-            RedirectStandardInput = !interactive, CreateNoWindow = !interactive
+            RedirectStandardOutput = true, RedirectStandardError = true,
+            RedirectStandardInput = true, CreateNoWindow = true
         };
-        // Installation runs visibly and waits for the user's own decisions.
-        // No agreement, security override, force, elevation or restart flags.
+        // Only catalog or download commands use these redirected streams.
+        // Installation is a distinct, user-initiated vendor UI action.
         var text = new StringBuilder();
+        var meter = new Transfer();
         using (var process = new Process { StartInfo = start })
         {
-            if (!interactive)
-            {
-                process.OutputDataReceived += delegate(object sender, DataReceivedEventArgs line) {
-                    if (line.Data != null && text.Length + line.Data.Length < 32768) text.AppendLine(line.Data);
-                };
-                process.ErrorDataReceived += delegate { };
-            }
+            process.OutputDataReceived += delegate(object sender, DataReceivedEventArgs line) {
+                if (line.Data == null) return;
+                if (text.Length + line.Data.Length < 32768) text.AppendLine(line.Data);
+                if (progress == null || line.Data.Length > 4096) return;
+                string measured=meter.Status(line.Data);
+                if (measured != null) progress.Report("Downloading   "+measured);
+            };
+            process.ErrorDataReceived += delegate { };
+            stop.ThrowIfCancellationRequested();
             if (!process.Start()) throw new InvalidOperationException();
-            if (!interactive)
+            process.StandardInput.Close();
+            process.BeginOutputReadLine();
+            process.BeginErrorReadLine();
+            var elapsed=Stopwatch.StartNew();
+            while (!process.WaitForExit(250))
             {
-                process.StandardInput.Close();
-                process.BeginOutputReadLine();
-                process.BeginErrorReadLine();
-                if (!process.WaitForExit(45000))
+                if (stop.IsCancellationRequested || elapsed.Elapsed.TotalSeconds > (progress==null ? 45 : 1200))
                 {
-                    if (!process.HasExited) process.Kill(); // Only our own read-only query.
+                    if (!process.HasExited) process.Kill(); // Only the current download or query, never an installer.
+                    process.WaitForExit();
+                    stop.ThrowIfCancellationRequested();
                     throw new TimeoutException();
                 }
             }
@@ -215,12 +274,119 @@ internal static class BrowserPackages
         return installed == null ? null : installed.Version;
     }
 
-    private static Result Execute(string name, string action)
+    static void Clean(string directory)
+    {
+        // Only clean a flat, per-operation application cache. Never recurse or follow links.
+        try
+        {
+            Browser.ValidatePath(directory);
+            foreach (var path in Directory.GetFiles(directory))
+            {
+                Browser.ValidatePath(path);
+                string ext = Path.GetExtension(path).ToLowerInvariant();
+                if (ext == ".msi" || ext == ".exe" || ext == ".yaml") File.Delete(path);
+            }
+            Directory.Delete(directory, false);
+        }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
+    }
+
+    internal sealed class Downloaded : IDisposable
+    {
+        internal readonly string Name;
+        readonly string path, hash, previous;
+        FileStream held;
+        internal Downloaded(string name, string source, string expected, string before)
+        {
+            Name=name; path=source; hash=expected; previous=before;
+            Browser.ValidatePath(path);
+            held=File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+            try { Verify(); }
+            catch { held.Dispose(); throw; }
+        }
+        void Verify()
+        {
+            Browser.ValidatePath(path);
+            if (held == null || Digest(held) != hash || !Browser.TrustedPublisher(path, held, Publisher(Name)))
+                throw new InvalidDataException();
+        }
+        // Only called from the native Install button. Keep a read lock on the
+        // checked bytes until the vendor has returned. No unattended arguments.
+        internal Result Install()
+        {
+            try
+            {
+                Verify();
+                if (previous != InstalledVersion(Name)) return new Result("Installation changed. Rescan and download the current package.");
+                bool msi=String.Equals(Path.GetExtension(path), ".msi", StringComparison.OrdinalIgnoreCase);
+                var start = new ProcessStartInfo {
+                    UseShellExecute=true, WorkingDirectory=Environment.SystemDirectory,
+                    FileName=msi ? Path.Combine(Environment.SystemDirectory,"msiexec.exe") : path,
+                    Arguments=msi ? "/i \"" + path + "\"" : ""
+                };
+                using (var p=Process.Start(start))
+                {
+                    if (p==null) return new Result("Windows did not start setup.");
+                    p.WaitForExit();
+                    if (p.ExitCode==3010 || p.ExitCode==1641) return new Result("Setup needs a restart. Save work and restart Windows.");
+                    if (p.ExitCode==1602) return new Result("Setup canceled.");
+                    if (p.ExitCode!=0) return new Result("Publisher setup returned Windows code "+p.ExitCode+". Check the installed version.");
+                }
+                var version=InstalledVersion(Name);
+                return version==null || previous==version
+                    ? new Result("Setup closed. Finish any publisher prompts and rescan to verify the version.")
+                    : new Result(Name+" "+version+" verified. "+(Name=="WebView2" ? "Restart this app." : "Return to Workspace to open your profile."),true);
+            }
+            catch (System.ComponentModel.Win32Exception e)
+            {
+                return new Result(e.NativeErrorCode==1223 ? "Setup canceled." : "Windows could not open the installer. Check device policy.");
+            }
+            catch { return new Result("Could not verify or complete setup. Rescan and retry."); }
+            finally { Dispose(); }
+        }
+        public void Dispose()
+        {
+            if (held==null) return;
+            held.Dispose(); held=null;
+            Clean(Path.GetDirectoryName(path));
+        }
+    }
+
+    static Result Download(string file, string name, string before, string digest, IProgress<string> progress, CancellationToken stop)
+    {
+        if (digest==null) return new Result("The WinGet catalog did not supply a unique installer checksum. Refresh the catalog and retry.");
+        var root=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"SilentMultiProfile");
+        Browser.ValidatePath(Path.GetDirectoryName(root));
+        Directory.CreateDirectory(root); Browser.ValidatePath(root);
+        var dir=Path.Combine(root,"Package-"+Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir); Browser.ValidatePath(dir);
+        bool keep=false;
+        try
+        {
+            progress.Report("Downloading "+name+" through WinGet. Speed appears when byte counts are available.");
+            string output;
+            var code=Invoke(file,Arguments(name,"Download")+" --download-directory \""+dir+"\"",out output,progress,stop);
+            stop.ThrowIfCancellationRequested();
+            if (code!=0) return Failure(code);
+            progress.Report("Verifying the installer checksum and "+Publisher(name)+" signature...");
+            Browser.ValidatePath(dir);
+            string[] files=Array.FindAll(Directory.GetFiles(dir),p=>
+                String.Equals(Path.GetExtension(p),".msi",StringComparison.OrdinalIgnoreCase) ||
+                String.Equals(Path.GetExtension(p),".exe",StringComparison.OrdinalIgnoreCase));
+            if (files.Length!=1) return new Result("No single supported installer found. Nothing was installed.");
+            var ready=new Downloaded(name,files[0],digest,before);
+            if (stop.IsCancellationRequested) { ready.Dispose(); stop.ThrowIfCancellationRequested(); }
+            keep=true;
+            return new Result(name+"   /   "+Publisher(name)+" verified. Choose Install downloaded file to run the publisher's setup.",true,false,ready);
+        }
+        finally { if (!keep) Clean(dir); }
+    }
+
+    private static Result Execute(string name, string action, IProgress<string> progress, CancellationToken stop)
     {
         string before = InstalledVersion(name);
         string status = before == null ? name + " not verified on this PC. " : name + " " + before + " installed. ";
-        if (action == "Install" && before != null) return new Result(status + "Use Update to check for a newer version.");
-        if (action == "Update" && before == null) return new Result(status + "Install it first.");
         string file = FindWinGet();
         if (file == null) return new Result(status + "WinGet unavailable. Update Microsoft App Installer.", false, true);
         Browser.ValidatePath(file);
@@ -229,47 +395,45 @@ internal static class BrowserPackages
             if (!Browser.TrustedPublisher(file, locked, "Microsoft Corporation"))
                 return new Result(status + "WinGet signature not verified. Check App Installer before trying again.", false, true);
             string output;
-            uint code = Invoke(file, SourceQuery, false, out output);
+            uint code = Invoke(file,SourceQuery,out output,null,stop);
             if (code != 0) return Failure(code);
-            if (!OfficialSource(output)) return new Result(status + "Microsoft WinGet source not verified. Check App Installer before trying again.", false, true);
-            if (action == "Check")
+            if (!OfficialSource(output)) return new Result(status + "Microsoft WinGet source not verified. Check App Installer before trying again.",false,true);
+            code=Invoke(file,Arguments(name,"Check"),out output,null,stop);
+            if (code!=0) return Failure(code);
+            var digest=ExpectedDigest(output);
+            if (before!=null)
             {
-                code = Invoke(file, Arguments(name, "Check"), false, out output);
-                if (code != 0) return Failure(code);
-                if (before == null) return new Result(status + "Listed in WinGet. Choose Install to start setup.", true);
-                code = Invoke(file, Arguments(name, "Installed"), false, out output);
-                if (code == NoMatch) return new Result(status + "WinGet cannot match this installation. Review the version in Browser setup.", true);
-                if (code != 0) return Failure(code);
-                code = Invoke(file, Arguments(name, "Available"), false, out output);
-                if (code != 0 && code != NoMatch && code != NoUpdate) return Failure(code);
-                bool update = code == 0 && output.IndexOf(PackageId(name), StringComparison.OrdinalIgnoreCase) >= 0;
-                return new Result(status + (update ? "WinGet lists an update." : "No update listed by WinGet. Check the installed version below."), true);
+                code=Invoke(file,Arguments(name,"Installed"),out output,null,stop);
+                if (code==NoMatch) return new Result(status+"WinGet cannot match this installation. Review the version in Browser setup.",true);
+                if (code!=0) return Failure(code);
+                code=Invoke(file,Arguments(name,"Available"),out output,null,stop);
+                if (code!=0 && code!=NoMatch && code!=NoUpdate) return Failure(code);
+                if (code!=0 || output.IndexOf(PackageId(name),StringComparison.OrdinalIgnoreCase)<0)
+                    return new Result(status+"No applicable update listed by WinGet.",true);
             }
-            code = Invoke(file, Arguments(name, action), true, out output);
-            if (code != 0) return Failure(code);
+            if (action=="Check") return new Result(status+(before==null ? "Listed in WinGet. Choose Download." : "WinGet lists an update."),true);
+            return Download(file,name,before,digest,progress,stop);
         }
-        string after = InstalledVersion(name);
-        if (after == null) return new Result("WinGet finished. Finish setup and check " + name + " again.");
-        if (before == after) return new Result("Version unchanged. Close active windows and check again.");
-        return new Result(name + " " + after + " verified. " + (name == "WebView2" ?
-            "Reopen the application to use the runtime." : "The installed version is shown in Browser setup."), true);
     }
 
-    internal static Task<Result> Run(string name, string action)
+    internal static Task<Result> Run(string name, string action, IProgress<string> progress=null, CancellationToken stop=default(CancellationToken))
     {
         if (PackageId(name) == null) return Task.FromResult(new Result("Manual setup only. Use Publisher help.", false, true));
-        if (action != "Check" && action != "Install" && action != "Update") return Task.FromResult(new Result("Unknown package action."));
+        if (action != "Check" && !(action=="Download" && progress!=null)) return Task.FromResult(new Result("Unknown package action."));
         if (Interlocked.CompareExchange(ref busy, 1, 0) != 0) return Task.FromResult(new Result("A browser package operation is already running."));
         return Task.Run<Result>(delegate {
-            try { return Execute(name, action); }
-            catch (TimeoutException) { return new Result("WinGet check timed out. Check the connection and retry."); }
+            try { return Execute(name,action,progress,stop); }
+            catch (OperationCanceledException) { return new Result("Canceled. Nothing was installed."); }
+            catch (InvalidDataException) { return new Result("Installer checksum or publisher did not match. Download again."); }
+            catch (TimeoutException) { return new Result("WinGet timed out. Check the connection and retry."); }
+            catch (IOException) { return new Result("Check available disk space and local folder access, then retry."); }
             catch (System.ComponentModel.Win32Exception e)
             {
                 return new Result(e.NativeErrorCode == 5 ?
                     "Windows denied access to WinGet. Check your device policy." :
                     "WinGet could not start (Windows error " + e.NativeErrorCode + "). Check Microsoft App Installer.", false, true);
             }
-            catch (Exception) { return new Result("WinGet could not be verified or started. Check Microsoft App Installer.", false, true); }
+            catch (Exception) { return new Result("WinGet or the installer could not be verified. Check Microsoft App Installer.", false, true); }
             finally { Interlocked.Exchange(ref busy, 0); }
         });
     }
@@ -285,14 +449,20 @@ internal static class BrowserPackages
             supported++;
             string pick = " --id " + id + " --exact --source winget";
             if (Arguments(guide.Name, "Check") != "show" + pick + " --disable-interactivity" ||
-                Arguments(guide.Name, "Install") != "install" + pick + " --interactive --no-upgrade" ||
-                Arguments(guide.Name, "Update") != "upgrade" + pick + " --interactive") return false;
+                Arguments(guide.Name, "Download") != "download" + pick + " --disable-interactivity" ||
+                String.IsNullOrEmpty(Publisher(guide.Name))) return false;
         }
         string json = "{\"Name\":\"winget\",\"Arg\":\"" + SourceUrl + "\",\"Type\":\"Microsoft.PreIndexed.Package\",\"Identifier\":\"" +
                       SourceId + "\",\"Data\":\"" + SourceId + "\"}";
+        var digest=new string('B',64);
+        var meter=new Transfer();
         return supported == 5 && PackageId("WebView2") == "Microsoft.EdgeWebView2Runtime" &&
+            ExpectedDigest("  Installer SHA256: "+digest+"\r\n")==digest &&
+            ExpectedDigest("Hash: "+digest+"\nHash: "+digest)==null && ExpectedDigest("bad")==null &&
+            meter.Status("Download pending")==null && meter.Status("1.5 MB / 25 MB")=="1.5 / 25.0 MiB" &&
             OfficialSource(json) && !OfficialSource(json.Replace(SourceUrl, "https://example.org/")) &&
             !OfficialSource(json.Replace(SourceId, "Other")) && !OfficialSource("") &&
-            !Run("Chrome --all", "Install").Result.Success && !Run("Firefox", "Update --all").Result.Success;
+            !Run("Chrome --all", "Download").Result.Success && !Run("Firefox", "Update --all").Result.Success &&
+            !Run("Chrome","Install").Result.Success && !Run("Edge","Download").Result.Success;
     }
 }
