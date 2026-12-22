@@ -47,6 +47,16 @@ def check_role(browser, role):
                 expect(page.locator('.sidebar [aria-current=page]')).to_have_count(1)
                 suffix = '' if section == 'overview' else '/' + section
                 expect(page).to_have_url(base + '/dashboard' + suffix)
+                lib['layout'](page)
+                if section in ('devices', 'account', 'browsers'):
+                    jumps = page.locator('.db-jump a')
+                    assert jumps.count() >= 3
+                    for link in jumps.all():
+                        destination = link.get_attribute('href')
+                        assert destination.startswith('#') and len(destination) > 1
+                        link.click()
+                        expect(page).to_have_url(base + '/dashboard' + suffix + destination)
+                        expect(page.locator(destination)).to_be_visible()
                 if section == 'admin':
                     region = page.locator('#admin-region')
                     expect(region).to_contain_text('Total accounts')

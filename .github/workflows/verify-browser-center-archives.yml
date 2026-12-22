@@ -120,7 +120,7 @@ jobs:
             console.log('HTTPS preflight with bundled roots', e.name, e.cause?.code, e.cause?.message?.slice(0,130));
           }
           JS
-          curl --silent --show-error --fail --max-time 20 --output /dev/null --write-out 'System HTTPS %{response_code} TLS %{ssl_verify_result}\n' "$SMOKE_BASE_URL/api/live"
+          curl --silent --show-error --fail --retry 2 --retry-connrefused --max-time 20 --output /dev/null --write-out 'System HTTPS %{response_code} TLS %{ssl_verify_result}\n' "$SMOKE_BASE_URL/api/live"
           node --use-system-ca --dns-result-order=ipv4first --input-type=module <<'JS'
           try {
             const r = await fetch(process.env.SMOKE_BASE_URL + '/api/live', {redirect:'error', signal:AbortSignal.timeout(15000)});
@@ -184,7 +184,7 @@ jobs:
                   print('PASS server-rendered page, metadata and Markdown',route)
               assert b'/contact.md' in read('/llms.txt')
               print('PASS public page index')
-              assert all(x in archive.read('dist/app.js') for x in (b'wb-help', b'wb-progress', b'pt-browser', b'config-source', b'start-target'))
+              assert all(x in archive.read('dist/app.js') for x in (b'wb-help', b'wb-progress', b'pt-browser', b'config-source', b'start-target', b'pt-delete-form', b'create-check', b'net-filter', b'mp-import-all', b'db-roadmap'))
               assert b'.wb-guide' in archive.read('dist/style.css')
               print('PASS signed-in workspace components included in compared release')
               for name in ('app.js','style.css'):
