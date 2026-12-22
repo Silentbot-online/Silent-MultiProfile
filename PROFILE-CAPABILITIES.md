@@ -26,7 +26,7 @@
 
 ## Release evidence
 
-[Build and Windows tests](https://github.com/Silentbot-online/Silent-MultiProfile/actions/runs/51066001111) · [Signed APK on Android 15](https://github.com/Silentbot-online/Silent-MultiProfile/actions/runs/51065942688) · [Release checksums](https://github.com/Silentbot-online/Silent-MultiProfile/blob/23ca78a764fc015758b9c9d935fd72fbfba232ca/BROWSER-CENTER-SHA256SUMS.txt)
+[Build and Windows tests](https://github.com/Silentbot-online/Silent-MultiProfile/actions/runs/51066001111) · [Signed APK on Android 15](https://github.com/Silentbot-online/Silent-MultiProfile/actions/runs/51065942688) · [Release checksums](https://github.com/Silentbot-online/Silent-MultiProfile/blob/23ca78a764fc015758b9c9d935fd72fbfba232ca/BROWSER-CENTER-SHA256SUMS.txt) · [Live checks](https://github.com/Silentbot-online/Silent-MultiProfile/actions/runs/51067759524)
 
 - Build 3572b0d8e3ec produced the installers at 23ca78a764fc. Version 1.1.0 is unchanged. Match the published files by hash. The Windows EXE is unsigned. Android is signed with the MultiProfile app key.
 - Clean installation, same-version upgrade, custom location with spaces, first launch, shortcuts, repair and uninstall passed on hosted Windows workers. User files left in the install folders survived the uninstall tests.
@@ -34,6 +34,15 @@
 - The Android 15 emulator installed the signed preview, displayed the live sign-in form, reinstalled the APK and removed it. The Android preview needs network access and a current System WebView. No claim of coverage on physical phones or every OS version.
 - The portal passed its Node tests and Chrome checks. Staging used a separate database and a test mail capture to exercise registration, recovery, two-step verification, profile changes, devices, authorization and settings. No production database migration or restore was required.
 - Hostinger production deployment 01a29de5-4f6d-721c-a27e-19de0d5359b1 uses the same Node payload as staging 01a29de3-f764-7168-9795-7b3ec17f8a37. Both packages have their own public URL. The Node package excludes the two legacy Windows archives.
+- All 33 live route checks, installer hashes, both retired ZIP URLs, live Windows startup, WinGet package checks and the Firefox and WebKit layout checks passed. Testing the publisher files does not establish every vendor upgrade path or desktop configuration.
+
+- [Android test against this production release](https://github.com/Silentbot-online/Silent-MultiProfile/actions/runs/51067169839) passed on Android 15. Both GET and HEAD for the two removed archive URLs returned HTTP 404.
+
+## Release follow-up
+
+1. Keep the previous installer and portal package together for rollback. Never restore an older production database for this code-only release.
+2. Secure an offline recovery copy of the Android signing key outside this repository. Keep the certificate identity stable and increase the Android version code for the next release.
+3. Keep platform permissions and download consent in place. WebView2 is required for the workspace. The app includes the SDK libraries and loader. The runtime and Windows App Installer are installed separately.
 
 ## Remaining work
 
