@@ -1,0 +1,42 @@
+-- Provision a brand new, empty test database only. Never apply to the hosted database.
+-- No destructive DDL and no bootstrap account. Existing installations use migrations/001-check-existing.sql.
+CREATE TABLE roles (
+ id INT PRIMARY KEY AUTO_INCREMENT, name VARCHAR(64) NOT NULL UNIQUE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+CREATE TABLE users (
+ id INT PRIMARY KEY AUTO_INCREMENT, uuid CHAR(36) NOT NULL UNIQUE, email VARCHAR(191) NOT NULL UNIQUE,
+ full_name VARCHAR(160) NOT NULL, password_hash VARCHAR(255) NOT NULL, role_id INT NOT NULL,
+ status VARCHAR(32) NOT NULL DEFAULT 'pending', two_factor_enabled BOOLEAN NOT NULL DEFAULT 0,
+ last_login_at DATETIME, created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, FOREIGN KEY(role_id) REFERENCES roles(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+CREATE TABLE user_roles (
+ user_id INT NOT NULL, role_id INT NOT NULL, PRIMARY KEY(user_id,role_id),
+ FOREIGN KEY(user_id) REFERENCES users(id), FOREIGN KEY(role_id) REFERENCES roles(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+CREATE TABLE sessions (
+ id VARCHAR(128) PRIMARY KEY, user_id INT NOT NULL, token_hash VARCHAR(64) NOT NULL UNIQUE,
+ ip_address VARCHAR(45),user_agent TEXT,payload LONGTEXT,last_activity DATETIME DEFAULT CURRENT_TIMESTAMP,
+ expires_at DATETIME NOT NULL, created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ INDEX(user_id,expires_at), FOREIGN KEY(user_id) REFERENCES users(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+CREATE TABLE email_verifications (
+ id INT PRIMARY KEY AUTO_INCREMENT, user_id INT NOT NULL, email VARCHAR(191) NOT NULL, token VARCHAR(64) NOT NULL UNIQUE,
+ type VARCHAR(32) NOT NULL, is_used BOOLEAN NOT NULL DEFAULT 0, expires_at DATETIME NOT NULL,
+ created_at DATETIME DEFAULT CURRENT_TIMESTAMP, FOREIGN KEY(user_id) REFERENCES users(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+CREATE TABLE password_resets (
+ id INT PRIMARY KEY AUTO_INCREMENT, user_id INT NOT NULL, email VARCHAR(191) NOT NULL, token VARCHAR(64) NOT NULL UNIQUE,
+ is_used BOOLEAN NOT NULL DEFAULT 0, expires_at DATETIME NOT NULL, created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+ FOREIGN KEY(user_id) REFERENCES users(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+CREATE TABLE profiles (
+ id INT PRIMARY KEY AUTO_INCREMENT,user_id INT NOT NULL,name VARCHAR(160) NOT NULL,
+ notes TEXT,startup_url TEXT,device_type VARCHAR(32) DEFAULT 'desktop',browser VARCHAR(64) DEFAULT 'Chrome',
+ browser_brand VARCHAR(64) DEFAULT 'Chrome',os VARCHAR(64) DEFAULT 'Windows',is_archived BOOLEAN DEFAULT 0,
+ created_at DATETIME DEFAULT CURRENT_TIMESTAMP,updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+ INDEX(user_id,is_archived), FOREIGN KEY(user_id) REFERENCES users(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+CREATE TABLE audit_logs (
+ id INT PRIMARY KEY AUTO_INCREMENT,user_id INT, event VARCHAR(64) NOT NULL, action VARCHAR(128) NOT NULL,
+ created_at DATETIME DEFAULT CURRENT_TIMESTAMP, INDEX(user_id,created_at), FOREIGN KEY(user_id) REFERENCES users(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

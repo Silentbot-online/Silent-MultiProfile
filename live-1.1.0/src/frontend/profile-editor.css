@@ -1,0 +1,38 @@
+.shell #editor .mp-edit{--ink:#202c4c;--accent:#424fb5;color-scheme:light;color:var(--ink);background:#f0f2f7;border:1px solid #d7dded;overflow:hidden;padding:0;border-radius:16px;box-shadow:0 14px 36px #02061b25}
+.mp-edit .mp-edit-bar,.mp-edit .mp-title,.mp-edit .mp-edit-bar h2,.mp-edit .mp-title strong,.mp-edit button,.mp-edit .mp-buttons{display:flex;align-items:center;gap:8px}
+.shell .mp-edit .mp-edit-bar{background:linear-gradient(112deg,#243774,#6464e6);color:#fff;padding:14px 22px;gap:16px}
+.shell .mp-edit .mp-edit-bar h2{font-size:17px;letter-spacing:-.35px;color:#fff;margin:0}
+.mp-edit-bar span{font-size:12px;color:#eaebff}
+.shell .mp-edit button{font:inherit;font-size:13px;font-weight:650;cursor:pointer;justify-content:center;background:#fff;color:var(--accent);border:1px solid #c4cce6;border-radius:8px;padding:10px 14px;min-height:40px}
+.shell .mp-edit button:disabled{cursor:wait;opacity:.6}
+.shell .mp-edit button:focus-visible,.shell .mp-edit a:focus-visible{outline:3px solid #778aff;outline-offset:1px}
+.shell .mp-edit #close-profile{margin-left:auto;border:0;min-height:32px;font-size:25px;font-weight:400;color:white;background:transparent;padding:0 6px}
+.shell .mp-edit #profile-form{display:grid;min-width:0;grid-template-columns:minmax(0,1fr);padding:21px;gap:15px;margin:0;color:var(--ink)}
+.mp-edit .mp-edit-card{background:white;padding:20px;display:grid;gap:16px;min-width:0;grid-template-columns:minmax(0,1fr);border:1px solid #e4e7f1;border-radius:12px}
+.mp-edit .mp-edit-pair{grid-template-columns:repeat(2,minmax(0,1fr))}
+.mp-edit .mp-title{justify-content:space-between;flex-wrap:wrap}
+.mp-edit .mp-title strong{font-size:15px}
+.shell .mp-edit .form label{font-size:13px;display:grid;gap:8px;color:var(--ink);font-weight:650;min-width:0}
+.shell .mp-edit .form .field{background:white;color:var(--ink);border:1px solid #c7cfe2;border-radius:8px;font-size:14px;min-width:0;width:100%;max-width:100%;min-height:43px;box-shadow:none;padding:10px 12px}
+.shell .mp-edit .form .field:focus{outline:2px solid #5765d1;outline-offset:1px}
+.shell .mp-edit .form .field::placeholder{color:#737e99}
+.shell .mp-edit .choices{display:grid;gap:14px;grid-template-columns:repeat(3,minmax(0,1fr))}
+.shell .mp-edit .form-help,.mp-edit .mp-footer small,.shell .mp-edit .profile-recommend,.mp-edit #config-pool p{font-size:12px;line-height:1.65;color:#53617b;margin:8px 0 0}
+.shell .mp-edit .profile-recommend{margin:0;background:#f4f7ff;border:0;padding:8px 14px}
+.shell .mp-edit .form a{color:#3548ac;text-decoration:underline}
+.shell .mp-edit .form .vendor-link{background:none;border:none;color:#3548ac;padding:2px}
+.shell .mp-edit .presets button{font-size:12px;padding:9px 11px;font-weight:600;min-height:38px;border-radius:8px;color:#465577;background:#f9faff;border-color:#dce1ed}
+.shell .mp-edit .presets button[aria-pressed=true],.shell .mp-edit .mp-primary{background:#414fc0;color:white;border-color:#414fc0}
+.mp-edit .mp-buttons{flex-wrap:wrap}
+.shell .mp-edit #reset-profile{margin-right:auto}
+.shell .mp-edit button:hover{background:#e6edff;color:#192b73}
+.mp-edit #modal-error{color:#af274b;font-size:14px;display:block}
+.mp-edit #modal-error:not(:empty){padding:0 0 12px}
+.mp-edit #config-pool{border:1px solid #c9d0ee;border-radius:10px;overflow:hidden;padding:12px;background:#f6f8ff;min-width:0}
+.mp-edit .mp-config-tools{display:grid;grid-template-columns:minmax(0,1fr) minmax(130px,24%);gap:10px;margin-bottom:12px}
+.shell .mp-edit .mp-config-row{display:grid;grid-template-columns:2.2fr 1fr 1fr 1.25fr .8fr;gap:8px;align-items:center;font-size:12px;text-align:left;width:100%;border-radius:0;border:0;border-bottom:1px solid #e0e4f0;padding:12px 14px;color:#22335c}
+.shell .mp-edit .mp-config-row span{overflow-wrap:anywhere;min-width:0;display:flex;align-items:center;gap:6px}
+.mp-config-row svg{flex:none}
+.shell .mp-edit .mp-head{background:linear-gradient(112deg,#243774,#6464e6);color:white;border-radius:8px 8px 0 0}
+.mp-edit .mp-config-results{max-height:245px;overflow-y:auto}
+@media(max-width:840px){.shell .mp-edit #profile-form{padding:12px;gap:10px}.mp-edit .mp-edit-pair,.shell .mp-edit .choices{grid-template-columns:minmax(0,1fr)}.mp-edit .mp-edit-card{padding:14px;gap:12px}.shell .mp-edit .mp-config-row{grid-template-columns:1fr 1fr;padding:10px}.mp-edit .mp-config-row span:first-child{grid-column:1/-1;font-size:14px}.shell .mp-edit .mp-head,.mp-edit-bar span{display:none}.mp-edit .mp-config-tools{grid-template-columns:minmax(0,1fr)}.shell .mp-edit .mp-buttons button{flex:1 1 40%;font-size:12px;padding:9px 5px}.shell .mp-edit .mp-edit-bar{padding:10px 15px}.shell .mp-edit .form .field{font-size:16px}.shell .mp-edit .presets button{flex:1 1 43%;padding:8px 4px}}
