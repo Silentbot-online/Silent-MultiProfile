@@ -9,14 +9,24 @@ Set-Location -LiteralPath (Split-Path -Parent $PSScriptRoot)
 $package = Get-Content -LiteralPath 'downloads\manifest.json' -Raw | ConvertFrom-Json
 $preview = $package.files | Where-Object { $_.file -eq 'portal-windows-preview-1.1.0.zip' }
 $source = $package.files | Where-Object { $_.file -eq 'portal-windows-source-1.1.0.zip' }
+$setup = $package.files | Where-Object { $_.file -eq 'Silent-MultiProfile-Setup-1.1.0.exe' }
+if (!$setup -or !$preview -or !$source -or $package.files.Count -ne 3) { throw 'Missing Windows package' }
+$setupPath = Join-Path $env:RUNNER_TEMP $setup.file
+$result = Invoke-WebRequest -UseBasicParsing -Uri ($base + '/downloads/' + $setup.file) -OutFile $setupPath -PassThru
+if ($result.StatusCode -ne 200 -or (Get-FileHash -LiteralPath $setupPath).Hash -ne $setup.sha256 -or
+    (Get-Item -LiteralPath $setupPath).Length -ne $setup.bytes) { throw 'Setup download mismatch' }
+$testSetup = Start-Process -FilePath $setupPath -ArgumentList '--self-test' -WindowStyle Hidden -Wait -PassThru
+if ($testSetup.ExitCode -ne 0) { throw 'Setup package check failed' }
+Write-Output 'PASS downloaded Windows setup self-test'
 foreach ($item in @($preview, $source)) {
     $path = Join-Path 'downloads' $item.file
     if ((Get-FileHash -LiteralPath $path).Hash -ne $item.sha256) { throw 'Package digest mismatch' }
     $dir = Join-Path $env:RUNNER_TEMP $item.file.Replace('.zip', '')
     Expand-Archive -LiteralPath $path -DestinationPath $dir
     if ($item -eq $source) {
-        foreach ($entry in Get-ChildItem -LiteralPath $dir -File) {
-            if ((Get-FileHash -LiteralPath $entry.FullName).Hash -ne (Get-FileHash -LiteralPath (Join-Path 'windows' $entry.Name)).Hash) {
+        foreach ($entry in Get-ChildItem -LiteralPath $dir -Recurse -File) {
+            $relative = $entry.FullName.Substring($dir.Length + 1)
+            if ((Get-FileHash -LiteralPath $entry.FullName).Hash -ne (Get-FileHash -LiteralPath (Join-Path 'windows' $relative)).Hash) {
                 throw 'Source archive mismatch'
             }
         }
