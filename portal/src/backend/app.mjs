@@ -1,3 +1,4 @@
+import {handleProfileTools} from '../services/profile-tools.mjs';
 import {mfaRoutes,handleMfa,mfaInfo,sessionMatches,verifyFactor,endEnrollment,cancelPending,canReset} from '../services/mfa.mjs';
 import {getRelease,sendDownload} from '../services/releases.mjs';
 import {handleDevice,isDeviceRoute,newState,readSession,parseState} from '../services/devices.mjs';
@@ -267,7 +268,8 @@ async function handleApi(req,res,url){
   const factorRequest=method==='POST'&&mfaRoutes.has(p);
   const preferences=p==='/api/account/preferences'&&['GET','PUT'].includes(method);
   const networkRefs=p==='/api/account/network-references'&&['GET','PUT'].includes(method);
-  const known=networkRefs||preferences||isAccount||factorRequest||isDeviceRoute(p,method)||isProfileRoute(p,method)||(method==='GET'&&['/api/me','/api/admin/stats'].includes(p))||(method==='POST'&&p==='/api/logout');
+  const profileTools=p==='/api/account/profile-tools'&&['GET','PUT'].includes(method);
+  const known=profileTools||networkRefs||preferences||isAccount||factorRequest||isDeviceRoute(p,method)||isProfileRoute(p,method)||(method==='GET'&&['/api/me','/api/admin/stats'].includes(p))||(method==='POST'&&p==='/api/logout');
   if(!known)return response(res,404,{error:'Unknown endpoint'});
   const user=await getAuth(req);
   if(!user||req.headers['x-portal-account']!==undefined&&req.headers['x-portal-account']!==String(user.user_id))return response(res,401,{error:'Authentication required'});
@@ -281,9 +283,9 @@ async function handleApi(req,res,url){
     if(method==='PUT'&&!throttle(req,res,p+':'+user.user_id))return;
     return handleNetworkReference(ctx);
   }
-  if(preferences){
+  if(profileTools||preferences){
     if(method==='PUT'&&!throttle(req,res,p+':'+user.user_id))return;
-    return handlePreferences(ctx);
+    return profileTools?handleProfileTools(ctx):handlePreferences(ctx);
   }
   if(factorRequest){
     if(!throttle(req,res,p+':'+user.user_id))return;

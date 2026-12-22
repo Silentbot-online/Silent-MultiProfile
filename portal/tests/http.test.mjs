@@ -57,7 +57,7 @@ test('actual HTTP app serves assets, never leaks backend and validates requests'
     for(const path of ['/downloads/portal-missing.zip','/downloads/manifest.json','/windows/Browser.cs','/downloads/portal-1.1.0.exe','/downloads/Silent-MultiProfile-Setup-1.1.0.exe.bak','/downloads/Silent-MultiProfile-Setup-1.0.0.exe'])assert.equal((await fetch(url+path)).status,404);
     assert.equal((await fetch(url+'/downloads/Silent-MultiProfile-Setup-1.1.0.exe',{method:'POST'})).status,405);
     for(const path of ['/package.json','/unknown','/database/schema.sql','/scripts/migrate.mjs'])assert.equal((await fetch(url+path)).status,404);
-    for(const path of ['/api/me','/api/account/preferences','/api/account/network-references','/api/admin/stats','/api/profiles','/api/devices','/api/auth/sessions','/api/profiles?archived=1','/api/account/activity'])assert.equal((await fetch(url+path)).status,401);
+    for(const path of ['/api/me','/api/account/profile-tools','/api/account/preferences','/api/account/network-references','/api/admin/stats','/api/profiles','/api/devices','/api/auth/sessions','/api/profiles?archived=1','/api/account/activity'])assert.equal((await fetch(url+path)).status,401);
     for(const path of ['/api/auth/verify-email','/api/auth/reset-password','/api/auth/login']){
       r=await fetch(url+path,{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
       assert.equal(r.status,400);

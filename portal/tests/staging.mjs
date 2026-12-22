@@ -238,8 +238,33 @@ async function run(){
     ok((await peek(a)).length===0);
     pass('network references single bulk IPv6 clear ownership CSRF and atomic rejection');
   }
+  step='profile tools';
+  {
+    const url='/api/account/profile-tools',empty={revision:0,pins:[],presets:[],addons:[]};
+    const preset={name:'Mobile',os:'Android',browser:'Chrome',device_type:'phone'};
+    const draft={revision:0,pins:[second.id,first.id],presets:[preset],addons:['tags','layout']};
+    const read=jar=>request(jar,url);
+    await request({},url,'GET',undefined,401);
+    await request(a,url,'PUT',draft,403,false);
+    await request(a,url,'PUT',{...draft,pins:[second.id,foreign.id]},404);
+    await request(a,url,'PUT',{...draft,presets:[{...preset,browser:'Safari'}]},400);
+    await request(a,url,'PUT',{...draft,addons:['other']},400);
+    ok(JSON.stringify(await read(a))===JSON.stringify(empty));
+    const saved=await request(a,url,'PUT',draft);
+    ok(saved.revision===1&&JSON.stringify(await read(other))===JSON.stringify(saved));
+    ok(JSON.stringify(await read(b))===JSON.stringify(empty));
+    await request(other,url,'PUT',empty,409);
+    await request(a,url,'PUT',{...saved,pins:[foreign.id]},404);
+    ok(JSON.stringify(await read(a))===JSON.stringify(saved));
+    await request(a,path,'DELETE',{});
+    const remaining=await read(a);
+    ok(String(remaining.pins)===String(second.id));
+    await request(other,url,'PUT',saved,404);
+    const cleaned=await request(other,url,'PUT',{...remaining,addons:[]});
+    ok(cleaned.revision===2&&String(cleaned.pins)===String(second.id)&&cleaned.presets[0].name==='Mobile');
+    pass('profile tools pins presets add-ons conflict ownership CSRF and archived profile rejection');
+  }
   step='archive across sessions';
-  await request(a,path,'DELETE',{});
   const cleared=(await request(a,'/api/devices')).devices;
   ok(cleared.length===2&&cleared.every(s=>s.profileId===null));
   await request(a,endpoint,'PUT',{profileId:first.id},404);

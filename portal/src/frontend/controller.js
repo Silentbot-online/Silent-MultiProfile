@@ -1,12 +1,13 @@
 async function loadView(message=''){
   const stamp=++revision;
   try{
-    const [saved,old,sessions,events]=await Promise.all([
+    const [saved,old,sessions,events,tools]=await Promise.all([
       api('/api/profiles'),api('/api/profiles?archived=1'),api('/api/devices'),
-      view==='activity'?api('/api/account/activity'):Promise.resolve({activity:[]})
+      view==='activity'?api('/api/account/activity'):Promise.resolve({activity:[]}),
+      ['overview','profiles','settings','devices'].includes(view)?api(toolsEndpoint).catch(e=>{if(!me)throw e;return null;}):null
     ]);
     if(stamp!==revision||!me)return;
-    profiles=saved.profiles; archived=old.profiles;devices=sessions.devices;resetHistory(events);
+    profiles=saved.profiles; archived=old.profiles;devices=sessions.devices;resetHistory(events);acceptProfileTools(tools);
     confirmAction='';flash(message);
   }catch(ex){
     if(stamp===revision||!me)flash(ex.message,true);
@@ -122,7 +123,9 @@ async function operation(btn){
   const op=btn.dataset.op,id=btn.dataset.id;
   if(pending)return;
   const profile=profiles.find(p=>String(p.id)===id);
-  if(op==='new'||op==='edit'){showModal(profile,op==='new'?quickProfilePreset():null);return;}
+  if(op==='new'||op==='edit'){
+    if(!document.getElementById('preset-panel')?.hidden&&document.getElementById('preset-panel'))document.getElementById('preset-close').click();
+    showModal(profile,op==='new'?quickProfilePreset():null);return;}
   if(op==='archive-mode'){archiveMode=!archiveMode;queryText=deviceFilter='';confirmAction='';flash('');return;}
   if(['archive','revoke','others','cancel'].includes(op)){
     confirmAction=op==='cancel'?'':op+':'+id;flash('');
@@ -195,8 +198,8 @@ function render(){
   if(view==='admin')void adminView();
   if(view==='account')bindMfaSettings();
   if(view==='activity')bindHistory();
-  if(view==='settings')bindWorkspaceSettings();
-  if(view==='devices')void bindNetworkPanel();
+  if(view==='settings'){bindWorkspaceSettings();bindAddonCenter();}
+  if(view==='devices'){void bindNetworkPanel();bindLayout();}
   const activeNav=root.querySelector('.nav [aria-current]');
   if(activeNav&&activeNav.parentElement.scrollWidth>activeNav.parentElement.clientWidth)activeNav.parentElement.scrollLeft=activeNav.offsetLeft-18;
   if(view==='browsers')bindCatalog();

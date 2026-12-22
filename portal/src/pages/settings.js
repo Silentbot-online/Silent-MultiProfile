@@ -111,6 +111,7 @@ function settingsPage(){
       <button class="btn ghost" type="button" id="prefs-revert" disabled>Revert</button>
       <button class="btn" type="submit" id="prefs-save" disabled>Save settings</button></div></div>
   </form>
+  ${typeof addonCenter==='function'?addonCenter():''}
   <section id="ws-verify" class="card ws-card" ${workspacePrefs.fileCheck?'':'hidden'}>
     <h2>${svg('download')} Check a Windows download</h2>
     <p>Choose the setup EXE, portable ZIP or Windows source ZIP. A match confirms the file is identical to this release. The Windows preview is unsigned.</p>

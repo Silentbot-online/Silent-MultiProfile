@@ -188,6 +188,7 @@ internal sealed class DesktopShell : Form
         foreach (var pair in tabs) pair.Value.BackColor = pair.Key == name ? Accent : PanelInk;
         foreach (Control c in content.Controls) c.Visible = c == page;
         page.BringToFront();
+        if (page==session) SizeProfile();
     }
     internal DesktopShell(bool test)
     {
@@ -341,6 +342,48 @@ internal sealed class DesktopShell : Form
             if (!IsDisposed) Note("Portal: "+result[0].Summary+"     Account services: "+result[1].Summary);
         } catch { if (!IsDisposed) Note("Unable to check the portal right now.",true); }
     }
+    // Responsive layout only. Do not replace the active control or its browser state.
+    readonly Panel profileCanvas=new Panel {Dock=DockStyle.Fill,BackColor=Navy,AccessibleName="Profile page"};
+    readonly ComboBox previewMode=new ComboBox {Width=118, DropDownStyle=ComboBoxStyle.DropDownList,
+        BackColor=PanelInk, ForeColor=TextInk, FlatStyle=FlatStyle.Flat, Margin=new Padding(4,8,4,4),
+        AccessibleName="Page width preview",AccessibleDescription="Resize this view only. Browser and device stay the same."};
+    readonly Label previewSize=Copy("",Teal);
+    Button rotatePreview, resetPreview;
+    bool widePreview;
+
+    static Rectangle PageBounds(Size area,int mode,bool wide)
+    {
+        int limit=mode==1 ? (wide?844:390) : mode==2 ? (wide?1024:768) : area.Width;
+        int width=Math.Min(area.Width,limit);
+        return new Rectangle((area.Width-width)/2,0,width,area.Height);
+    }
+    void SizeProfile()
+    {
+        if (IsDisposed || Disposing || profileCanvas.IsDisposed || rotatePreview==null) return;
+        int mode=previewMode.SelectedIndex;
+        Size area=profileCanvas.ClientSize;
+        bool active=viewer!=null && !viewer.IsDisposed && viewer.Parent==profileCanvas;
+        previewMode.Enabled=active;
+        resetPreview.Enabled=active && mode>0;
+        rotatePreview.Enabled=active && mode>0 && (widePreview || PageBounds(area,mode,false).Width!=PageBounds(area,mode,true).Width);
+        if (!active || area.Width<1 || area.Height<1) { previewSize.Text=""; return; }
+        Rectangle frame=PageBounds(area,mode,widePreview);
+        if (viewer.Bounds!=frame) viewer.Bounds=frame;
+        previewSize.Text=frame.Width.ToString(CultureInfo.InvariantCulture)+" px"+(mode<=0?"":widePreview?" landscape":" portrait");
+    }
+    FlowLayoutPanel PreviewBar()
+    {
+        var strip=new FlowLayoutPanel { Dock=DockStyle.Top, AutoSize=true, WrapContents=true,
+            AutoSizeMode=AutoSizeMode.GrowAndShrink, BackColor=PanelInk, AccessibleName="Responsive preview" };
+        previewMode.Items.AddRange(new object[]{"Full width","Phone","Tablet"});
+        rotatePreview=Action("Rotate",()=>{ widePreview=!widePreview; SizeProfile(); });
+        resetPreview=Action("Reset width",()=>{ previewMode.SelectedIndex=0; previewMode.Focus(); });
+        previewMode.SelectedIndexChanged+=delegate { widePreview=false; SizeProfile(); };
+        profileCanvas.ClientSizeChanged+=delegate { SizeProfile(); };
+        strip.Controls.AddRange(new Control[]{Copy("Preview",Grey),previewMode,rotatePreview,resetPreview,previewSize});
+        previewMode.SelectedIndex=0;
+        return strip;
+    }
     void ConstructSession()
     {
         var header = new Panel { Dock=DockStyle.Top, Height=50, BackColor=PanelInk };
@@ -348,7 +391,7 @@ internal sealed class DesktopShell : Form
         var back = Action("Back",()=>{ if (viewer!=null && viewer.CanGoBack) viewer.GoBack(); }); back.Dock=DockStyle.Left;
         var reload = Action("Reload",()=>{ if (viewer!=null && viewer.CoreWebView2!=null) viewer.Reload(); }); reload.Dock=DockStyle.Left;
         header.Controls.AddRange(new Control[]{address,reload,back,close});
-        session.Controls.Add(header);
+
         var bar = new Panel { Dock=DockStyle.Bottom,Height=42,BackColor=PanelInk,Padding=new Padding(6) };
         var field = pageInput;
         var go = Action("Go",()=> {
@@ -360,7 +403,7 @@ internal sealed class DesktopShell : Form
         go.Dock=DockStyle.Right;
         field.KeyDown += (sender,e)=>{ if(e.KeyCode==Keys.Enter){ e.SuppressKeyPress=true;go.PerformClick(); } };
         bar.Controls.AddRange(new Control[]{field,go});
-        session.Controls.Add(bar);
+        session.Controls.AddRange(new Control[]{profileCanvas,PreviewBar(),header,bar});
     }
     void ShowSetup(string name)
     {
@@ -565,7 +608,10 @@ internal sealed class DesktopShell : Form
     void DisposeProfile()
     {
         var old=viewer; viewer=null;
-        if (old!=null){ session.Controls.Remove(old);old.Dispose(); }
+        if (old!=null){ profileCanvas.Controls.Remove(old);old.Dispose(); }
+        widePreview=false;
+        previewMode.SelectedIndex=0;
+        SizeProfile();
         tabs["Profile view"].Visible=false;
         address.Text=""; pageInput.Clear();pageInput.ClearUndo();
     }
@@ -586,7 +632,9 @@ internal sealed class DesktopShell : Form
             bool privacy=preferences.Private || temporary.Checked;
             string folder=checking ? "ShellCheck" : "A"+account.ToString(CultureInfo.InvariantCulture)+"-P"+id.ToString(CultureInfo.InvariantCulture);
             var current=viewer=Create(folder,checking||privacy);
-            session.Controls.Add(current); current.SendToBack();
+            current.Dock=DockStyle.None;
+            profileCanvas.Controls.Add(current);
+            SizeProfile();
             address.Text="Opening profile...";
             Display(session,"Profile view");
             tabs["Profile view"].Visible=true;
@@ -639,14 +687,35 @@ internal sealed class DesktopShell : Form
                 viewer.CoreWebView2.Environment.UserDataFolder==portal.CoreWebView2.Environment.UserDataFolder)throw new InvalidOperationException();
             await WaitForDocument(viewer,"document.querySelector('#auth-form') && window.__SMP_DESKTOP__===undefined");
             if (!viewer.CoreWebView2.Profile.IsInPrivateModeEnabled || !session.Visible || !IsPortal(viewer.CoreWebView2.Source)) throw new InvalidOperationException();
+            step="responsive preview";
+            var page=viewer.CoreWebView2;
+            string before=page.Source;
+            int full=int.Parse(await page.ExecuteScriptAsync("window.innerWidth"),CultureInfo.InvariantCulture);
+            if (full<1 || viewer.Bounds!=profileCanvas.ClientRectangle) throw new InvalidOperationException();
+            previewMode.SelectedIndex=1;
+            if (viewer.Bounds!=PageBounds(profileCanvas.ClientSize,1,false)) throw new InvalidOperationException();
+            if (profileCanvas.ClientSize.Width>390) {
+                await WaitForDocument(viewer,"window.innerWidth>0 && window.innerWidth<"+full.ToString(CultureInfo.InvariantCulture));
+                rotatePreview.PerformClick();
+                if (!widePreview || viewer.Bounds!=PageBounds(profileCanvas.ClientSize,1,true)) throw new InvalidOperationException();
+            }
+            previewMode.SelectedIndex=2;
+            if (widePreview || viewer.Bounds!=PageBounds(profileCanvas.ClientSize,2,false)) throw new InvalidOperationException();
+            resetPreview.PerformClick();
+            await WaitForDocument(viewer,"window.innerWidth==="+full.ToString(CultureInfo.InvariantCulture));
+            if (viewer.Bounds!=profileCanvas.ClientRectangle || previewMode.SelectedIndex!=0 || page.Source!=before || viewer.CoreWebView2!=page) throw new InvalidOperationException();
+            Console.WriteLine("PASS WebView2 phone, tablet, fitted width and reset without navigation");
+            previewMode.SelectedIndex=1;
+            step="return and close";
+
             ReturnHome();
-            if (viewer == null || !workspace.Visible) throw new InvalidOperationException();
+            if (viewer == null || !workspace.Visible || previewMode.SelectedIndex!=1) throw new InvalidOperationException();
             ShowDraft(new DesktopPreferences(115,true,true));
             SavePreferences();
             if (Math.Abs(viewer.ZoomFactor-1.15) > 0.01 || Math.Abs(portal.ZoomFactor-1.15) > 0.01 || temporary.Enabled)
                 throw new InvalidOperationException();
             ReturnHome();
-            if (viewer != null || !workspace.Visible) throw new InvalidOperationException();
+            if (viewer != null || !workspace.Visible || previewMode.SelectedIndex!=0 || widePreview || profileCanvas.Controls.Count!=0) throw new InvalidOperationException();
             Console.WriteLine("PASS reading size, privacy defaults and optional close on return");
             Console.WriteLine("PASS isolated unprivileged WebView2 profile and close");
             testResult=0;
@@ -665,6 +734,14 @@ internal sealed class DesktopShell : Form
             "profile:1:2:javascript:test","profile:2:7:https://user@example.org/","setup:Chrome"}) {
             if (ParseProfile(bad,out a,out p,out link))return false;
         }
+        var area=new Size(1200,600);
+        if (PageBounds(area,0,false)!=new Rectangle(0,0,1200,600) ||
+            PageBounds(area,1,false)!=new Rectangle(405,0,390,600) ||
+            PageBounds(area,1,true)!=new Rectangle(178,0,844,600) ||
+            PageBounds(area,2,false)!=new Rectangle(216,0,768,600) ||
+            PageBounds(area,2,true)!=new Rectangle(88,0,1024,600) ||
+            PageBounds(new Size(331,220),2,true)!=new Rectangle(0,0,331,220) ||
+            PageBounds(Size.Empty,1,false)!=Rectangle.Empty) return false;
         if (!DesktopPreferences.SelfTest()) return false;
         using (var shell=new DesktopShell(true)) {
             shell.ShowDraft(new DesktopPreferences(120,true,true));
@@ -681,7 +758,7 @@ internal sealed class DesktopShell : Form
             shell.ShowDraft(new DesktopPreferences());
             shell.SavePreferences();
             if (shell.ReadingZoom!=1 || shell.preferences.Private || shell.preferences.CloseOnReturn || !shell.temporary.Enabled) return false;
-            return shell.picker.Items.Count==6 && shell.viewer==null && shell.portal==null &&
+            return shell.picker.Items.Count==6 && shell.previewMode.SelectedIndex==0 && !shell.rotatePreview.Enabled && !shell.resetPreview.Enabled && shell.viewer==null && shell.portal==null &&
                 !shell.install.Enabled && !shell.update.Enabled && !shell.check.Enabled && !shell.temporary.Checked;
         }
     }

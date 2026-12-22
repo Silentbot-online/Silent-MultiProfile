@@ -77,3 +77,7 @@ POST /api/profiles/batch accepts a profiles array of 1 to 20 records. Only the s
 Use POST /api/account/mfa/setup with the current password. Save the returned secret and codes privately. POST /api/account/mfa/enable with the password and code to confirm. POST /api/account/mfa/disable requires the password and a fresh authenticator code or unused recovery code. All three endpoints require a current session, same-origin JSON and valid CSRF header. The user object returned by /api/me includes mfa and recoveryRemaining. HTTP 200 with requiresSecondFactor=true during login or reset is an intermediate challenge. It issues no session and does not complete the operation. Resubmit with the additional code.
 
 GET /api/account/activity supports category values all, security and profiles. Use the returned nextCursor for older entries. A cursor is resolved only inside the authenticated account.
+
+## Account profile tools
+
+GET /api/account/profile-tools returns {revision,pins,presets,addons}. PUT replaces this one account record after validating the same shape, current revision, active sign-in, CSRF token and ownership. The account comes from the session. A stale revision returns 409 and unavailable profile IDs return 404. Neither case writes a partial change. A preset contains name, device_type, os and browser. Only tags and layout are accepted as add-on identifiers. Only their activation state is saved. No downloaded scripts are run. Pins order favorites before the selected sort and remain independent of current-device assignments.

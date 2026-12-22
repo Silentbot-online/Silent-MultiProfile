@@ -134,7 +134,7 @@ async function mpImportRead(file){
 function mpImportGenerate(prefix,count,preset){
   if(!prefix.trim())throw Error('Enter a name prefix.');
   if(!Number.isInteger(count)||count<1||count>20)throw Error('Enter a whole number from 1 to 20.');
-  const [,device_type,os,browser]=quickDevices[preset];
+  const [,device_type,os,browser]=profilePresets()[preset];
   return mpImportRows(Array.from({length:count},(_,i)=>({
     name:prefix.trim()+' '+String(i+1).padStart(2,'0'),device_type,os,browser
   })));
@@ -169,7 +169,7 @@ function showProfileImport(){
           <div class="mp-import-settings">
             <label>Name prefix<input class="field" name="prefix" maxlength="137" placeholder="Project" autocomplete="off"></label>
             <label>Count<input class="field" name="quantity" type="number" min="1" max="20" step="1" value="3" inputmode="numeric"></label>
-            <label>Device and browser<select class="field" name="preset">${quickDevices.map(([title,,,brand],i)=>`<option value="${i}">${esc(title)} · ${esc(brand)}</option>`).join('')}</select></label>
+            <label>Device and browser<select class="field" name="preset">${profilePresets().map(([title,,,brand],i)=>`<option value="${i}">${esc(title)} · ${esc(brand)}</option>`).join('')}</select></label>
           </div>
           <p class="form-help">Each name gets a number, starting at 01. You can edit each profile after saving.</p>
         </section>
