@@ -6,4 +6,4 @@ This update retains version 1.1.0 and the homepage, login and database schema. T
 
 SHA-256 of Silent-MultiProfile-Browsers-Source.zip
 
-`87e068f45b63f0eeed97f457cafe0ad59ed1a7c59ab43ac0e5d973443ab53136`
+`f1b8694a73b2c596659f4fd74c6edc43d6363496b2b432165461ff12f971aba4`
