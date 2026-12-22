@@ -11,9 +11,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - shell: pwsh
-        working-directory: portal
+        working-directory: windows-live
         run: ./windows/build.ps1
       - uses: actions/upload-artifact@v4
         with:
           name: windows-fix-build
-          path: portal/windows/dist/*.exe
+          path: windows-live/**/*.exe
