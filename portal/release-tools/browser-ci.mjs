@@ -26,18 +26,20 @@ async function fixtures() {
       || process.platform !== 'linux') throw Error('Account tests require a disposable GitHub-hosted Linux runner');
   const mysql = (await import('mysql2/promise')).default;
   // Runner image's preinstalled local MySQL. Use a new, schema-scoped login in the app.
-  admin = await mysql.createConnection({host, user: 'root', password: 'root', port: 3306});
+  const socketPath = '/var/run/mysqld/mysqld.sock';
+  const local = 'localhost';
+  admin = await mysql.createConnection({socketPath, user: 'root', password: 'root'});
   const pw = randomBytes(32).toString('hex');
   await admin.query('CREATE DATABASE ?? CHARACTER SET utf8mb4', [testName]);
   createdSchema = true;
-  await admin.query('CREATE USER ?@? IDENTIFIED BY ?', [testName, host, pw]);
+  await admin.query('CREATE USER ?@? IDENTIFIED BY ?', [testName, local, pw]);
   createdUser = true;
-  await admin.query('GRANT ALL ON ??.* TO ?@?', [testName, testName, host]);
+  await admin.query('GRANT ALL ON ??.* TO ?@?', [testName, testName, local]);
   Object.assign(process.env, {
     DB_USER: testName, DB_NAME: testName, DB_PASSWORD: pw, DB_HOST: host, DB_PORT: '3306',
     SMP_STAGE: 'mpqa1222'
   });
-  pool = await (await import('../src/database/db.mjs')).getPool();
+  pool = await (await import('../src/database/db.mjs')).getPool({socketPath});
   for (const file of ['schema.sql', 'seed.sql']) {
     const sql = readFileSync(join(base, 'database', file), 'utf8').replace(/^--.*$/gm, '');
     for (const statement of sql.split(';').map(s => s.trim()).filter(Boolean)) await pool.query(statement);
@@ -85,6 +87,6 @@ try {
   sink?.server.close();
   await pool?.end();
   if (createdSchema) await admin.query('DROP DATABASE ??', [testName]);
-  if (createdUser) await admin.query('DROP USER ?@?', [testName, host]);
+  if (createdUser) await admin.query('DROP USER ?@?', [testName, 'localhost']);
   await admin?.end();
 }

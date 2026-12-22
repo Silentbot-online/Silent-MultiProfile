@@ -1,13 +1,14 @@
 let pending;
-export function getPool(){
-  return pending??=connect().catch(err=>{pending=undefined;throw err;});
+export function getPool({socketPath}={}){
+  return pending??=connect(socketPath).catch(err=>{pending=undefined;throw err;});
 }
-async function connect(){
+async function connect(socketPath){
   for(const key of ['DB_HOST','DB_USER','DB_PASSWORD','DB_NAME']){
     if (!process.env[key]) throw Error(`Missing ${key}: use Hostinger server environment settings`);
   }
   const mysql=(await import('mysql2/promise')).default;
   const pool=mysql.createPool({
+    ...(socketPath ? {socketPath} : {}),
     host:process.env.DB_HOST==='localhost'?'127.0.0.1':process.env.DB_HOST,timezone:'Z',port:Number(process.env.DB_PORT||3306),user:process.env.DB_USER,
     password:process.env.DB_PASSWORD,database:process.env.DB_NAME,charset:'utf8mb4',
     multipleStatements:false,waitForConnections:true,connectionLimit:5,queueLimit:100,connectTimeout:10000

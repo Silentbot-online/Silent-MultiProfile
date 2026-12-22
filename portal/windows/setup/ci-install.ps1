@@ -17,7 +17,7 @@ if ((Test-Path -LiteralPath $folder) -or (Test-Path -LiteralPath $link) -or (Tes
 Add-Type -AssemblyName UIAutomationClient
 Add-Type -AssemblyName UIAutomationTypes
 function Invoke-SetupButton([Diagnostics.Process]$Process, [string]$Caption) {
-    $deadline = [DateTime]::UtcNow.AddSeconds(65)
+    $deadline = [DateTime]::UtcNow.AddSeconds(35)
     $condition = [System.Windows.Automation.PropertyCondition]::new(
         [System.Windows.Automation.AutomationElement]::NameProperty, $Caption)
     while ([DateTime]::UtcNow -lt $deadline) {
@@ -34,6 +34,7 @@ function Invoke-SetupButton([Diagnostics.Process]$Process, [string]$Caption) {
         Start-Sleep -Milliseconds 300
     }
     $Process.Refresh()
+    Write-Output ('Setup window handle ' + $Process.MainWindowHandle + ' title ' + $Process.MainWindowTitle)
     if ($Process.MainWindowHandle -ne [IntPtr]::Zero) {
         $root = [System.Windows.Automation.AutomationElement]::FromHandle($Process.MainWindowHandle)
         $elements = $root.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
@@ -42,7 +43,8 @@ function Invoke-SetupButton([Diagnostics.Process]$Process, [string]$Caption) {
     throw "Timed out waiting for Setup button $Caption."
 }
 function Invoke-SetupCycle([string]$Action, [string]$Finish, [int]$Expected = 0) {
-    $process = Start-Process -FilePath $Installer -PassThru -WindowStyle Hidden
+    # The setup dialog is the UI under test on this disposable hosted desktop.
+    $process = Start-Process -FilePath $Installer -PassThru -WindowStyle Normal
     Invoke-SetupButton $process $Action
     if ($Finish) { Invoke-SetupButton $process $Finish }
     if (!$process.WaitForExit(20000) -or $process.ExitCode -ne $Expected) { throw "Unexpected installer result after $Action" }
