@@ -23,3 +23,21 @@ Use the files from one release commit. Compare SHA-256 with [BROWSER-CENTER-SHA2
 Only the release branch contains these packages. A green package job records a tested GitHub upload. Check the remote files and health separately after a Hostinger promotion. Follow [DEPLOYMENT.md](portal/DEPLOYMENT.md) to test, promote or roll back the Node application. Keep the existing private environment and database. The root gateway is a separate application.
 
 See [ROADMAP.md](portal/ROADMAP.md), the [Windows guide](portal/windows/README.md) and the [workflow](.github/workflows/verify-portal-windows-setup.yml). Hosted tests exercise real Windows browsers with synthetic data on a local page, a clean installation and a same-version update. The email checks use a private test inbox. They cannot certify a particular user device, external mail delivery or third-party browser auto-updates.
+
+### Results for the December 22 Browser Center packages
+
+The [release checks](https://github.com/Silentbot-online/Silent-MultiProfile/actions/runs/50958157177) produced [the files at this commit](https://github.com/Silentbot-online/Silent-MultiProfile/tree/07d652f4bf390f5d3040009e7365be7465f35f60). All ten jobs passed. The site version stays at 1.1.0. The new installer has SHA-256 `cc98910e7caf7ab4328d0a9bc985aa2d160141868eb6fd6f0fd3679405d87816`.
+
+| Windows browser | Tested executable version | Verified on a hosted Windows runner |
+| --- | --- | --- |
+| Chrome | 159.0.8154.59 | Installed copy verified and opened |
+| Edge | 159.0.4402.55 | Installed copy verified and opened |
+| Firefox | 162.0.0.3 | Installed copy verified, closed and reopened |
+| Brave | 159.1.101.67 | Publisher download, signature, installation and launch |
+| Opera | 142.0.6098.45 | Publisher download, signature, installation and launch |
+
+Each browser opened four local test pages. The checks compared a short-lived cookie and local storage for two synthetic users and two profile IDs, then revisited the first workspace. Only Firefox required closing the process before reopening. Separate windows or folders do not establish a security boundary between people sharing a Windows sign-in.
+
+The Windows installer passed clean install and same-version upgrade from the previous setup, cancellation, shortcut, first launch, repair and uninstall. All 50 portal tests passed. The browser tests used local MySQL, captured mail and Chrome at four viewport sizes. They covered signup, verification, MFA, backup codes, password reset, profile editing and device assignment on desktop and phone layouts.
+
+The [production baseline](https://github.com/Silentbot-online/Silent-MultiProfile/actions/runs/50958032533) checked the prior upload. All 24 checks passed, including API health and exact prior download hashes. The hosting status of these new files must be confirmed separately. An unchanged version string alone cannot distinguish the packages.

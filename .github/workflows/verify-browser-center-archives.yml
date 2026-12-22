@@ -1,0 +1,93 @@
+name: Test packaged MultiProfile portal in Firefox and WebKit
+on:
+  push:
+    branches: ['release/portal-devices-1.1.0']
+    paths:
+      - '.github/workflows/verify-browser-center-archives.yml'
+      - 'BROWSER-CENTER-SHA256SUMS.txt'
+      - 'Silent-MultiProfile-Browser-Center-Source.zip'
+      - 'MultiProfile-1.1.0-Browser-Center-Hostinger.zip'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  archived-app:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [firefox, webkit]
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22.24.0
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Verify all downloads and extract the exact Hostinger package
+        run: |
+          sha256sum -c BROWSER-CENTER-SHA256SUMS.txt
+          python3 - <<'PY'
+          from pathlib import Path, PurePosixPath
+          from zipfile import ZipFile
+          with ZipFile('Silent-MultiProfile-Browser-Center-Source.zip') as code, ZipFile('MultiProfile-1.1.0-Browser-Center-Hostinger.zip') as web:
+              assert not code.testzip() and not web.testzip()
+              for n in web.namelist():
+                  p = PurePosixPath(n)
+                  assert not p.is_absolute() and '..' not in p.parts and '\\' not in n
+                  assert web.read(n) == code.read('Silent-MultiProfile-Production/' + n)
+              web.extractall('app-under-test')
+              print('PASS', len(web.namelist()), 'deployment files matched the full source')
+          PY
+      - name: Install only production npm dependencies and the test engine
+        working-directory: app-under-test
+        run: |
+          npm ci --omit=dev --ignore-scripts --no-fund
+          python3 -m pip install playwright==1.59.0
+          python3 -m playwright install --with-deps ${{ matrix.engine }}
+      - name: Test the prebuilt app across four viewport sizes
+        working-directory: app-under-test
+        env:
+          APP_URL: http://127.0.0.1:3000
+          NODE_ENV: development
+          PORT: '3000'
+          ENGINE: ${{ matrix.engine }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          node src/backend/index.mjs &
+          app=$!
+          trap 'kill "$app" 2>/dev/null || true' EXIT
+          curl --fail --silent --show-error --retry 5 --retry-connrefused --retry-delay 1 "$APP_URL/api/live" > /dev/null
+          python3 -u - <<'PY'
+          import os, runpy
+          from playwright.sync_api import sync_playwright
+          tests = runpy.run_path('tests/browser-render.py')
+          with sync_playwright() as pw:
+              engine = os.environ['ENGINE']
+              br = getattr(pw, engine).launch(headless=True)
+              print(engine, br.version)
+              try:
+                  for label, width, height in tests['viewports']:
+                      ctx = br.new_context(viewport={'width':width, 'height':height},
+                                           has_touch=width <= 820, accept_downloads=True)
+                      try:
+                          ctx.route('**/*', lambda route: route.continue_()
+                                    if route.request.url.startswith(tests['base'] + '/') else route.abort())
+                          page = ctx.new_page()
+                          page.set_default_timeout(12000)
+                          errors = []
+                          page.on('pageerror', lambda exc: errors.append(type(exc).__name__))
+                          for test in ('auth_test', 'download_test', 'directory_test'):
+                              tests[test](page)
+                              print('PASS', engine, label, test)
+                          assert not errors, errors
+                      finally:
+                          ctx.close()
+              finally:
+                  br.close()
+          PY
