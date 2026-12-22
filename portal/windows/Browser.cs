@@ -21,8 +21,52 @@ internal sealed class Browser
         new Vendor("Chrome", @"Google\Chrome\Application\chrome.exe", "Google LLC", "Google Chrome", "https://www.google.com/chrome/"),
         new Vendor("Edge", @"Microsoft\Edge\Application\msedge.exe", "Microsoft Corporation", "Microsoft Edge", "https://www.microsoft.com/en-us/edge/download"),
         new Vendor("Firefox", @"Mozilla Firefox\firefox.exe", "Mozilla Corporation", "Firefox", "https://www.firefox.com/en-US/"),
-        new Vendor("Brave", @"BraveSoftware\Brave-Browser\Application\brave.exe", "Brave Software, Inc.", "Brave", "https://brave.com/download/")
+        new Vendor("Brave", @"BraveSoftware\Brave-Browser\Application\brave.exe", "Brave Software, Inc.", "Brave Browser", "https://brave.com/download/"),
+        new Vendor("Opera", @"Opera\opera.exe", "Opera Norway AS", "Opera Internet Browser", "https://www.opera.com/download")
     };
+
+    // Only the entries above have a launch path. Mobile and manual choices
+    // can open guidance, never a guessed executable or substitute browser.
+    internal sealed class Guide
+    {
+        internal readonly string Name, Title, Steps, Help;
+        internal Guide(string name, string title, string steps, string help)
+        { Name = name; Title = title; Steps = steps; Help = help; }
+        public override string ToString() { return Title; }
+        internal bool CanLaunch { get { return Array.Exists(Vendors, item => item.Name == Name); } }
+    }
+
+    internal static readonly IList<Guide> Guides = Array.AsReadOnly(new [] {
+        new Guide("Chrome", "Google Chrome", "Open Chrome > Help > About Google Chrome. Relaunch if prompted.",
+            "https://support.google.com/chrome/answer/95414?hl=en"),
+        new Guide("Edge", "Microsoft Edge", "Open Edge > Help and feedback > About Microsoft Edge. Restart if prompted.",
+            "https://support.microsoft.com/en-us/edge/microsoft-edge-update-settings"),
+        new Guide("Firefox", "Mozilla Firefox", "Open Firefox > Help > About Firefox. Restart to apply the update.",
+            "https://support.mozilla.org/en-US/kb/update-firefox-latest-release"),
+        new Guide("Brave", "Brave", "Open the Brave menu > About Brave. Relaunch if prompted.",
+            "https://brave.com/latest/"),
+        new Guide("Opera", "Opera", "Open the Opera menu > Update & Recovery. Check for updates and relaunch.",
+            "https://help.opera.com/en/latest/crashes-and-issues/"),
+        new Guide("Samsung Internet", "Samsung Browser", "Manual setup only. Check Samsung for supported devices. On Android use Galaxy Store or Google Play for updates.",
+            "https://browser.samsung.com/"),
+        new Guide("Safari", "Safari", "On a Mac, iPhone or iPad, open Settings > General > Software Update. There is no current Safari installer for Windows.",
+            "https://support.apple.com/en-us/102665")
+    });
+
+    internal static ProcessStartInfo GuideStart(string name, bool help)
+    {
+        foreach (var guide in Guides)
+        {
+            if (guide.Name != name) continue;
+            string address = help ? guide.Help : DownloadUrl(name);
+            Uri uri;
+            if (!Uri.TryCreate(address, UriKind.Absolute, out uri) || uri.Scheme != Uri.UriSchemeHttps ||
+                !uri.IsDefaultPort || !String.IsNullOrEmpty(uri.UserInfo))
+                throw new InvalidOperationException("Publisher page unavailable.");
+            return new ProcessStartInfo { FileName = uri.AbsoluteUri, UseShellExecute = true };
+        }
+        throw new ArgumentException("Choose a listed browser.");
+    }
 
     private readonly Vendor vendor;
     private readonly string executable;
@@ -106,6 +150,13 @@ internal sealed class Browser
                 throw new IOException("Linked directories are not supported.");
     }
 
+    private static string InstalledVersion(string path)
+    {
+        var v = FileVersionInfo.GetVersionInfo(path);
+        return String.Format(CultureInfo.InvariantCulture, "{0}.{1}.{2}.{3}",
+            v.FileMajorPart, v.FileMinorPart, v.FileBuildPart, v.FilePrivatePart);
+    }
+
     internal static List<Browser> Detect()
     {
         var list = new List<Browser>();
@@ -118,15 +169,16 @@ internal sealed class Browser
                 {
                     string root = Environment.GetFolderPath(folder);
                     if (String.IsNullOrEmpty(root) || root.StartsWith(@"\\")) continue;
-                    string path = Path.Combine(root, item.Relative);
+                    // Opera uses a Programs subfolder for per-user installs.
+                    string path = Path.Combine(root,
+                        folder == Environment.SpecialFolder.LocalApplicationData && item.Name == "Opera"
+                        ? @"Programs\Opera\opera.exe" : item.Relative);
                     if (!File.Exists(path)) continue;
                     ValidatePath(path);
                     using (var locked = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read))
                     {
                         if (!Trusted(path, locked, item)) continue;
-                        var v = FileVersionInfo.GetVersionInfo(path);
-                        list.Add(new Browser(item, path, String.Format(CultureInfo.InvariantCulture,
-                            "{0}.{1}.{2}.{3}", v.FileMajorPart, v.FileMinorPart, v.FileBuildPart, v.FilePrivatePart)));
+                        list.Add(new Browser(item, path, InstalledVersion(path)));
                         break;
                     }
                 }
@@ -201,7 +253,7 @@ internal sealed class Browser
         ValidatePath(executable);
         using (var locked = File.Open(executable, FileMode.Open, FileAccess.Read, FileShare.Read))
         {
-            if (!Trusted(executable, locked, vendor))
+            if (!Trusted(executable, locked, vendor) || InstalledVersion(executable) != Version)
                 throw new InvalidOperationException("Browser identity changed. Refresh the browser list.");
             string folder = DataDirectory(account, profile);
             var start = new ProcessStartInfo {
@@ -222,6 +274,22 @@ internal sealed class Browser
         }
         if (Home("") != "about:blank" || Home("https://example.org") != "https://example.org/") return false;
         try { Id(0); return false; } catch (ArgumentOutOfRangeException) { }
+        if (Vendors.Length != 5 || Guides.Count != 7) return false;
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var guide in Guides)
+        {
+            if (!names.Add(guide.Name) || String.IsNullOrWhiteSpace(guide.Steps)) return false;
+            var help = GuideStart(guide.Name, true);
+            if (help.FileName != guide.Help || !help.UseShellExecute || !String.IsNullOrEmpty(help.Arguments)) return false;
+            if (guide.Name == "Safari" || guide.Name == "Samsung Internet")
+            {
+                if (guide.CanLaunch) return false;
+                try { GuideStart(guide.Name, false); return false; } catch (ArgumentException) { }
+            }
+            else if (!guide.CanLaunch || GuideStart(guide.Name, false).FileName != DownloadUrl(guide.Name)) return false;
+        }
+        try { GuideStart("https://example.org/", true); return false; } catch (ArgumentException) { }
+        if (!names.SetEquals(new[]{"Chrome","Edge","Firefox","Brave","Opera","Safari","Samsung Internet"})) return false;
         var folders = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var item in Vendors)
         {

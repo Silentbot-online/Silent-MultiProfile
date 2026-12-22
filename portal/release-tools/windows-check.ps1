@@ -37,7 +37,7 @@ foreach ($item in @($preview, $source)) {
     if ($live.StatusCode -ne 200 -or (Get-FileHash -LiteralPath ($dir + '.zip')).Hash -ne $item.sha256) { throw 'Release ZIP mismatch' }
     Write-Output ('PASS target ZIP ' + $item.file)
 }
-if ((Get-FileHash -LiteralPath $exe).Hash -ne '6613EDDC563E7F6F52992A84ED653A43E76E27887535E0291DC87480A8CF5E91') { throw 'Preview executable mismatch' }
+if ((Get-FileHash -LiteralPath $exe).Hash -ne $package.launcherSha256) { throw 'Preview executable mismatch' }
 foreach ($check in @('--self-test', '--check-live', '--list-browsers')) {
     $proc = Start-Process -FilePath $exe -ArgumentList $check -WindowStyle Hidden -Wait -PassThru
     if ($proc.ExitCode -ne 0) { throw "Launcher failed $check" }

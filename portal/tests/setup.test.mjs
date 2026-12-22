@@ -67,3 +67,48 @@ test('empty device and profile selections cannot trigger an installation or laun
   assert.ok(!markup.includes('data-form="assign"'));
   assert.doesNotMatch(markup,/file:\/\/|javascript:|\/api\/system\//);
 });
+
+test('official directory covers publisher platforms with per-browser update guidance',()=>{
+  const expected={Windows:6,MacOS:6,Linux:5,Android:6,iOS:6,ChromeOS:1};
+  for(const [system,count] of Object.entries(expected)){
+    const markup=view('catalog('+JSON.stringify(system)+')');
+    for(const id of ['browser-search','system-filter','vendor-grid','browser-count'])assert.ok(markup.includes('id="'+id+'"'));
+    assert.equal((markup.match(/data-browser=/g)||[]).length,count,system);
+    assert.equal((markup.match(/class="vendor-link browser-get" href="https:\/\//g)||[]).length,count,system);
+    assert.equal((markup.match(/class="vendor-link browser-help" href="https:\/\//g)||[]).length,count,system);
+    assert.equal((markup.match(/class="browser-update"/g)||[]).length,count,system);
+    assert.equal((markup.match(/class="setup-link browser-launcher"/g)||[]).length,system==='Windows'?5:0,system);
+    assert.doesNotMatch(markup,/undefined|javascript:|file:\/\//i);
+    for(const match of markup.matchAll(/<a [^>]*target="_blank"[^>]*>/g))assert.match(match[0],/rel="noopener noreferrer"/);
+  }
+  assert.match(view('catalogRows("Windows","Opera")'),/href="\/downloads#launcher"/);
+  assert.doesNotMatch(view('catalogRows("Windows","Samsung")'),/browser-launcher/);
+  assert.match(view('catalogRows("ChromeOS")'),/Check ChromeOS updates/);
+  assert.match(view('catalogRows("Linux","brave")'),/https:\/\/brave\.com\/linux\//);
+  assert.equal(view('browserSource("Samsung Internet","iOS")'),null);
+});
+test('Android and iOS use the correct store IDs and Safari uses Apple software updates',()=>{
+  const stores={
+    Chrome:['com.android.chrome','535886823'],Edge:['com.microsoft.emmx','1288723196'],
+    Firefox:['org.mozilla.firefox','989804926'],Brave:['com.brave.browser','1052879175'],
+    Opera:['com.opera.browser','1411869974'],'Samsung Internet':['com.sec.android.app.sbrowser',null]
+  };
+  for(const [name,[android,ios]] of Object.entries(stores)){
+    const call='browserSource('+JSON.stringify(name)+',';
+    const play=view(call+'"Android").url');
+    assert.equal(play,'https://play.google.com/store/apps/details?id='+android);
+    if(!ios)continue;
+    const appStore=new URL(view(call+'"iOS").url'));
+    assert.equal(appStore.origin,'https://apps.apple.com');
+    assert.ok(appStore.pathname.endsWith('/id'+ios));
+  }
+  assert.equal(view('browserSource("Safari","iOS").url'),'https://support.apple.com/en-us/102665');
+  assert.equal(view('browserSource("Safari","Android")'),null);
+  assert.equal(view('catalogMatches().length'),7);
+  assert.equal(view('catalogMatches("","  miCROsoft ")[0]'),'Edge');
+  assert.equal(view('catalogMatches("Android","samsung internet")[0]'),'Samsung Internet');
+  const noMatch=view('catalogRows("Android","<img>")');
+  assert.match(noMatch,/No browsers found/);
+  assert.match(noMatch,/id="browser-clear"/);
+  assert.doesNotMatch(noMatch,/<img>|data-browser=/);
+});

@@ -11,7 +11,10 @@ assert.equal(process.env.RUNNER_ENVIRONMENT,'github-hosted');
 assert.equal(process.env.RUNNER_OS,'Windows');
 assert.equal(process.env.GITHUB_ACTIONS,'true');
 const exe=process.argv[2];
-assert.equal(createHash('sha256').update(readFileSync(exe)).digest('hex'),'6613eddc563e7f6f52992a84ed653a43e76e27887535e0291dc87480a8cf5e91');
+const required=process.argv[3];
+if(required)assert.ok(['Chrome','Edge','Brave','Opera','Firefox'].includes(required));
+const manifest=JSON.parse(readFileSync(new URL('../downloads/manifest.json',import.meta.url)));
+assert.equal(createHash('sha256').update(readFileSync(exe)).digest('hex'),manifest.launcherSha256);
 const ps=`
 $ErrorActionPreference="Stop"
 $type=[Reflection.Assembly]::LoadFile($env:PREVIEW_FILE).GetType("Browser",$true)
@@ -28,7 +31,7 @@ const server=http.createServer((req,res)=>{
   if(req.url==='/'+test.nonce){
     console.log('Test page requested');
     res.writeHead(200,{'Content-Type':'text/html','Cache-Control':'no-store','Referrer-Policy':'no-referrer'});
-    res.end(`<!doctype html><title>Temporary browser test</title><script>
+    res.end(`<!doctype html><title>Temporary browser test ${test.nonce}</title><script>
     const key='smp_ci';
     const saved=localStorage.getItem(key);
     const cookie=document.cookie.split('; ').find(s=>s.startsWith(key+'='));
@@ -50,7 +53,7 @@ await once(server,'listening');
 const authority='127.0.0.1:'+server.address().port;
 let runs=0;
 try{
-  for(const name of ['Chrome','Edge','Brave']){
+  for(const name of required?[required]:['Chrome','Edge','Brave']){
     const one=randomUUID();
     for(const [user,id,before,after] of [[91,21,null,one],[91,22,null,randomUUID()],[92,21,null,randomUUID()],[91,21,one,one]]){
       const result=new Promise(complete=>{test={nonce:randomUUID(),before,after,complete};});
@@ -67,6 +70,14 @@ try{
         assert.equal(await Promise.race([result,new Promise(resolve=>{timer=setTimeout(()=>resolve('timeout'),35000)})]),true,name+' failed marker verification at '+user+'/'+id);
       }finally{clearTimeout(timer);}
       console.log('PASS '+name+' '+user+'/'+id+(before?' reopened':' new'));
+      if(name==='Firefox'&&!before&&after===one){
+        // Close only this temporary test window before reopening the Firefox folder.
+        const close=spawn('powershell.exe',['-NoProfile','-NonInteractive','-Command',`
+          $app=Get-Process firefox -ErrorAction Stop | Where-Object { $_.MainWindowTitle.Contains($env:TEST_TITLE) }
+          if (@($app).Count -ne 1 -or !$app.CloseMainWindow() -or !$app.WaitForExit(15000)) { exit 1 }`],
+          {windowsHide:true,timeout:20000,stdio:'inherit',env:{...process.env,TEST_TITLE:'Temporary browser test '+test.nonce}});
+        assert.equal((await once(close,'exit'))[0],0,'Firefox test window did not exit');
+      }
       if(before)runs++;
     }
   }

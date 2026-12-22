@@ -121,6 +121,79 @@ def download_test(page):
     layout(page)
 
 
+def directory_test(page):
+    system = page.locator('#system-filter')
+    search = page.locator('#browser-search')
+    cards = page.locator('.vendor[data-browser]')
+    for platform, count in [('Windows', 6), ('MacOS', 6), ('Linux', 5),
+                            ('Android', 6), ('iOS', 6), ('ChromeOS', 1), ('', 7)]:
+        system.select_option(value=platform)
+        expect(cards).to_have_count(count)
+        expect(cards.locator('a.browser-get')).to_have_count(count)
+        expect(cards.locator('a.browser-help')).to_have_count(count)
+        expect(page.locator('#browser-count')).to_have_text(f'{count} browser' + ('s' if count != 1 else ''))
+        for link in cards.locator('a.browser-get, a.browser-help').all():
+            assert urlsplit(link.get_attribute('href')).scheme == 'https'
+        if platform == 'Windows':
+            expect(cards.locator('a.browser-launcher')).to_have_count(5)
+        layout(page)
+    for name in ('Chrome', 'Edge', 'Firefox', 'Brave', 'Opera', 'Samsung Internet', 'Safari'):
+        search.fill(name.split()[0].lower())
+        expect(cards).to_have_count(1)
+        expect(cards).to_have_attribute('data-browser', name)
+        expect(cards.locator('a.browser-get')).to_be_visible()
+        cards.locator('.browser-update summary').click()
+        expect(cards.locator('a.browser-help')).to_be_visible()
+        layout(page)
+    system.select_option(value='Windows')
+    expect(cards).to_have_count(0)
+    page.locator('#browser-clear').click()
+    expect(search).to_have_value('')
+    expect(system).to_have_value('')
+    expect(cards).to_have_count(7)
+
+
+def profile_test(page):
+    go(page, '/dashboard/profiles')
+    heading(page, 'Profile management')
+    page.locator('.pt-new').click()
+    form = page.locator('#profile-form')
+    form.locator('[name=name]').fill('QA workspace')
+    system = form.locator('[name=os]')
+    browser = form.locator('[name=browser]')
+    for platform, name in [('MacOS', 'Safari'), ('Android', 'Samsung Internet'), ('Linux', 'Firefox'),
+                           ('Android', 'Opera'), ('Windows', 'Brave'), ('Windows', 'Edge'), ('ChromeOS', 'Chrome')]:
+        system.select_option(value=platform)
+        browser.select_option(value=name)
+        expect(browser).to_have_value(name)
+    expect(browser.locator('option')).to_have_count(1)
+    layout(page)
+    save = form.get_by_role('button', name='Save profile', exact=True)
+    save.click()
+    expect(page.locator('#status')).to_contain_text('saved.')
+    page.locator('[data-op="edit"]').first.click()
+    expect(system).to_have_value('ChromeOS')
+    expect(browser.locator('option')).to_have_count(1)
+    system.select_option(value='Windows')
+    browser.select_option(value='Firefox')
+    form.locator('#reset-profile').click()
+    expect(system).to_have_value('ChromeOS')
+    expect(browser).to_have_value('Chrome')
+    system.select_option(value='Windows')
+    browser.select_option(value='Edge')
+    save.click()
+    expect(form).to_have_count(0)
+    page.get_by_role('link', name='Browser setup for QA workspace').click()
+    heading(page, 'Browser setup')
+    expect(page.locator('#launch-plan')).to_contain_text('QA workspace')
+    page.locator('form[data-form="assign"] button[type="submit"]').click()
+    expect(page.locator('#status')).to_contain_text('assigned to')
+    page.reload()
+    expect(page.locator('#launch-plan')).to_contain_text('Edge')
+    layout(page)
+    print('PASS profile create, edit, reset, device assignment and saved browser')
+
+
 def captured_code(kind):
     # Only available to the pipe created by the CI harness. No public test endpoint.
     print('READ_CAPTURE', flush=True)
@@ -150,6 +223,7 @@ def account_test(page):
     heading(page, 'Welcome back')
     submit(email=email, password=password)
     heading(page, 'Dashboard')
+    profile_test(page)
     go(page, '/dashboard/account')
     heading(page, 'Account & security')
     page.locator('#mfa-start').click()
@@ -210,6 +284,8 @@ def main():
                 try:
                     auth_test(page)
                     download_test(page)
+                    directory_test(page)
+                    print("PASS", name, "browser search, platform filters and update links")
                     if os.getenv('INBOX_TEST') == '1' and name in ('desktop', 'phone'):
                         account_test(page)
                         print('PASS', name, 'signup, mail verification, MFA, backup login, reset and sign-out')

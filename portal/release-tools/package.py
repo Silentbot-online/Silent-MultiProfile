@@ -32,6 +32,8 @@ for row in manifest['files']:
         for item in expected:
             if item == launcher:
                 check_pe(z.read(item))
+                if digest(z.read(item)) != manifest.get('launcherSha256'):
+                    raise ValueError('Unexpected companion digest')
             elif read_win(item) != z.read(item):
                 raise ValueError('Windows sources have changed. Rebuild the companion and setup packages.')
 names = ['index.html','package.json','package-lock.json','tsconfig.json','vite.config.ts']
@@ -49,7 +51,7 @@ html = Path('dist/index.html').read_text('utf8')
 for asset in ('app.js','style.css'):
     if '/'+asset+'?v='+digest((Path('dist')/asset).read_bytes())[:12] not in html:
         raise ValueError('Stale asset reference')
-out = Path(f'../MultiProfile-{version}-Windows-Setup-Hostinger.zip')
+out = Path(f'../MultiProfile-{version}-Browser-Center-Hostinger.zip')
 with zipfile.ZipFile(out, 'w') as z:
     for n in sorted(set(names)):
         info = zipfile.ZipInfo(n, (2026,12,22,0,0,0))

@@ -62,7 +62,7 @@ def main():
         installer: setup
     }
     entries = [dict(file=n, bytes=len(data), sha256=digest(data)) for n,data in payload.items()]
-    payload['manifest.json'] = (json.dumps(dict(version=version,files=entries),indent=2)+'\n').encode()
+    payload['manifest.json'] = (json.dumps(dict(version=version,launcherSha256=digest(app),files=entries),indent=2)+'\n').encode()
     dest.mkdir(exist_ok=True)
     if any(p.is_symlink() or p.name not in payload for p in dest.iterdir()):
         raise ValueError('Unexpected downloads directory contents')

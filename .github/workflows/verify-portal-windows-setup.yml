@@ -10,13 +10,108 @@ defaults:
   run:
     working-directory: portal
 jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Compile companion and setup from this revision
+        shell: pwsh
+        run: |
+          & ./windows/build.ps1
+          $launcher = (Resolve-Path './windows/dist/Silent-MultiProfile-Windows.exe').Path
+          & ./windows/setup/build.ps1 -LauncherPath $launcher -OutputDirectory (Join-Path $PWD 'windows/dist')
+          python release-tools/windows-downloads.py --setup windows/dist/Silent-MultiProfile-Setup-1.1.0.exe
+      - name: Verify all download digests
+        shell: powershell
+        run: |
+          $manifest = Get-Content -Raw -LiteralPath downloads/manifest.json | ConvertFrom-Json
+          if ($manifest.files.Count -ne 3) { throw 'Expected three download files' }
+          foreach ($file in $manifest.files) {
+            $path = Join-Path downloads $file.file
+            if ((Get-Item -LiteralPath $path).Length -ne $file.bytes -or (Get-FileHash -LiteralPath $path).Hash -ne $file.sha256) { throw 'Download mismatch' }
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-downloads
+          path: portal/downloads/
+          if-no-files-found: error
+          retention-days: 14
+  installer:
+    needs: windows
+    runs-on: windows-latest
+    timeout-minutes: 9
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [clean, upgrade]
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v5
+        with:
+          name: windows-downloads
+          path: portal/downloads
+      - name: Check out original setup for same-version upgrade
+        if: matrix.mode == 'upgrade'
+        uses: actions/checkout@v6
+        with:
+          repository: Silentbot-online/Silent-MultiProfile
+          ref: 6d63b75f114ddb77ffb506fabc4ca46527557dd5
+          path: baseline
+          sparse-checkout: portal/downloads
+          persist-credentials: false
+      - name: Test install, first launch, repair and uninstall
+        shell: powershell
+        run: |
+          $manifest = Get-Content -Raw -LiteralPath downloads/manifest.json | ConvertFrom-Json
+          $installer = (Resolve-Path './downloads/Silent-MultiProfile-Setup-1.1.0.exe').Path
+          $options = @{ Installer = $installer; ExpectedLauncherHash = $manifest.launcherSha256 }
+          if ('${{ matrix.mode }}' -eq 'upgrade') {
+            $options.PreviousInstaller = Join-Path $env:GITHUB_WORKSPACE 'baseline/portal/downloads/Silent-MultiProfile-Setup-1.1.0.exe'
+          }
+          & ./windows/setup/ci-install.ps1 @options
+  browsers:
+    needs: windows
+    runs-on: windows-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [Chrome, Edge, Firefox, Brave, Opera]
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v5
+        with:
+          name: windows-downloads
+          path: portal/downloads
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22.24.0
+      - name: Open a local fixture through the packaged companion
+        shell: pwsh
+        run: |
+          & ./release-tools/test-browsers.ps1 -Browser '${{ matrix.browser }}'
   portal:
+    needs: windows
     runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
+      - uses: actions/download-artifact@v5
+        with:
+          name: windows-downloads
+          path: portal/downloads
       - uses: actions/setup-node@v6
         with:
           node-version: 22.24.0
@@ -40,30 +135,42 @@ jobs:
           node release-tools/browser-ci.mjs
       - name: Audit runtime packages
         run: npm audit --omit=dev --audit-level=high
-  windows:
-    runs-on: windows-latest
-    timeout-minutes: 10
+      - name: Compare source, bundle and Hostinger files
+        run: python3 release-tools/export-source.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web-source
+          if-no-files-found: error
+          retention-days: 14
+          path: |
+            MultiProfile-1.1.0-Browser-Center-Hostinger.zip
+            Silent-MultiProfile-Browser-Center-Source.zip
+            BROWSER-CENTER-SHA256SUMS.txt
+  publish:
+    if: github.event_name == 'push' && github.repository == 'Silentbot-online/Silent-MultiProfile' && github.ref == 'refs/heads/release/portal-devices-1.1.0' && contains(github.event.head_commit.message, '[package portal]')
+    needs: [windows, installer, browsers, portal]
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v5
         with:
-          persist-credentials: false
-      - name: Check all published downloads against the manifest
-        shell: powershell
+          name: windows-downloads
+          path: portal/downloads
+      - uses: actions/download-artifact@v5
+        with:
+          name: web-source
+          path: .
+      - name: Commit only verified packages to the same release branch
+        working-directory: .
+        shell: bash
         run: |
-          $manifest = Get-Content -Raw -LiteralPath downloads/manifest.json | ConvertFrom-Json
-          if ($manifest.files.Count -ne 3) { throw 'Expected three download files' }
-          foreach ($release in $manifest.files) {
-            $file = Join-Path downloads $release.file
-            if ((Get-Item -LiteralPath $file).Length -ne $release.bytes -or (Get-FileHash -LiteralPath $file).Hash -ne $release.sha256) { throw 'Download hash mismatch' }
-          }
-      - name: Install, test, repair and uninstall the actual release
-        shell: powershell
-        run: |
-          $installer = (Resolve-Path './downloads/Silent-MultiProfile-Setup-1.1.0.exe').Path
-          & ./windows/setup/ci-install.ps1 -Installer $installer
-      - name: Independently compile and test the launcher and installer
-        shell: pwsh
-        run: |
-          & ./windows/build.ps1
-          $launcher = (Resolve-Path './windows/dist/Silent-MultiProfile-Windows.exe').Path
-          & ./windows/setup/build.ps1 -LauncherPath $launcher -OutputDirectory (Join-Path $PWD 'windows/dist')
+          set -euo pipefail
+          sha256sum -c BROWSER-CENTER-SHA256SUMS.txt
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -f -- BROWSER-CENTER-SHA256SUMS.txt Silent-MultiProfile-Browser-Center-Source.zip MultiProfile-1.1.0-Browser-Center-Hostinger.zip portal/downloads/manifest.json portal/downloads/Silent-MultiProfile-Setup-1.1.0.exe portal/downloads/portal-windows-preview-1.1.0.zip portal/downloads/portal-windows-source-1.1.0.zip
+          git commit -m "Publish tested Browser Center 1.1.0 packages and checksums"
+          git push origin HEAD:refs/heads/release/portal-devices-1.1.0

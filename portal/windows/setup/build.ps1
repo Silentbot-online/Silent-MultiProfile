@@ -30,7 +30,7 @@ if ($LauncherPath) {
 $hash = (Get-FileHash -LiteralPath $payload).Hash
 $size = (Get-Item -LiteralPath $payload).Length
 if ([Reflection.AssemblyName]::GetAssemblyName($payload).Name -ne 'Silent-MultiProfile-Windows' -or [Diagnostics.FileVersionInfo]::GetVersionInfo($payload).FileVersion -ne '1.1.0.0') { throw 'Expected Silent MultiProfile 1.1.0 launcher' }
-if (!$LauncherPath -and $hash -ne '6613EDDC563E7F6F52992A84ED653A43E76E27887535E0291DC87480A8CF5E91') { throw 'Unexpected launcher binary' }
+if (!$LauncherPath -and $hash -ne $catalogue.launcherSha256) { throw 'Unexpected launcher binary' }
 Push-Location -LiteralPath $work
 try {
     & "$env:WINDIR\System32\makecab.exe" /D CompressionType=MSZIP PortalExe Payload.cab | Out-Null

@@ -156,7 +156,7 @@ internal static class Program
         catch (ArgumentException) {}
         using (var window = new PortalWindow())
         {
-            return window.Controls.Count == 1 && window.VerifyChallengeControls() &&
+            return window.Controls.Count == 1 && window.VerifyChallengeControls() && window.VerifyBrowserControls() &&
                 PortalClient.SelfTest() && Browser.SelfTest() && AndroidDevices.SelfTest() &&
                 BrowserStart("dashboard/devices").FileName == Portal + "dashboard/devices" &&
                 Endpoint("api/live").AbsoluteUri == Portal + "api/live" &&

@@ -9,6 +9,13 @@
 5. On the web, open **Profiles** and choose **New profile**. Save the name and your preferred platform, browser and optional homepage. Use **Refresh** in the companion, select that profile and choose an installed browser. The companion shows local availability. A profile preference does not install a browser.
 6. Sign out of the companion. Use **Devices** on the web to revoke another session if the PC is unavailable. Close any open browser windows separately.
 
+## Browser setup
+
+1. Open **Downloads**. Search by browser name and select the platform on which you will browse. Use the linked publisher page or app store and follow **How to update**.
+2. In **Profiles**, set the saved platform and browser. Use **Browser setup** to select an active device session and save the assignment. Refresh that device to view the assignment.
+3. On Windows, install the browser from its publisher, finish first-run setup, then use **Rescan browsers**. The companion verifies Chrome, Edge, Firefox, Brave and Opera in supported locations. Select the browser, confirm its version and choose **Open browser**.
+4. Other devices use their installed browser directly. A saved preference cannot install software or open a window on another device. The web portal's Open tab action shares the current browser's storage.
+
 ## Update and recovery
 
 - Before repair, sign out and close the companion. Use **Repair or update** with a verified current setup package. Compare file hashes when the public version is the same.
@@ -25,7 +32,7 @@
 | Staging | Isolated database and captured mail pass registration, recovery, authenticator, profile and device tests |
 | Production | Hostinger serves the tested bundle, passes health checks, denies anonymous account access and returns all three verified downloads |
 
-See [release evidence](evidence/WINDOWS-SETUP.md) for the observed results and gaps. The [deployment guide](DEPLOYMENT.md) describes code rollback without restoring user data.
+See [previous Windows release evidence](evidence/WINDOWS-SETUP.md) for the observed results and gaps. The [deployment guide](DEPLOYMENT.md) describes code rollback without restoring user data.
 
 ## Further work
 

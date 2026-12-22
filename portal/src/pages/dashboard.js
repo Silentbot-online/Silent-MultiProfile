@@ -71,10 +71,11 @@ function showModal(profile=null,initialPreset=null){
       tip.innerHTML=source?vendorLink(source)+'<span>Install on the target device.</span>':'<span>Check availability before saving this browser and platform combination.</span>';
       if(device_type.value==='phone'||device_type.value==='tablet')tip.innerHTML+=' <a class="setup-link" target="_blank" rel="noopener" href="/downloads#emulators">Mobile setup</a>';
     };
-    const syncBrowsers=()=>{
+    const syncBrowsers=(preserve=false)=>{
       const valid=browsers.filter(item=>browserSource(item,os.value));
-      const chosen=valid.includes(browser.value)?browser.value:os.value==='iOS'||os.value==='MacOS'?'Safari':'Chrome';
-      browser.innerHTML=options(valid,chosen);update();
+      const keep=preserve&&profile&&(!profile.browser||!valid.includes(profile.browser));
+      const chosen=keep?'':valid.includes(browser.value)?browser.value:os.value==='iOS'||os.value==='MacOS'?'Safari':'Chrome';
+      browser.innerHTML=(keep?'<option selected value="">Keep existing preference</option>':'')+options(valid,chosen);update();
     };
     device_type.onchange=()=>{
       const mobile=['tablet','phone'].includes(device_type.value);
@@ -93,7 +94,7 @@ function showModal(profile=null,initialPreset=null){
       syncBrowsers();browser.value=brand;update();
     });
     browser.onchange=update;
-    if(!profile)os.onchange();else update();
+    if(!profile)os.onchange();else syncBrowsers(true);
     if(!profile&&Number.isInteger(initialPreset)&&quickDevices[initialPreset]){
       bg.querySelector('[data-preset="'+initialPreset+'"]').click();
     }

@@ -68,7 +68,11 @@ function bindProfileEditor(bg,form,profile,syncBrowsers,update){
   };
   const reset=bg.querySelector('#reset-profile');
   reset.onclick=()=>{
-    form.reset();apply(initial.type,initial.platform,initial.brand);
+    form.reset();
+    device_type.value=initial.type;os.value=initial.platform;
+    syncBrowsers(true);browser.value=initial.brand;
+    if(!browser.value&&!profile)syncBrowsers();
+    update();hide();
     bg.querySelector('#modal-error').textContent='';
     form.elements.name.focus();
   };

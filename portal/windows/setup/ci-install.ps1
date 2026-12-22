@@ -1,6 +1,6 @@
 # Disposable hosted Windows runner only. No credentials, account changes or remote browser actions.
 [CmdletBinding()]
-param([Parameter(Mandatory=$true)][string]$Installer)
+param([Parameter(Mandatory=$true)][string]$Installer, [string]$PreviousInstaller, [string]$ExpectedLauncherHash)
 $ErrorActionPreference = 'Stop'
 if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:RUNNER_OS -ne 'Windows') {
     throw 'This integration check requires a clean GitHub-hosted Windows runner.'
@@ -82,7 +82,21 @@ function Assert-Installation {
 Invoke-SetupCycle 'Cancel' '' 1602
 if ((Test-Path -LiteralPath $folder) -or (Test-Path -LiteralPath $key)) { throw 'Cancellation left an installation.' }
 Write-Output 'PASS setup cancellation'
-Invoke-SetupCycle 'Install' 'Open app'
+$candidate = $Installer
+if ($PreviousInstaller) {
+    $Installer = (Resolve-Path -LiteralPath $PreviousInstaller).Path
+    if ((Get-FileHash -LiteralPath $Installer).Hash -ne '52d5e0bab0b0162089e2635912747616705ae89e09b8985047feb862ccf2ebb7') { throw 'Wrong baseline installer' }
+    Invoke-SetupCycle 'Install' 'Done'
+    Assert-Installation
+    $previousHash = (Get-FileHash -LiteralPath $application).Hash
+    $Installer = $candidate
+    Invoke-SetupCycle 'Repair or update' 'Open app'
+    if ((Get-FileHash -LiteralPath $application).Hash -eq $previousHash) { throw 'Upgrade left the previous executable in place' }
+    Write-Output 'PASS upgrade from the earlier 1.1.0 setup'
+} else {
+    Invoke-SetupCycle 'Install' 'Open app'
+}
+if ($ExpectedLauncherHash -and (Get-FileHash -LiteralPath $application).Hash -ne $ExpectedLauncherHash) { throw 'Installed payload differs from the portable app' }
 Assert-Installation
 $launcher = $null
 for ($i=0;$i -lt 35;$i++) {
@@ -92,7 +106,13 @@ for ($i=0;$i -lt 35;$i++) {
     Start-Sleep -Milliseconds 500
 }
 if (!$launcher) { throw 'No installed application window appeared.' }
-if (!$launcher.CloseMainWindow() -or !$launcher.WaitForExit(20000)) { throw 'Application did not close normally.' }
+$deadline = [DateTime]::UtcNow.AddSeconds(30)
+while (!$launcher.HasExited -and [DateTime]::UtcNow -lt $deadline) {
+    $launcher.Refresh()
+    if (!$launcher.HasExited) { [void]$launcher.CloseMainWindow() }
+    if ($launcher.WaitForExit(1000)) { break }
+}
+if (!$launcher.HasExited) { throw 'Application did not close normally.' }
 Write-Output 'PASS install, shortcut, first launch and clean exit'
 $probe = Start-Process -FilePath $application -ArgumentList '--self-test' -Wait -PassThru -WindowStyle Hidden
 if ($probe.ExitCode -ne 0) { throw 'Installed launcher failed offline checks' }

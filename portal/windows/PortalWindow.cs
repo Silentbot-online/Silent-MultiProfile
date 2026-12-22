@@ -22,6 +22,9 @@ internal sealed class PortalWindow : Form
     readonly ComboBox profiles = Pick(610), browsers = Pick(332), sizes = Pick(260);
     readonly Button enter = ActionButton("Sign in", true), launch = ActionButton("Open browser", true),
         pin = ActionButton("Select here", false), shortcut = ActionButton("Create shortcut", false);
+    readonly ComboBox guidePicker = Pick(215);
+    readonly Label inventory = TextLine("Rescan to verify local versions.", Teal), steps = TextLine("", Muted);
+    readonly Button download = ActionButton("Download page", false), help = ActionButton("Update help", false);
     bool busy, allowClose;
 
     static TextBox Input()
@@ -117,6 +120,10 @@ internal sealed class PortalWindow : Form
         profiles.SelectedIndexChanged += delegate { SelectBrowser(); };
         browsers.AccessibleName = "Installed browsers";
         browsers.SelectedIndexChanged += delegate { EnableActions(); };
+        browsers.SelectionChangeCommitted += delegate {
+            var chosen = browsers.SelectedItem as Browser;
+            if (chosen != null) SelectGuide(chosen.Name);
+        };
         sizes.AccessibleName = "Window size";
         sizes.Items.AddRange(new object[]{"Default size","Narrow   420 x 820","Tablet   820 x 1024","Desktop   1280 x 800"});
         sizes.SelectedIndex = 0;
@@ -142,26 +149,65 @@ internal sealed class PortalWindow : Form
         home.Controls.Add(TextLine("Window sizes are approximate. This PC runs real Windows browsers. Mobile hardware, OS and browser identity stay unchanged.",Muted));
         pin.Click += delegate { Run(Pin); };
         launch.Click += delegate { Run(Launch); };
-        home.Controls.Add(Row(launch,pin,ClickButton("Rescan browsers",() => Run(Rescan))));
+        home.Controls.Add(Row(launch,pin));
         home.Controls.Add(TextLine("Each browser uses a separate folder for this account and profile. Sign-out leaves local browser data on this Windows account.",Muted));
+        stack.Controls.Add(Row(TextLine("Browsers on this PC",Ink),ClickButton("Rescan browsers",() => Run(Rescan))));
+        stack.Controls.Add(inventory);
+        guidePicker.AccessibleName = "Browser installation and update guide";
+        foreach (var guide in Browser.Guides) guidePicker.Items.Add(guide);
+        guidePicker.SelectedIndexChanged += delegate { ShowGuide(); };
+        download.Click += delegate { OpenGuide(false); };
+        help.Click += delegate { OpenGuide(true); };
+        stack.Controls.Add(Row(guidePicker,download,help));
+        stack.Controls.Add(steps);
+        stack.Controls.Add(TextLine("Use the publisher's installer or updater, then rescan. Versions are checked locally. Only verified Windows installations can open a profile.",Muted));
+        guidePicker.SelectedIndex = 0;
         stack.Controls.Add(Row(ClickButton("Android devices",() => AndroidDevices.Show(this)),
-            Web("Portal",""),Web("Check for updates","downloads")));
-        stack.Controls.Add(TextLine("Official browser downloads",Ink));
-        var vendorRow = Row();
-        foreach (var name in new[]{"Chrome","Edge","Firefox","Brave"})
-        {
-            var label = name;
-            vendorRow.Controls.Add(ClickButton(label,() => Process.Start(new ProcessStartInfo(Browser.DownloadUrl(label)){UseShellExecute=true})));
-        }
-        stack.Controls.Add(vendorRow);
-        stack.Controls.Add(TextLine("Use the vendor installer, then rescan. Only supported installations with a verified publisher appear in the list.",Muted));
+            Web("Portal",""),Web("Companion updates","downloads")));
         shortcut.Click += delegate { try { ToggleShortcut(); } catch { Report("Could not update this desktop shortcut. Check the folder permissions.",true); } };
         stack.Controls.Add(Row(shortcut,ClickButton("Check services",() => Run(Check))));
         stack.Controls.Add(health);
         Controls.Add(stack);
         ShowAccount();
         FormClosing += ClosingWindow;
-        Shown += delegate { email.Focus(); };
+        Shown += delegate { Run(Rescan); };
+    }
+
+    void SelectGuide(string name)
+    {
+        foreach (Browser.Guide guide in guidePicker.Items)
+            if (guide.Name == name) { guidePicker.SelectedItem = guide; return; }
+    }
+    void ShowGuide()
+    {
+        var guide = guidePicker.SelectedItem as Browser.Guide;
+        download.Enabled = guide != null && guide.CanLaunch;
+        help.Enabled = guide != null;
+        steps.Text = guide == null ? "" : guide.Steps;
+        help.Text = guide != null && guide.CanLaunch ? "Update help" : "Publisher help";
+    }
+    void OpenGuide(bool update)
+    {
+        var guide = guidePicker.SelectedItem as Browser.Guide;
+        if (guide == null || (!update && !guide.CanLaunch)) return;
+        try
+        {
+            using (Process.Start(Browser.GuideStart(guide.Name, update))) { }
+            Report("Requested the official " + guide.Title + " page in your default browser.");
+        }
+        catch { Report("Windows could not open this page. Check your default browser.",true); }
+    }
+    internal bool VerifyBrowserControls()
+    {
+        if (guidePicker.Items.Count != 7 || launch.Enabled) return false;
+        foreach (var guide in Browser.Guides)
+        {
+            SelectGuide(guide.Name);
+            if (guidePicker.SelectedItem != guide || download.Enabled != guide.CanLaunch ||
+                !help.Enabled || steps.Text != guide.Steps || browsers.SelectedIndex != -1) return false;
+        }
+        SelectGuide("Chrome");
+        return true;
     }
 
     async void Run(Func<Task> operation)
@@ -189,6 +235,7 @@ internal sealed class PortalWindow : Form
             stack.Enabled = true;
             UseWaitCursor = busy = false;
             if (ChallengeValid()) factor.Focus();
+            else if (api.Account == null && email.Text.Length == 0) email.Focus();
         }
     }
     private bool ChallengeValid()
@@ -248,7 +295,8 @@ internal sealed class PortalWindow : Form
         if (!active)
         {
             ResetChallenge();
-            browsers.Items.Clear();
+            browsers.SelectedIndex = -1;
+            EnableActions();
             member.Text = details.Text = destination.Text = selection.Text = "";
             return;
         }
@@ -270,23 +318,32 @@ internal sealed class PortalWindow : Form
     }
     void EnableActions()
     {
-        pin.Enabled = profiles.SelectedItem != null && api.Here != null;
-        launch.Enabled = pin.Enabled && browsers.SelectedItem != null;
+        // During refresh the parent stack is disabled, so reading a child
+        // control's Enabled property would suppress launch after sign-in.
+        bool ready = profiles.SelectedItem != null && api.Here != null;
+        pin.Enabled = ready;
+        var selected = browsers.SelectedItem as Browser;
+        launch.Enabled = ready && selected != null;
+        launch.Text = selected == null ? "Open browser" : "Open " + selected.Name;
     }
-    void SelectBrowser()
+    void SelectBrowser(string previous = null)
     {
         var p = profiles.SelectedItem as PortalClient.Profile;
         int chosen = -1;
         if (p != null)
         {
-            sizes.SelectedIndex = p.device_type == "phone" ? 1 : p.device_type == "tablet" ? 2 : 0;
+            if (previous == null)
+            {
+                sizes.SelectedIndex = p.device_type == "phone" ? 1 : p.device_type == "tablet" ? 2 : 0;
+                SelectGuide(p.browser);
+            }
             details.Text = PortalClient.Display(p.browser + "   /   " + p.os + "   /   " + p.device_type);
             Uri target;
             destination.Text = String.IsNullOrEmpty(p.homepage) ? "New tab" :
                 Uri.TryCreate(p.homepage,UriKind.Absolute,out target) ? "Open " + target.IdnHost : "Invalid homepage";
             for (int i=0;i<browsers.Items.Count;i++)
-                if (((Browser)browsers.Items[i]).Name == p.browser) chosen = i;
-            if (chosen == -1) details.Text += "     Choose an installed browser below.";
+                if (((Browser)browsers.Items[i]).Name == (previous ?? p.browser)) chosen = i;
+            if (chosen == -1) details.Text += "     See the guide below or choose a verified browser.";
             pin.Text = api.Here != null && api.Here.profileId == p.id ? "Clear selection" : "Select here";
         }
         else { details.Text = "Create a profile in the portal, then refresh."; destination.Text = ""; }
@@ -295,15 +352,19 @@ internal sealed class PortalWindow : Form
     }
     async Task Scan()
     {
+        var previous = browsers.SelectedItem as Browser;
         var list = await Task.Run(() => Browser.Detect());
         browsers.Items.Clear();
         foreach (var b in list) browsers.Items.Add(b);
-        SelectBrowser();
+        inventory.Text = list.Count == 0 ? "No supported Windows installations verified." :
+            String.Join("     /     ", list.ConvertAll(item => item.ToString()).ToArray());
+        if (api.Account != null) SelectBrowser(previous == null ? null : previous.Name);
     }
     async Task Rescan()
     {
         await Scan();
-        Report(browsers.Items.Count + " supported browser installations verified.");
+        Report(ChallengeValid() ? "Enter your verification code to finish signing in." :
+            browsers.Items.Count + " supported browser installations verified.");
     }
     async Task Login()
     {
@@ -353,14 +414,32 @@ internal sealed class PortalWindow : Form
             Report("This profile changed. Review it before opening.",true);
             return;
         }
-        browser.Launch(api.Account.id,current.id,current.homepage,widths[size],heights[size]);
+        try { browser.Launch(api.Account.id,current.id,current.homepage,widths[size],heights[size]); }
+        catch (InvalidOperationException)
+        {
+            RequireRescan();
+            return;
+        }
+        catch (IOException)
+        {
+            RequireRescan();
+            return;
+        }
         Report("Requested " + browser.Name + " for P-" + current.id.ToString("D4") + ". Check the browser window.");
+    }
+    void RequireRescan()
+    {
+        browsers.Items.Clear();
+        EnableActions();
+        inventory.Text = "Rescan to verify local versions.";
+        Report("Windows could not start this browser. Rescan and check your local storage permissions.",true);
     }
     async Task Logout()
     {
         home.Visible = false;
         profiles.Items.Clear();
-        browsers.Items.Clear();
+        browsers.SelectedIndex = -1;
+        guidePicker.SelectedIndex = 0;
         member.Text = details.Text = destination.Text = selection.Text = "";
         Erase(email);
         ResetChallenge();
