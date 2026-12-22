@@ -1,0 +1,78 @@
+name: Publish MultiProfile wiki roadmap
+on:
+  push:
+    branches: ['release/portal-devices-1.1.0']
+    paths: ['wiki/Roadmap.md', '.github/workflows/multiprofile-wiki.yml']
+permissions:
+  contents: read
+jobs:
+  wiki:
+    if: github.repository == 'Silentbot-online/Silent-MultiProfile' && contains(github.event.head_commit.message, '[publish wiki]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          sparse-checkout: wiki
+      - name: Check the initialized wiki and stage only reviewed documentation
+        shell: bash
+        run: |
+          set -euo pipefail
+          git clone --depth 1 https://github.com/Silentbot-online/Silent-MultiProfile.wiki.git "$RUNNER_TEMP/guide"
+          python3 - <<'PY'
+          import os, pathlib
+          root = pathlib.Path(os.environ['RUNNER_TEMP'])/'guide'
+          for page in ['Home.md', 'Profiles-and-settings.md','Installation-and-devices.md']:
+              p=root/page
+              assert p.is_file() and not p.is_symlink()
+          home=root/'Home.md'
+          existing=home.read_text()
+          assert existing.startswith('# Silent MultiProfile user guide')
+          marker='## Create your first profile'
+          assert existing.count(marker)==1
+          url='https://github.com/Silentbot-online/Silent-MultiProfile/wiki'
+          links=f'[Profiles and settings]({url}/Profiles-and-settings) · [Installation and devices]({url}/Installation-and-devices) · [Roadmap]({url}/Roadmap)'
+          if links not in existing:
+              home.write_text(existing.replace(marker, links+'\n\n'+marker))
+          page=root/'Roadmap.md'
+          source=pathlib.Path('wiki/Roadmap.md')
+          assert not source.is_symlink() and not page.is_symlink()
+          assert not page.exists() or page.read_bytes()==source.read_bytes(), 'Existing wiki roadmap differs'
+          page.write_bytes(source.read_bytes())
+          print('PASS three published guides and roadmap source')
+          PY
+          cd "$RUNNER_TEMP/guide"
+          git add -- Home.md Roadmap.md
+          git diff --cached --check
+          if ! git diff --cached --quiet; then
+            git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m "Link the user guides and publish the tested 1.1.0 roadmap"
+          fi
+      - name: Push the wiki without force
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/guide"
+          test "$(git remote get-url origin)" = 'https://github.com/Silentbot-online/Silent-MultiProfile.wiki.git'
+          git -c credential.helper='!f() { if [ "$1" = get ]; then printf "username=x-access-token\npassword=%s\n" "$GH_TOKEN"; fi; }; f' push origin HEAD
+      - name: Check the remote commit and all four signed-out pages
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/guide"
+          test "$(git rev-parse HEAD)" = "$(git ls-remote origin HEAD | cut -f1)"
+          for page in Home Profiles-and-settings Installation-and-devices Roadmap; do
+            curl --retry 3 --retry-all-errors --max-time 15 --silent --show-error --fail --location "https://github.com/Silentbot-online/Silent-MultiProfile/wiki/$page" -o "$RUNNER_TEMP/wiki-page"
+            case "$page" in
+              Home) match='Silent MultiProfile user guide' ;;
+              Profiles-and-settings) match='Organize the list' ;;
+              Installation-and-devices) match='Verify the connection' ;;
+              Roadmap) match='Next milestones' ;;
+            esac
+            grep -Fq "$match" "$RUNNER_TEMP/wiki-page"
+            echo "PASS public Wiki page $page"
+          done

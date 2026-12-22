@@ -1,6 +1,6 @@
 # Silent MultiProfile 1.1.0 · Capability and test record
 
-[Live site](https://multiprofile.silentbot.online/) · [Downloads](https://multiprofile.silentbot.online/downloads) · [Release files](https://github.com/Silentbot-online/Silent-MultiProfile/tree/23ca78a764fc015758b9c9d935fd72fbfba232ca) · [Installation guide](BROWSER-CENTER.md)
+[User wiki](https://github.com/Silentbot-online/Silent-MultiProfile/wiki) · [Live site](https://multiprofile.silentbot.online/) · [Downloads](https://multiprofile.silentbot.online/downloads) · [Release files](https://github.com/Silentbot-online/Silent-MultiProfile/tree/25dc838aba2c7dbcce9af918e8216d73a8867eaa) · [Installation guide](BROWSER-CENTER.md)
 
 ## What is available
 
@@ -21,22 +21,31 @@
 | Personal presets | Store 20 named configurations. The Quick selector, profile editor, configuration picker and Multiple use the same list. | Open **My presets**. Choose a device type, platform and browser. Save, then create a profile. Rename or remove the preset and inspect the saved profile. |
 | Pins | Mark up to 20 favorites on your account. They appear before other profiles independently of the current device assignment. | Pin one profile, filter by **Pinned only**, refresh, then check on another signed-in device. |
 | Optional add-ons | Layout check measures this window locally. Tag shortcuts displays the eight most frequent tags from saved profile notes. | Install or remove either tool from Settings. Visit Devices or Profiles. Account settings sync on reload. |
-| Windows responsive preview | Phone and tablet widths fit within the window. Rotate switches widths. Full width restores the entire page area. | Choose **Open in app**, then **Preview**. Switch widths and reset while staying on the same page. |
+| Windows responsive preview | Five target sizes with rotation. | Choose Preview and Rotate or Reset in the embedded view. |
 | Team and privacy controls | User-level authorization and account activity are available. A separate OS account is advisable when people share a PC. | Keep sign-ins private. Do not transfer cookies, authentication codes or credentials through profiles. |
+
+## Dashboard and device checks
+
+[Dashboard navigation tests](https://github.com/Silentbot-online/Silent-MultiProfile/actions/runs/51083383342) · [Profiles and settings](https://github.com/Silentbot-online/Silent-MultiProfile/wiki/Profiles-and-settings) · [Installation and devices](https://github.com/Silentbot-online/Silent-MultiProfile/wiki/Installation-and-devices) · [Roadmap](https://github.com/Silentbot-online/Silent-MultiProfile/blob/release/portal-devices-1.1.0/wiki/Roadmap.md)
+
+- **Member and administrator navigation.** Disposable accounts opened all seven member sections and all eight administrator sections at 1440, 820, 390 and 320 pixels. The tests checked the page heading, URL, active menu, guide return and sign-out. Both roles also opened each guide link, all four Overview shortcuts, the three setup navigation links and all four Finish setup buttons. The member could not enter Administration and its API returned 403. The administrator saw totals from a fresh two-account database.
+- **User workflows.** Chrome on desktop and phone layouts exercised signup, captured verification email, sign-in, authenticator and backup-code recovery, profile creation, editing, presets, pinning, tags, bulk import preview, private export, device assignment, IP comparison, settings, add-ons and sign-out. Staging also exercised batch writes and rollback on invalid input. The production check verified SMTP readiness. It did not measure inbox delivery.
+- **Public pages.** Chrome, Firefox and WebKit checked desktop, tablet, phone and compact layouts in the packaged app. The live [six illustrated workflows](https://multiprofile.silentbot.online/#features) have named anchors and descriptions. Live [About](https://multiprofile.silentbot.online/about) and [Contact](https://multiprofile.silentbot.online/contact) contain structured page metadata and Markdown alternatives in the [public index](https://multiprofile.silentbot.online/llms.txt). The publisher supplied the address, hotline and response goal.
+- **Window sizes.** WebView2 rendered 320 × 640, 390 × 844, 430 × 932, 768 × 1024 and 1366 × 768 and their rotations. Zoom and viewport reset passed. Preview changes layout only.
+- **Android on Windows.** The [device picker](portal/windows/ANDROID.md) requires a compatible local SDK, Android Emulator and an existing virtual device. Starting an AVD from the Windows picker still needs an end-to-end test on a configured PC. The Android 15 emulator run below tested the APK separately.
 
 ## Release evidence
 
-[Build and Windows tests](https://github.com/Silentbot-online/Silent-MultiProfile/actions/runs/51066001111) · [Signed APK on Android 15](https://github.com/Silentbot-online/Silent-MultiProfile/actions/runs/51065942688) · [Release checksums](https://github.com/Silentbot-online/Silent-MultiProfile/blob/23ca78a764fc015758b9c9d935fd72fbfba232ca/BROWSER-CENTER-SHA256SUMS.txt) · [Live checks](https://github.com/Silentbot-online/Silent-MultiProfile/actions/runs/51067759524)
+[Build and Windows tests](https://github.com/Silentbot-online/Silent-MultiProfile/actions/runs/51081003507) · [Signed APK on Android 15](https://github.com/Silentbot-online/Silent-MultiProfile/actions/runs/51082597240) · [Release checksums](https://github.com/Silentbot-online/Silent-MultiProfile/blob/25dc838aba2c7dbcce9af918e8216d73a8867eaa/BROWSER-CENTER-SHA256SUMS.txt) · [Live checks](https://github.com/Silentbot-online/Silent-MultiProfile/actions/runs/51082597278)
 
-- Build 3572b0d8e3ec produced the installers at 23ca78a764fc. Version 1.1.0 is unchanged. Match the published files by hash. The Windows EXE is unsigned. Android is signed with the MultiProfile app key.
+- Build 7e95ecaea74f produced the Windows setup and packaged it with the existing signed APK at 25dc838aba2c. Version 1.1.0 is unchanged. Match the published files by hash. The Windows EXE is unsigned. Android is signed with the MultiProfile app key.
 - Clean installation, same-version upgrade, custom location with spaces, first launch, shortcuts, repair and uninstall passed on hosted Windows workers. User files left in the install folders survived the uninstall tests.
 - Three test profiles over two test accounts opened and reopened in each of Chrome, Edge, Firefox, Brave and Opera on Windows. The tests used a local page and checked persistence and separation. External browser windows must be closed separately.
 - The Android 15 emulator installed the signed preview, displayed the live sign-in form, reinstalled the APK and removed it. The Android preview needs network access and a current System WebView. No claim of coverage on physical phones or every OS version.
-- The portal passed its Node tests and Chrome checks. Staging used a separate database and a test mail capture to exercise registration, recovery, two-step verification, profile changes, devices, authorization and settings. No production database migration or restore was required.
-- Hostinger production deployment 01a29de5-4f6d-721c-a27e-19de0d5359b1 uses the same Node payload as staging 01a29de3-f764-7168-9795-7b3ec17f8a37. Both packages have their own public URL. The Node package excludes the two legacy Windows archives.
-- All 33 live route checks, installer hashes, both retired ZIP URLs, live Windows startup, WinGet package checks and the Firefox and WebKit layout checks passed. Testing the publisher files does not establish every vendor upgrade path or desktop configuration.
-
-- [Android test against this production release](https://github.com/Silentbot-online/Silent-MultiProfile/actions/runs/51067169839) passed on Android 15. Both GET and HEAD for the two removed archive URLs returned HTTP 404.
+- The portal passed 86 Node tests and Chrome checks. Staging used a separate database and a test mail capture to exercise registration, recovery, two-step verification, profile changes, devices, authorization and settings. No production database migration or restore was required.
+- Hostinger production deployment 01a29e27-c404-71be-a486-32c27d82d770 uses the same Node payload as staging 01a29e25-1412-7897-8336-50d6aea13621. The release contains 175 source archive entries and 114 byte-matched deployment files. The Node package excludes the two legacy Windows archives.
+- All 34 live route checks, installer hashes, both retired ZIP URLs, live Windows startup, WinGet package checks and the Firefox and WebKit layout checks passed. Testing the publisher files does not establish every vendor upgrade path or desktop configuration.
+- The first public HTTPS test worker timed out on connection. The retry passed. GET and HEAD for both removed ZIP URLs returned HTTP 404. All 12 tested HTML routes referenced the same JavaScript and CSS as the release archive. Each of the five Windows browsers loaded the live start page.
 
 ## Release follow-up
 
