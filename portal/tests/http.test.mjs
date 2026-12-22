@@ -160,3 +160,34 @@ async function launch(overrides={}){
   });
   return {child,url,fetch};
 }
+
+test('company pages and public reference documents are usable before JavaScript',async()=>{
+  const {child,url,fetch}=await launch();
+  try{
+    for(const [route,type] of [['/about','AboutPage'],['/contact','ContactPage']]){
+      const r=await fetch(url+route);
+      assert.equal(r.status,200);
+      assert.ok(r.headers.get('link').includes(route+'.md'));
+      const html=await r.text();
+      assert.match(html,/class="company-page"/);
+      assert.equal((html.match(/<main\b/g)||[]).length,1);
+      assert.equal((html.match(/rel="canonical"/g)||[]).length,1);
+      assert.equal((html.match(/name="description"/g)||[]).length,1);
+      assert.doesNotMatch(html,/landing-hero|domain-card/);
+      const graph=JSON.parse(html.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/)[1])['@graph'];
+      assert.equal(graph.find(n=>n['@type']===type).url,'https://multiprofile.silentbot.online'+route);
+      const support=graph.find(n=>n['@type']==='Organization');
+      assert.equal(support.email,'support@silentbot.online');
+      assert.equal(support.telephone,'+15304816886');
+      const md=await fetch(url+route+'.md');
+      assert.match(md.headers.get('content-type'),/text\/markdown/);
+      const body=await md.text();
+      assert.match(body,/^# /);
+      assert.doesNotMatch(body,/<script|<a href=|<br>/i);
+      if(type==='ContactPage')assert.match(body,/Silicon Tower, Tech Avenue/);
+    }
+    assert.match(await (await fetch(url+'/llms.txt')).text(),/contact\.md/);
+    assert.equal((await fetch(url+'/about.md',{method:'HEAD'})).status,200);
+    assert.equal((await fetch(url+'/dashboard.md')).status,404);
+  }finally{if(child.close)await new Promise(resolve=>child.close(resolve));else {child.kill('SIGTERM');await Promise.race([once(child,'exit'),delay(2000)]);}}
+});

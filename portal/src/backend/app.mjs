@@ -1,3 +1,4 @@
+import {companyDocument,publicText} from './company.mjs';
 import {handleProfileTools} from '../services/profile-tools.mjs';
 import {mfaRoutes,handleMfa,mfaInfo,sessionMatches,verifyFactor,endEnrollment,cancelPending,canReset} from '../services/mfa.mjs';
 import {getRelease,sendDownload} from '../services/releases.mjs';
@@ -325,12 +326,23 @@ async function staticPage(req,res,p){
   if(req.method!=='GET'&&req.method!=='HEAD')return response(res,405,{error:'Method not allowed'});
   if(p.startsWith('/downloads/')&&p!=='/downloads/')return sendDownload(req,res,p);
   const route=p.replace(/\/+$/,'')||'/';
+  const text=publicText(p);
+  if(text!==null){
+    res.writeHead(200,{'Content-Type':p.endsWith('.md')?'text/markdown; charset=utf-8':'text/plain; charset=utf-8',
+      'Content-Security-Policy':"default-src 'none'; frame-ancestors 'none'",'X-Content-Type-Options':'nosniff',
+      'X-Robots-Tag':'noindex, follow','Cache-Control':'public, max-age=300'});
+    return res.end(req.method==='HEAD'?undefined:text);
+  }
   if(!pages.has(route)&&!safeFiles.has(p))return response(res,404,{error:'Not found'});
   const actualFile=path.join(dist,pages.has(route)?'index.html':p.slice(1));
   let content;
   try{content=await readFile(actualFile);}
   catch{return response(res,503,{error:'Frontend build unavailable'});}
   const type=mime[path.extname(actualFile)]||'application/octet-stream';
+  if(route==='/about'||route==='/contact'){
+    content=companyDocument(route,content);
+    res.setHeader('Link','<https://multiprofile.silentbot.online'+route+'.md>; rel="alternate"; type="text/markdown"');
+  }
   const start=route==='/start';
   if(start){
     content=startDocument(content);

@@ -115,10 +115,19 @@ def auth_test(page):
         page.get_by_role('link', name='Back to sign in', exact=True).click()
         heading(page, 'Welcome back')
     for path, title in [('/terms', 'Terms of Service'), ('/privacy', 'Privacy Policy'),
-                        ('/about', 'About Silent MultiProfile'), ('/contact', 'Contact & support')]:
+                        ('/about', 'About Silent MultiProfile'), ('/contact', 'Contact & Support')]:
         go(page, path)
         heading(page, title)
         expect(page.get_by_role('link', name='Return to Homepage')).to_have_attribute('href', '/')
+        if path in ('/about', '/contact'):
+            main = page.locator('main.company-page')
+            expect(main.locator('.company-grid section')).to_have_count(6 if path == '/about' else 4)
+            expect(main.locator('.company-actions a').first).to_have_attribute('href', '/contact' if path == '/about' else '/about')
+            if path == '/contact':
+                expect(main.locator('a[href^="tel:"]')).to_have_attribute('href', 'tel:+15304816886')
+                expect(main.locator('a[href^="mailto:"]')).to_have_attribute('href', 'mailto:support@silentbot.online')
+                expect(main).to_contain_text('09:00–18:00 UTC')
+            layout(page)
     with page.expect_response(lambda r: r.url == base + '/api/me') as signed_out:
         go(page, '/dashboard/settings')
     assert signed_out.value.status == 401
