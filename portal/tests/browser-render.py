@@ -925,6 +925,11 @@ def profile_test(page):
     expect(page.locator('.wb-path .wb-progress')).to_contain_text('3 of 4')
     expect(page.locator('.wb-path [data-step="profiles"]')).to_have_attribute('href', '/dashboard/profiles')
     expect(page.locator('.hero h2')).to_have_text('QA workspace')
+    page.locator('.hero [data-op="edit"]').click()
+    expect(page.locator('#editor #profile-form')).to_be_visible()
+    expect(page.locator('#profile-form [name=name]')).to_have_value('QA workspace')
+    page.locator('#cancel-modal').click()
+    expect(page.locator('#profile-table-panel')).to_have_count(0)
     print('PASS profile create, edit, reset, device assignment, saved browser and setup progress')
     go(page, '/dashboard/settings')
     for addon in ('layout', 'tags'):

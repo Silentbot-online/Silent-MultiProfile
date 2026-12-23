@@ -41,7 +41,7 @@ function overview(){
     <div class="db-options"><div class="actions">${action}</div>
       <a class="db-network" href="${connection}">${svg('connection')}Check connection${svg('right')}</a>
     </div></section>
-    ${workspacePath(focus)}${toolsOverview()}<section class="card" aria-labelledby="running-title"><h2 id="running-title">Running browser profiles</h2><p>${desktopPortal()?'Open the native Profile manager to see the browser profiles actually running on this PC.':'Live local browser sessions and previews are shown only in the installed app. This website cannot observe them.'}</p><a class="btn ghost" href="/dashboard/profiles" data-nav="profiles">Manage saved profiles</a></section>`;
+    <div id="editor"></div>${workspacePath(focus)}${toolsOverview()}<section class="card" aria-labelledby="running-title"><h2 id="running-title">Running browser profiles</h2><p>${desktopPortal()?'Open the native Profile manager to see the browser profiles actually running on this PC.':'Live local browser sessions and previews are shown only in the installed app. This website cannot observe them.'}</p><a class="btn ghost" href="/dashboard/profiles" data-nav="profiles">Manage saved profiles</a></section>`;
 }
 
 function deviceList(){

@@ -850,7 +850,7 @@ internal sealed class DesktopShell : Form
     readonly Label connectionStatus=Copy("System network / per-profile proxy unavailable",Grey);
     Button testConnection;
     bool connectionBusy; long connectionEpoch;
-    WebView2 connectionProbe;
+    WebView2 connectionProbe; TaskCompletionSource<ConnectionReport> connectionCompletion;
     sealed class ConnectionReport {
         internal string Address,Source;
     }
@@ -902,15 +902,15 @@ internal sealed class DesktopShell : Form
         return checking&&localTest&&Uri.TryCreate(target,UriKind.Absolute,out uri)&&uri.Scheme=="http"&&uri.Host=="127.0.0.1"&&uri.AbsolutePath=="/api/connection"&&String.IsNullOrEmpty(uri.Query)&&String.IsNullOrEmpty(uri.Fragment)&&String.IsNullOrEmpty(uri.UserInfo);
     }
     void CancelConnectionCheck() {
-        unchecked{connectionEpoch++;}var probe=connectionProbe;connectionProbe=null;
-        if(probe!=null&&!probe.IsDisposed){profileCanvas.Controls.Remove(probe);probe.Dispose();}
+        unchecked{connectionEpoch++;}if(connectionCompletion!=null)connectionCompletion.TrySetResult(null);
+        // The asynchronous check owns and disposes its controller after the response callback and navigation settle.
         if(connectionStatus!=null)connectionStatus.Text="System network / per-profile proxy unavailable";
     }
     async Task<ConnectionReport> RunConnectionCheck(WebView2 origin,string target) {
         if(!AllowedConnectionTarget(target)||!ManagerReady(origin)||connectionProbe!=null||!CanAddController())return null;
         int generation=profileGeneration;
         if(!CurrentConnectionOrigin(origin,generation))return null;
-        var completed=new TaskCompletionSource<ConnectionReport>();
+        var completed=new TaskCompletionSource<ConnectionReport>(TaskCreationOptions.RunContinuationsAsynchronously); var navigationFinished=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);connectionCompletion=completed;
         var probe=new WebView2{DefaultBackgroundColor=Navy,Dock=DockStyle.None,Visible=false,Size=new Size(1,1)};
         connectionProbe=probe;profileCanvas.Controls.Add(probe);
         try {
@@ -920,7 +920,7 @@ internal sealed class DesktopShell : Form
             var init=probe.EnsureCoreWebView2Async(environment,options);
             if(await Task.WhenAny(init,Task.Delay(10000))!=init)return null;
             await init;
-            if(connectionProbe!=probe||probe.IsDisposed||!CurrentConnectionOrigin(origin,generation))return null;
+            if(completed.Task.IsCompleted||connectionProbe!=probe||probe.IsDisposed||!CurrentConnectionOrigin(origin,generation))return null;
             var core=probe.CoreWebView2;
             if(!String.Equals(Path.GetFullPath(core.Environment.UserDataFolder),Path.GetFullPath(environment.UserDataFolder),StringComparison.OrdinalIgnoreCase)||
                 !core.Profile.IsInPrivateModeEnabled||!String.Equals(core.Profile.ProfileName,options.ProfileName,StringComparison.OrdinalIgnoreCase))return null;
@@ -943,7 +943,7 @@ internal sealed class DesktopShell : Form
                     e.Request.Headers.SetHeader("Cache-Control","no-cache, no-store"); if(checking&&localTest)Console.WriteLine("Connection QA: exact GET request allowed");
                 }catch{e.Response=environment.CreateWebResourceResponse(new MemoryStream(new byte[0]),403,"Blocked","Content-Type: text/plain");completed.TrySetResult(null);}
             };
-            core.NavigationCompleted+=(s,e)=>{if(navigation!=0&&navigation==e.NavigationId&&!e.IsSuccess){if(checking&&localTest)Console.WriteLine("Connection QA: navigation failed "+e.WebErrorStatus);completed.TrySetResult(null);}};
+            core.NavigationCompleted+=(s,e)=>{if(navigation!=0&&navigation==e.NavigationId){navigationFinished.TrySetResult(true);if(!e.IsSuccess){if(checking&&localTest)Console.WriteLine("Connection QA: navigation failed "+e.WebErrorStatus);completed.TrySetResult(null);}}};
             core.WebResourceResponseReceived+=async (s,e)=>{
                 if(!String.Equals(e.Request.Uri,target,StringComparison.Ordinal)||e.Request.Method!="GET")return;
                 try{
@@ -955,11 +955,15 @@ internal sealed class DesktopShell : Form
                 }catch{completed.TrySetResult(null);}
             };
             if(checking&&localTest)Console.WriteLine("Connection QA: exact profile environment verified");core.Navigate(target);
-            if(await Task.WhenAny(completed.Task,Task.Delay(12000))!=completed.Task)return null;
+            if(await Task.WhenAny(completed.Task,Task.Delay(12000))!=completed.Task)completed.TrySetResult(null);
+            // Never dispose a WebView2 synchronously inside its response callback.
+            await Task.WhenAny(navigationFinished.Task,Task.Delay(1800));
+            if(!probe.IsDisposed&&!navigationFinished.Task.IsCompleted)try{core.Stop();}catch{}
+            await Task.Delay(75);
             return CurrentConnectionOrigin(origin,generation)?await completed.Task:null;
         }catch{return null;}
         finally {
-            if(connectionProbe==probe){connectionProbe=null;profileCanvas.Controls.Remove(probe);}
+            if(connectionProbe==probe){connectionProbe=null;connectionCompletion=null;if(!profileCanvas.IsDisposed)profileCanvas.Controls.Remove(probe);}
             if(!probe.IsDisposed)probe.Dispose();
         }
     }
