@@ -926,7 +926,7 @@ internal sealed class DesktopShell : Form
                 !core.Profile.IsInPrivateModeEnabled||!String.Equals(core.Profile.ProfileName,options.ProfileName,StringComparison.OrdinalIgnoreCase))return null;
             core.Settings.AreHostObjectsAllowed=false;core.Settings.IsWebMessageEnabled=false;core.Settings.IsScriptEnabled=false;
             core.Settings.AreDevToolsEnabled=false;core.Settings.AreDefaultContextMenusEnabled=false;
-            core.NavigationStarting+=(s,e)=>{if(e.IsRedirected||!String.Equals(e.Uri,target,StringComparison.Ordinal)){e.Cancel=true;completed.TrySetResult(null);}};
+            ulong navigation=0; core.NavigationStarting+=(s,e)=>{if(e.Uri=="about:blank"&&!e.IsRedirected)return;if(e.IsRedirected||!String.Equals(e.Uri,target,StringComparison.Ordinal)){e.Cancel=true;completed.TrySetResult(null);return;}navigation=e.NavigationId;};
             core.NewWindowRequested+=(s,e)=>e.Handled=true;
             core.PermissionRequested+=(s,e)=>{e.State=CoreWebView2PermissionState.Deny;e.Handled=true;};
             core.BasicAuthenticationRequested+=(s,e)=>e.Cancel=true;
@@ -935,26 +935,26 @@ internal sealed class DesktopShell : Form
             core.ProcessFailed+=(s,e)=>completed.TrySetResult(null);
             core.AddWebResourceRequestedFilter("*",CoreWebView2WebResourceContext.All,CoreWebView2WebResourceRequestSourceKinds.All);
             core.WebResourceRequested+=(s,e)=>{
-                if(!String.Equals(e.Request.Uri,target,StringComparison.Ordinal)||e.Request.Method!="GET"){
-                    e.Response=environment.CreateWebResourceResponse(null,403,"Blocked","Content-Type: text/plain");return;
+                if(e.Request.Uri=="about:blank")return; if(!String.Equals(e.Request.Uri,target,StringComparison.Ordinal)||e.Request.Method!="GET"){
+                    e.Response=environment.CreateWebResourceResponse(new MemoryStream(new byte[0]),403,"Blocked","Content-Type: text/plain");return;
                 }
                 try{
                     foreach(string header in new[]{"Cookie","Authorization","Referer"})if(e.Request.Headers.Contains(header))e.Request.Headers.RemoveHeader(header);
-                    e.Request.Headers.SetHeader("Cache-Control","no-cache, no-store");
-                }catch{e.Response=environment.CreateWebResourceResponse(null,403,"Blocked","Content-Type: text/plain");completed.TrySetResult(null);}
+                    e.Request.Headers.SetHeader("Cache-Control","no-cache, no-store"); if(checking&&localTest)Console.WriteLine("Connection QA: exact GET request allowed");
+                }catch{e.Response=environment.CreateWebResourceResponse(new MemoryStream(new byte[0]),403,"Blocked","Content-Type: text/plain");completed.TrySetResult(null);}
             };
-            core.NavigationCompleted+=(s,e)=>{if(!e.IsSuccess)completed.TrySetResult(null);};
+            core.NavigationCompleted+=(s,e)=>{if(navigation!=0&&navigation==e.NavigationId&&!e.IsSuccess){if(checking&&localTest)Console.WriteLine("Connection QA: navigation failed "+e.WebErrorStatus);completed.TrySetResult(null);}};
             core.WebResourceResponseReceived+=async (s,e)=>{
                 if(!String.Equals(e.Request.Uri,target,StringComparison.Ordinal)||e.Request.Method!="GET")return;
                 try{
-                    var response=e.Response;
+                    var response=e.Response; if(checking&&localTest)Console.WriteLine("Connection QA: response status "+response.StatusCode);
                     if(response.StatusCode!=200||!response.Headers.Contains("Content-Type")||!String.Equals(response.Headers.GetHeader("Content-Type").Split(';')[0].Trim(),"application/json",StringComparison.OrdinalIgnoreCase)||!response.Headers.Contains("Cache-Control")||response.Headers.GetHeader("Cache-Control").IndexOf("no-store",StringComparison.OrdinalIgnoreCase)<0){completed.TrySetResult(null);return;}
                     Stream stream=await response.GetContentAsync();
                     string body=await Task.Run(()=>ReadConnectionBody(stream));
-                    completed.TrySetResult(ParseConnection(body));
+                    var report=ParseConnection(body);if(checking&&localTest)Console.WriteLine("Connection QA: parsed report "+(report!=null));completed.TrySetResult(report);
                 }catch{completed.TrySetResult(null);}
             };
-            core.Navigate(target);
+            if(checking&&localTest)Console.WriteLine("Connection QA: exact profile environment verified");core.Navigate(target);
             if(await Task.WhenAny(completed.Task,Task.Delay(12000))!=completed.Task)return null;
             return CurrentConnectionOrigin(origin,generation)?await completed.Task:null;
         }catch{return null;}
@@ -988,22 +988,34 @@ internal sealed class DesktopShell : Form
         try{
             int port=((System.Net.IPEndPoint)listener.LocalEndpoint).Port;
             var requested=Task.Run(()=>{
-                using(var client=listener.AcceptTcpClient()){
-                    client.ReceiveTimeout=6000;client.SendTimeout=6000;
-                    using(var stream=client.GetStream())using(var reader=new StreamReader(stream,System.Text.Encoding.ASCII,false,512,true)){
-                        string first=reader.ReadLine(),line;
-                        int length=first==null?0:first.Length;
-                        do{line=reader.ReadLine();if(line==null)break;length+=line.Length;if(length>8192)throw new InvalidDataException();}while(line.Length>0);
-                        byte[] bytes=System.Text.Encoding.UTF8.GetBytes(body);
-                        string headers="HTTP/1.1 "+status+" "+(status==200?"OK":"Unavailable")+"\r\n"+(status==302?"Location: http://127.0.0.1:"+port+"/denied\r\n":"")+"Content-Type: application/json\r\nCache-Control: no-store\r\nContent-Length: "+bytes.Length+"\r\nConnection: close\r\n\r\n";
-                        byte[] head=System.Text.Encoding.ASCII.GetBytes(headers);
-                        stream.Write(head,0,head.Length);stream.Write(bytes,0,bytes.Length);stream.Flush();
-                        return first=="GET /api/connection HTTP/1.1";
+                // Chromium may open idle speculative TCP connections before its
+                // actual HTTP request. Do not mistake the first socket for GET.
+                DateTime until=DateTime.UtcNow.AddSeconds(13);
+                while(DateTime.UtcNow<until){
+                    if(!listener.Pending()){System.Threading.Thread.Sleep(25);continue;}
+                    using(var client=listener.AcceptTcpClient()){
+                        client.ReceiveTimeout=700;client.SendTimeout=2000;
+                        try{
+                            using(var stream=client.GetStream())using(var reader=new StreamReader(stream,System.Text.Encoding.ASCII,false,512,true)){
+                                string first=reader.ReadLine(),line;
+                                if(first==null||!first.StartsWith("GET /api/connection HTTP/",StringComparison.Ordinal))continue;
+                                int length=first.Length;
+                                do{line=reader.ReadLine();if(line==null)break;length+=line.Length;if(length>8192)throw new InvalidDataException();}while(line.Length>0);
+                                if(line==null)continue;
+                                Console.WriteLine("Connection QA: loopback server received exact HTTP GET");
+                                byte[] bytes=System.Text.Encoding.UTF8.GetBytes(body);
+                                string headers="HTTP/1.1 "+status+" "+(status==200?"OK":status==302?"Found":"Unavailable")+"\r\n"+(status==302?"Location: http://127.0.0.1:"+port+"/denied\r\n":"")+"Content-Type: application/json\r\nCache-Control: no-store\r\nContent-Length: "+bytes.Length+"\r\nConnection: close\r\n\r\n";
+                                byte[] head=System.Text.Encoding.ASCII.GetBytes(headers);
+                                stream.Write(head,0,head.Length);stream.Write(bytes,0,bytes.Length);stream.Flush();
+                                return true;
+                            }
+                        }catch(IOException){/* An idle or abandoned socket is not a request. */}
                     }
                 }
+                return false;
             });
             var result=await RunConnectionCheck(origin,"http://127.0.0.1:"+port+"/api/connection");
-            if(await Task.WhenAny(requested,Task.Delay(2000))!=requested||!await requested)throw new InvalidOperationException("No runtime loopback request"); if(status==302){await Task.Delay(150);if(listener.Pending())throw new InvalidOperationException("redirect request was sent");}
+            if(await Task.WhenAny(requested,Task.Delay(3000))!=requested||!await requested)throw new InvalidOperationException("No runtime loopback response sent"); if(status==302){await Task.Delay(200);while(listener.Pending()){using(var client=listener.AcceptTcpClient()){client.ReceiveTimeout=400;try{using(var stream=client.GetStream())using(var reader=new StreamReader(stream)){var line=reader.ReadLine();if(line!=null&&line.StartsWith("GET /denied ",StringComparison.Ordinal))throw new InvalidOperationException("redirect request was sent");}}catch(IOException){}}}}
             return result;
         }finally{listener.Stop();}
     }

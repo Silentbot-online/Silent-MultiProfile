@@ -184,10 +184,10 @@ test('desktop launch refreshes the account and rejects changed or archived profi
   }
 });
 
-test('blank web homepages open connection details without leaking profile fields',()=>{
+test('blank web homepages preserve dashboard with installed-app handoff and no private URL',()=>{
   const html=view('openLink({name:"Personal",homepage:"",id:71,notes:"secret"})');
-  assert.match(html,/href="\/start"/);
-  assert.doesNotMatch(html,/secret|\?id=|71/);
+  assert.match(html,/data-profile-web="71"/); assert.doesNotMatch(html,/href=|\/start/);
+  assert.doesNotMatch(html,/secret|\?id=/);
   assert.equal(view('profileHome("https://example.org/path?q=one")'),'https://example.org/path?q=one');
   assert.equal(view('profileHome("javascript:alert(1)")'),'');
   assert.equal(view('openLink(null)'),'');
