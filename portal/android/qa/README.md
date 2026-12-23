@@ -44,3 +44,6 @@ The 10104 test-only APK preserves the 10102 synthetic upgrade and four isolated 
 
 ## Review 10105 optional profile-save notifications
 The disposable Android 15 emulator harness retains all earlier profile isolation/workspace checks, exercises actual native user permission denial and subsequent allow, verifies a real notification record after a profile save, then disables it and verifies cancellation/no post after opt-out. No permission grant is injected, no production data or real app signing keys are used. OS settings revocation and pre-13 channel UI remain separate device QA gates. Source-only changes until CI runs.
+
+## Review 10106 five-task capability acceptance
+The disposable Android emulator verifies five independent normal Close/restart storage partitions, upgrades synthetic 10102, and tests five task records retained after native Profiles switches, then restores slot 1 in the same process, verifies its fixture cookie/localStorage and closes it. Physical memory pressure may evict tasks; no perpetual background guarantee. No added browser engines, proxy override, signing or live deployment.

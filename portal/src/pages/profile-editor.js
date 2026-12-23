@@ -42,7 +42,7 @@ function profileEditorMarkup(profile,here,selector){
         <button type="button" id="cancel-modal">Cancel</button>
         <button type="submit">Save profile</button>
         <button class="mp-primary" type="submit" id="save-open">${svg('open')} Save &amp; open${desktopPortal()&&!nativeLauncher()?' in app':''}</button></div>
-      <small>${nativeLauncher()?'The opening mode above the profile list applies when you save. Installed browsers open separately. This app uses WebView2. <a href="/downloads#launcher">Windows setup</a>':desktopPortal()?'Save &amp; open in app uses Edge WebView2. Installed browsers are managed separately in <a href="/downloads#launcher">Windows setup</a>.':'Save &amp; open uses this window and its existing browser storage. Use Back to return. For a separate local folder, use the <a href="/downloads#launcher" rel="noopener">Windows launcher</a>.'}</small></div>
+      <small>${nativeLauncher()?'The opening mode above the profile list applies when you save. Installed browsers open separately. This app uses WebView2. <a href="/downloads#launcher">Windows setup</a>':desktopPortal()?'Save &amp; open in app uses Edge WebView2. Installed browsers are managed separately in <a href="/downloads#launcher">Windows setup</a>.':'Save &amp; open saves the profile and shows how to open it in the installed app. Your dashboard stays signed in. <a href="/downloads#launcher" rel="noopener">Windows setup</a>.'}</small></div>
     </form>`;
 }
 function availableConfigurations(){

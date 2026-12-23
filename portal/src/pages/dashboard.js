@@ -15,8 +15,8 @@ function workspacePath(focus){
     </div>
     <ol>${steps.map(([id,ready,label,status],i)=>{
       const create=id==='profiles'&&!ready;
-      const tag=create?'button':'a';
-      const attrs=create?'type="button" data-op="new"':`href="${route(id)}" data-nav="${id}"`;
+      const tag='a';
+      const attrs=`href="${route(id)}" data-nav="${id}"`;
       return `<li><${tag} ${attrs} data-step="${id}" class="wb-step${ready?' wb-ready':''}">
         <span class="wb-index" aria-hidden="true">${ready?'<svg width="17" height="17" viewBox="0 0 20 20" fill="none"><path d="m4 10 4 4 8-9" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>':i+1}</span>
         <span><strong>${label}</strong><small>${esc(status)}</small></span>${svg('right')}
@@ -32,7 +32,7 @@ function overview(){
   const launch=focus&&nativeLauncher()?desktopProfileButton(focus,false,preferEmbedded()):openLink(focus);
   const action=focus?launch+button('edit','Edit profile',focus.id):profiles.length?
     `<a class="btn primary" href="${route('devices')}" data-nav="devices">Assign a profile ${svg('right')}</a>`:
-    button('new','Create profile '+svg('right'),'','primary');
+    `<a class="btn primary" href="/dashboard/profiles" data-nav="profiles">Create profile ${svg('right')}</a>`;
   return `<section class="hero"><div class="db-intro">
     <p class="eyebrow">${focus?'Selected on this device':'Workspace overview'}</p>
     <h2>${focus?esc(focus.name):'Welcome, '+esc(me.name)+'.'}</h2>
@@ -41,7 +41,7 @@ function overview(){
     <div class="db-options"><div class="actions">${action}</div>
       <a class="db-network" href="${connection}">${svg('connection')}Check connection${svg('right')}</a>
     </div></section>
-    ${workspacePath(focus)}${toolsOverview()}${profileList()}`;
+    <div id="editor"></div>${workspacePath(focus)}${toolsOverview()}<section class="card" aria-labelledby="running-title"><h2 id="running-title">Running browser profiles</h2><p>${desktopPortal()?'Open the native Profile manager to see the browser profiles actually running on this PC.':'Live local browser sessions and previews are shown only in the installed app. This website cannot observe them.'}</p><a class="btn ghost" href="/dashboard/profiles" data-nav="profiles">Manage saved profiles</a></section>`;
 }
 
 function deviceList(){
@@ -181,9 +181,15 @@ function showModal(profile=null,initialPreset=null){
           await loadView();if(me)failure(Error(warning));return;
         }
       }
-      if(openAfter&&!desktopPortal()){location.assign(profileHome((body.homepage||'').trim()));return;}
+
       await loadView('Profile '+profileID(id)+(target?' saved and assigned.':' saved.')+(body.expectedIp?' Expected IP saved.':''));
-      if(openAfter&&desktopPortal()&&e.isTrusted&&me&&!error)await openDesktopProfile(id,preferEmbedded());
+      if(openAfter&&e.isTrusted&&me&&!error){
+        if(desktopPortal())await openDesktopProfile(id,preferEmbedded());
+        else {
+          const trigger=root.querySelector('[data-profile-web="'+id+'"]')||root.querySelector('#workspace-title');
+          if(trigger)showPortalGuide(trigger,profileAppGuide());
+        }
+      }
     }catch(ex){
       if(!me){bg.remove();return flash(ex.message,true);}
       if(slot)for(const item of bg.querySelectorAll('button'))item.disabled=false;

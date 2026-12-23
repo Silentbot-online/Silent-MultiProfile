@@ -29,7 +29,7 @@ return {empty,all,found,none,phone,confirm,cancel,old:profileRows()};
 })()`,ctx);
 assert.match(views.empty,/No profiles yet/);
 assert.match(views.all,/Selected here/);
-assert.match(views.all,/href="https:\/\/example.org\/"[^>]*rel="noopener noreferrer"/);
+assert.match(views.all,/data-profile-web="1"/);assert.match(views.all,/data-profile-web="2"/);assert.doesNotMatch(views.all,/href="https?:|data-profile-home/);
 assert.doesNotMatch(views.all,/target="_blank"/);
 assert.match(views.found,/North &amp; West/);
 assert.match(views.found,/&lt;small&gt;Team/);

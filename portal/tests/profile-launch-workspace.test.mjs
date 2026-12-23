@@ -7,11 +7,11 @@ const evaluate=(code,native=false)=>runInNewContext(source+'\n'+
   (native?"globalThis.window={__SMP_DESKTOP__:true,__SMP_NATIVE_LAUNCH__:true};location.origin='https://multiprofile.silentbot.online';":"")+
   'me={id:7};const row={id:1,name:"<Fixture>",browser:"Chrome",homepage:"https://example.org",os:"Windows",device_type:"desktop"};'+code,
   {URL,URLSearchParams,document:{getElementById:()=>null},location:{pathname:'/',search:'',hash:''}});
-test('web profile launch shows current browser and supported app download route',()=>{
-  assert.equal(evaluate('profileLaunchTarget(row)'),'Current browser');
+test('web profile launch keeps authenticated dashboard and offers installed-app setup',()=>{
+  assert.equal(evaluate('profileLaunchTarget(row)'),'Installed app required');
   assert.match(evaluate('profileLaunchPanel()'),/href="\/downloads"/);
-  assert.match(evaluate('profileRecord(row)'),/Play:<\/span> Current browser/);
-  assert.doesNotMatch(evaluate('profileRecord(row)'),/<Fixture>/);
+  assert.match(evaluate('profileRecord(row)'),/Play:<\/span> Installed app required/);
+  assert.doesNotMatch(evaluate('profileRecord(row)'),/<Fixture>/);assert.match(evaluate('profileRecord(row)'),/data-profile-web/);assert.doesNotMatch(evaluate('profileRecord(row)'),/data-profile-home|href="https:\/\/example.org/);
   assert.equal(evaluate('archiveMode=true;profileLaunchPanel()'),'');
 });
 test('native profile launch respects per-account selected opening destination',()=>{

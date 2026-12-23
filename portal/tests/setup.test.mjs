@@ -117,7 +117,7 @@ test('Android and iOS use the correct store IDs and Safari uses Apple software u
 test('portal links keep one window and desktop guides only expose supported installation choices',()=>{
   assert.doesNotMatch(bundle,/target=["']_blank|window\.open\s*\(/);
   const p='({id:12,name:"Alpha",homepage:"https://example.org/"})';
-  assert.match(view('openLink('+p+')'),/href="https:\/\/example.org\/" rel="noopener noreferrer" data-profile-home/);
+  assert.match(view('openLink('+p+')'),/data-profile-web="12"/);assert.doesNotMatch(view('openLink('+p+')'),/href=|https:\/\//);
   const desktop=code=>view("globalThis.window={__SMP_DESKTOP__:true};location.origin='https://multiprofile.silentbot.online';"+code);
   assert.match(desktop('openLink('+p+')'),/data-open-profile="12"/);
   assert.doesNotMatch(desktop('openLink('+p+')'),/href=|https:\/\//);
@@ -184,10 +184,10 @@ test('desktop launch refreshes the account and rejects changed or archived profi
   }
 });
 
-test('blank web homepages open connection details without leaking profile fields',()=>{
+test('blank web homepages preserve dashboard with installed-app handoff and no private URL',()=>{
   const html=view('openLink({name:"Personal",homepage:"",id:71,notes:"secret"})');
-  assert.match(html,/href="\/start"/);
-  assert.doesNotMatch(html,/secret|\?id=|71/);
+  assert.match(html,/data-profile-web="71"/); assert.doesNotMatch(html,/href=|\/start/);
+  assert.doesNotMatch(html,/secret|\?id=/);
   assert.equal(view('profileHome("https://example.org/path?q=one")'),'https://example.org/path?q=one');
   assert.equal(view('profileHome("javascript:alert(1)")'),'');
   assert.equal(view('openLink(null)'),'');

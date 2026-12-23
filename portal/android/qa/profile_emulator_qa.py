@@ -47,6 +47,11 @@ def build(work,platform,tools,source,assets):
         name=activity.get("{"+NS+"}name")
         if not name or not name.startswith("."): raise AssertionError("unexpected activity name")
         activity.set("{"+NS+"}name",ORIG+name)
+        affinity=activity.get("{"+NS+"}taskAffinity")
+        if affinity is not None:
+            if not re.fullmatch(re.escape(ORIG)+r"\.slot[1-5]",affinity):
+                raise AssertionError("unexpected production task affinity")
+            activity.set("{"+NS+"}taskAffinity",PKG+affinity[len(ORIG):])
     manifest.write(work/"AndroidManifest.xml",encoding="utf-8",xml_declaration=True)
     shutil.copytree(source/"src",work/"src")
     f=work/"src"/"Navigation.java"
@@ -228,7 +233,7 @@ def safe_ui_summary(tree):
         for key in ("text","content-desc"):
             v=node.get(key,"").strip()
             if not v: continue
-            safe=re.fullmatch(r"(Open fixture(?:,\s*Link)?|Local profile [1-4]|Close|Back|Reload|Menu|Cancel|Choose a persistent device-only profile|Silent MultiProfile(?: QA ONLY)?|Report sent|Checking|Controlled local profile fixture|Local browser profiles|Configure local profile [1-4]|Open local profile [1-4]|Local profile name|Local profile HTTPS homepage|External HTTPS address|QA-Slot-1|Saved homepage • localhost|Save|Return to portal|Go|Forward|Profile save notifications (?:on|off)|Enable profile save notifications|Disable profile save notifications|Allow|Don.t allow)",v,re.I)
+            safe=re.fullmatch(r"(Open fixture(?:,\s*Link)?|Local profile [1-5]|Close|Profiles|Back|Reload|Menu|Cancel|Choose a persistent device-only profile|Silent MultiProfile(?: QA ONLY)?|Report sent|Checking|Controlled local profile fixture|Local browser profiles|Configure local profile [1-5]|Open local profile [1-5]|Local profile name|Local profile HTTPS homepage|External HTTPS address|QA-Slot-1|Saved homepage • localhost|Save|Return to portal|Go|Forward|Profile save notifications (?:on|off)|Enable profile save notifications|Disable profile save notifications|Allow|Don.t allow)",v,re.I)
             vals.append(v if safe else "<redacted "+str(len(v))+" chars>")
         if b and (vals or cls=="android.webkit.WebView" or node.get("focused")=="true"):
             rows.append({"class":cls,"bounds":b,"labels":vals,"focused":node.get("focused"),"clickable":node.get("clickable")})
@@ -338,7 +343,7 @@ def run(work,apk,baseline=None,diagnose_abrupt_stop=False):
             close_and_wait()
             adb("shell","am","force-stop",PKG)
             adb("install","-r",apk)  # same test key/QA application ID, increasing version.
-            print("PASS signed synthetic baseline 10102 installed, portal/shared markers written, in-place upgrade to 10105",flush=True)
+            print("PASS signed synthetic baseline 10102 installed, portal/shared markers written, in-place upgrade to 10106",flush=True)
         def entry(stage,slot,expected,close=True,diagnostic=False):
             adb("shell","am","force-stop",PKG)
             server.control(stage)
@@ -371,21 +376,32 @@ def run(work,apk,baseline=None,diagnose_abrupt_stop=False):
             else:
                 print("PASS",stage["id"],"slot",slot,"before",expected,"after",after,"controlledClose",close,flush=True)
             return report
-        for slot in range(1,5):
+        for slot in range(1,6):
             entry({"id":"write-"+str(slot),"write":"slot"+str(slot)},slot,None)
         adb("shell","am","force-stop",PKG)
-        for slot in (4,2,1,3):
+        for slot in (5,4,2,1,3):
             entry({"id":"reopen-"+str(slot),"write":None},slot,"slot"+str(slot))
             adb("shell","am","force-stop",PKG)
-        print("PASS all four normal Close/restart persistence stages; no hard-kill durability claim",flush=True)
+        print("PASS all five normal Close/restart persistence stages; no hard-kill durability claim",flush=True)
 
-        # New 10105 native manager UI, tested with no account or production credentials.
+        # New 10106 native manager UI, tested with no account or production credentials.
         portal_expected="legacy-portal" if baseline else None
         stage={"id":"manager-configure","write":None}
         adb("shell","am","force-stop",PKG)
         server.control(stage)
         adb("shell","am","start","-W","-n",PKG+"/"+ORIG+".MainActivity")
         verify_portal(stage["id"],portal_expected,portal_expected)
+        locate_and_tap("Local browser profiles")
+        locate_and_tap("Open local profile 1")
+        await_ui_label("Local profile 1 | New page")
+        stage={"id":"blank-go","write":None}
+        server.control(stage)
+        replace_input("External HTTPS address","https://localhost:8443/probe")
+        locate_and_tap("Go")
+        report=report_for(server.events,stage["id"])
+        if tuple(report.get(k) for k in ("priorCookie","priorStorage","headerCookie","afterStorage"))!=("slot1",)*4:
+            raise AssertionError("blank profile did not open real isolated browser")
+        close_and_wait()
         locate_and_tap("Local browser profiles")
         locate_and_tap("Configure local profile 1")
         replace_input("Local profile name","QA-Slot-1")
@@ -459,6 +475,50 @@ def run(work,apk,baseline=None,diagnose_abrupt_stop=False):
         locate_and_tap("Return to portal")
         print("PASS runtime Android permission denial/allow, local save notification, opt-out and cancellation",flush=True)
 
+        # With actual five private Android tasks, retain each paused browser while switching.
+        adb("shell","am","force-stop",PKG)
+        pids={}
+        prior="legacy-portal" if baseline else None
+        for slot in range(1,6):
+            stage={"id":"switch-"+str(slot),"write":None}
+            server.control(stage)
+            if slot==1:
+                adb("shell","am","start","-W","-n",PKG+"/"+ORIG+".MainActivity")
+            else:
+                locate_and_tap("Reload")
+            portal_report=verify_portal(stage["id"],prior,prior)
+            locate_and_tap("Open fixture",timeout=10,fixture_report=portal_report)
+            locate_and_tap("Local profile "+str(slot))
+            report=report_for(server.events,stage["id"])
+            if tuple(report.get(k) for k in ("priorCookie","priorStorage","headerCookie","afterStorage"))!=("slot"+str(slot),)*4:
+                raise AssertionError("switch opened wrong persistent profile")
+            pids[slot]=adb("shell","pidof",PKG+":local_profile_"+str(slot))
+            if not pids[slot]: raise AssertionError("missing profile process on switch")
+            locate_and_tap("Profiles")
+            deadline=time.monotonic()+30
+            while time.monotonic()<deadline and not portal_foreground(): time.sleep(.5)
+            if not portal_foreground(): raise AssertionError("native Profiles switch did not restore portal task")
+        tasks=adb("shell","dumpsys","activity","activities")
+        for slot in range(1,6):
+            if PKG+"/"+ORIG+".PreviewActivity$Profile"+str(slot) not in tasks:
+                raise AssertionError("missing retained profile activity "+str(slot))
+        # Resume existing slot, not a fresh task. Reload verifies the actual retained isolated browsing context.
+        stage={"id":"switch-resume-1","write":None}
+        server.control(stage)
+        locate_and_tap("Reload")
+        portal_report=verify_portal(stage["id"],prior,prior)
+        locate_and_tap("Open fixture",timeout=10,fixture_report=portal_report)
+        locate_and_tap("Local profile 1")
+        await_ui_label("https://localhost:8443/probe")
+        if adb("shell","pidof",PKG+":local_profile_1")!=pids[1]:
+            raise AssertionError("slot 1 process was not retained on emulator")
+        locate_and_tap("Reload")
+        report=report_for(server.events,stage["id"])
+        if tuple(report.get(k) for k in ("priorCookie","priorStorage","headerCookie","afterStorage"))!=("slot1",)*4:
+            raise AssertionError("resumed slot 1 lost context")
+        close_and_wait()
+        print("PASS five retained Android task records, actual slot 1 process resume and controlled Close",flush=True)
+
         if diagnose_abrupt_stop:
             entry({"id":"abrupt-write","write":"abrupt1"},1,"slot1",close=False)
             # Deliberately terminate without pressing Close; distinguish from the release gate.
@@ -477,7 +537,7 @@ def run(work,apk,baseline=None,diagnose_abrupt_stop=False):
             except Exception as error: errors.append(str(error))
         server.shutdown();server.server_close();thread.join(timeout=5)
         if errors and not failing: raise AssertionError("QA cleanup failed: "+str(errors))
-    print("PASS actual app entry, four isolated processes, cookies and localStorage across restart")
+    print("PASS actual app entry, five isolated processes, cookies and localStorage across restart")
 
 def main():
     parser=argparse.ArgumentParser()
@@ -496,7 +556,7 @@ def main():
         tools=ANDROID/"build-tools"/opts.build_tools
         prepare_keys(work)
         version=ET.parse(ROOT/"AndroidManifest.xml").getroot().get("{"+NS+"}versionCode")
-        if version!="10105": raise AssertionError("candidate versionCode must be 10105")
+        if version!="10106": raise AssertionError("candidate versionCode must be 10106")
         apk=build(work/"candidate",platform,tools,ROOT,work)
         baseline=None
         if opts.baseline:
