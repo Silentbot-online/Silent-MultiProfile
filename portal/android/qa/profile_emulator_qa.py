@@ -135,6 +135,7 @@ fetch("/portal-report",{method:"POST",headers:{"Content-Type":"application/json"
         elif self.path=="/probe" and host=="localhost:8443":
             stage=self.server.getstage()
             if not stage: return self.send_error(409)
+            print("Controlled HTTPS preview reached",stage["id"],flush=True)
             data=json.dumps(stage)
             self.respond('''<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">
 <h1>Controlled local profile fixture</h1><p id="result">Checking</p><script>
@@ -182,6 +183,36 @@ def matches_label(node,expected):
         return any(re.fullmatch(r"Open fixture(?:,\s*Link)?",v.strip(),re.IGNORECASE) for v in values)
     return expected in values
 
+def action_node(tree,expected):
+    nodes=[n for n in tree.iter("node") if matches_label(n,expected) and valid_bounds(n)]
+    clickable=[n for n in nodes if n.get("clickable")=="true" and n.get("enabled")!="false"]
+    # Android WebView often exposes the one anchor twice: clickable parent plus nonclickable text child.
+    # Prefer a unique actionable node, never tap an ambiguous parent/text pair or an ambiguous control.
+    if len(clickable)==1: return clickable[0]
+    if clickable or expected=="Open fixture": return None
+    return nodes[0] if len(nodes)==1 else None
+
+def self_test_action_node():
+    tree=ET.fromstring('''<hierarchy>
+    <node class="android.view.View" clickable="true" focused="true" text="Open fixture" bounds="[0,261][1080,2338]">
+      <node class="android.widget.TextView" clickable="false" text="Open fixture" bounds="[322,1250][761,1347]"/>
+    </node></hierarchy>''')
+    selected=action_node(tree,"Open fixture")
+    assert selected is not None and valid_bounds(selected)==[0,261,1080,2338]
+    duplicate=ET.fromstring('''<hierarchy><node clickable="true" text="Open fixture" bounds="[0,0][10,10]"/><node clickable="true" text="Open fixture" bounds="[10,10][20,20]"/></hierarchy>''')
+    assert action_node(duplicate,"Open fixture") is None
+    textonly=ET.fromstring('''<hierarchy><node clickable="false" text="Open fixture" bounds="[0,0][10,10]"/></hierarchy>''')
+    assert action_node(textonly,"Open fixture") is None
+    native=ET.fromstring('''<hierarchy><node clickable="false" text="Local profile 1" bounds="[0,0][10,10]"/></hierarchy>''')
+    assert action_node(native,"Local profile 1") is not None
+    print("PASS reproduced WebView parent/text duplicate selection and ambiguity rejection (synthetic matcher)",flush=True)
+
+def portal_foreground():
+    activities=adb("shell","dumpsys","activity","activities")
+    return any((PKG+"/"+ORIG+".MainActivity") in l and
+               ("topResumedActivity" in l or "mResumedActivity" in l or "ResumedActivity" in l)
+               for l in activities.splitlines())
+
 def safe_ui_summary(tree):
     if tree is None: return "no readable UI tree"
     rows=[]
@@ -206,30 +237,28 @@ def locate_and_tap(expected,timeout=35,fixture_report=None):
     while time.monotonic()<deadline:
         try:
             tree=ui_tree()
-            nodes=[n for n in tree.iter("node") if matches_label(n,expected) and valid_bounds(n)]
-            if len(nodes)==1:
-                tap_bounds(valid_bounds(nodes[0]));return
+            node=action_node(tree,expected)
+            if node is not None:
+                if expected=="Open fixture":
+                    if not fixture_report or not portal_foreground():
+                        raise AssertionError("Fixture activation requires reported QA portal foreground")
+                    print("Activating unique clickable fixture link",valid_bounds(node),flush=True)
+                tap_bounds(valid_bounds(node));return
         except (RuntimeError,ET.ParseError): pass
         time.sleep(1)
     print("UI diagnostic",expected,safe_ui_summary(tree),flush=True)
     if expected=="Open fixture" and fixture_report and fixture_report.get("fixtureLinkFocused") is True:
         # Portal report proves the synthetic HTTPS page rendered and focused its one real anchor.
         # Ensure the actual QA MainActivity is the foreground activity before sending user input.
-        activities=adb("shell","dumpsys","activity","activities")
-        foreground=any((PKG+"/"+ORIG+".MainActivity") in l and
-                       ("topResumedActivity" in l or "mResumedActivity" in l or "ResumedActivity" in l)
-                       for l in activities.splitlines())
-        if not foreground: raise AssertionError("QA portal is not foreground for fixture activation")
+        if not portal_foreground(): raise AssertionError("QA portal is not foreground for fixture activation")
         webviews=[] if tree is None else [n for n in tree.iter("node")
                  if n.get("class")=="android.webkit.WebView" and n.get("package")==PKG and valid_bounds(n)]
         if len(webviews)==1:
             # The only fixture link fills the entire native WebView. Real tap, not intent injection.
             print("Activating full-viewport fixture link using unique WebView bounds",flush=True)
             tap_bounds(valid_bounds(webviews[0]));return
-        # Secure-window accessibility may omit web nodes. The real anchor has confirmed DOM focus.
-        # Android key event is genuine user input; subsequent HTTPS report/slot choice proves activation.
-        print("Activating focused fixture link using Android Enter key",flush=True)
-        adb("shell","input","keyevent","KEYCODE_ENTER");return
+        # Prior emulator evidence showed focused Enter did not activate this link.
+        # Do not repeat the known ineffective action or inject an intent. Fail with observed diagnostics.
     raise AssertionError("UI control not found: "+expected)
 
 
@@ -245,9 +274,13 @@ def run(work,apk,baseline=None):
         def report_for(events,stage):
             deadline=time.monotonic()+45
             while time.monotonic()<deadline:
-                report=events.get(timeout=max(.1,deadline-time.monotonic()))
+                try: report=events.get(timeout=max(.1,deadline-time.monotonic()))
+                except queue.Empty: break
                 if report.get("id")==stage: return report
-            raise AssertionError("missing stage "+stage)
+            try: tree=ui_tree()
+            except (RuntimeError,ET.ParseError): tree=None
+            print("Missing controlled HTTPS stage",stage,safe_ui_summary(tree),flush=True)
+            raise AssertionError("missing controlled HTTPS stage "+stage)
         def verify_portal(stage,prior,after):
             report=report_for(server.portal_events,stage)
             if (report.get("priorCookie"),report.get("priorStorage"),report.get("headerCookie"),report.get("afterStorage"))!=(prior,prior,after,after):
@@ -277,8 +310,7 @@ def run(work,apk,baseline=None):
                 print("PASS portal fixture cookie/localStorage survived in-place upgrade",flush=True)
             locate_and_tap("Open fixture",timeout=10,fixture_report=portal_report)
             locate_and_tap("Local profile "+str(slot))
-            report=server.events.get(timeout=45)
-            if report.get("id")!=stage["id"]: raise AssertionError("wrong stage")
+            report=report_for(server.events,stage["id"])
             if (report.get("priorCookie"),report.get("priorStorage"))!=(expected,expected):
                 raise AssertionError("wrong previous browser data: "+json.dumps(report))
             after=stage["write"] if stage["write"] is not None else expected
@@ -314,7 +346,10 @@ def main():
     parser.add_argument("--build-tools",default="36.0.0")
     parser.add_argument("--build-only",action="store_true")
     parser.add_argument("--baseline",type=pathlib.Path,help="Exact read-only baseline versionCode 10102 Android source")
+    parser.add_argument("--self-test-action-node",action="store_true")
     opts=parser.parse_args()
+    self_test_action_node()
+    if opts.self_test_action_node: return
     with tempfile.TemporaryDirectory(prefix="silent-android-qa-") as d:
         work=pathlib.Path(d)
         platform=ANDROID/"platforms"/opts.platform
