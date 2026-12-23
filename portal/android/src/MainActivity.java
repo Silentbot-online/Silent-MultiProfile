@@ -75,7 +75,7 @@ public class MainActivity extends Activity {
         }
         LinearLayout bar = new LinearLayout(this);
         bar.setGravity(Gravity.CENTER_VERTICAL);
-        if (preview) bar.addView(headerAction("Close", v -> finish()));
+        if (preview) bar.addView(headerAction("Close", v -> closePreview()));
         else bar.addView(headerAction("Back", v -> back()));
         hostLabel = new TextView(this);
         hostLabel.setTextColor(Color.rgb(110,232,216));
@@ -431,8 +431,22 @@ public class MainActivity extends Activity {
         }
     }
 
+    // Controlled close requests a synchronous flush before finishing the isolated WebView process view.
+    // onPause also flushes as a lifecycle safeguard; an abrupt process kill is not a controlled close.
+    private void closePreview() {
+        if (!preview) return;
+        try {
+            if (web != null) CookieManager.getInstance().flush();
+        } catch (RuntimeException failure) {
+            notice("Could not save browser state. Retry Close.");
+            return;
+        }
+        finish();
+    }
+
     private void back() {
         if (!failed && web.canGoBack()) web.goBack();
+        else if (preview) closePreview();
         else finish();
     }
 
