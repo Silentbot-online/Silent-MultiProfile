@@ -3,7 +3,7 @@ package online.silentbot.multiprofile;
 import java.net.URI;
 
 final class ProfileSlots {
-    static final int COUNT = 4;
+    static final int COUNT = 5;
     static String suffix(int slot) {
         if (slot < 1 || slot > COUNT) throw new IllegalArgumentException("Unknown local profile");
         return "local_profile_" + slot;

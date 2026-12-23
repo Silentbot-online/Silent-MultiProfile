@@ -40,11 +40,11 @@ try {
     Invoke-AndroidBuildStep $jar @("-J$javaTmp",'cf','classes.jar','-C','classes','.')
     Invoke-AndroidBuildStep $java @($javaTmp,'-cp',$d8,'com.android.tools.r8.D8','--release','--lib',$androidJar,'--min-api','28','--output','dex','classes.jar')
     Invoke-AndroidBuildStep $jar @("-J$javaTmp",'uf','resources.apk','-C','dex','classes.dex')
-    $apk = 'Silent-MultiProfile-1.1.0-review-10105-unsigned.apk'
+    $apk = 'Silent-MultiProfile-1.1.0-review-10106-unsigned.apk'
     Invoke-AndroidBuildStep $align @('-p','4','resources.apk',$apk)
     Invoke-AndroidBuildStep $align @('-c','-p','4',$apk)
     $metadata = Invoke-AndroidBuildStep $aapt @('dump','badging',$apk)
-    if (!($metadata -match "^package: name='online.silentbot.multiprofile' versionCode='10105' versionName='1\.1\.0'") -or
+    if (!($metadata -match "^package: name='online.silentbot.multiprofile' versionCode='10106' versionName='1\.1\.0'") -or
         !($metadata -match "^launchable-activity: name='online.silentbot.multiprofile.MainActivity'") -or
         ($metadata -match 'application-debuggable') -or
         @($metadata -match '^uses-permission:').Count -ne 2 -or

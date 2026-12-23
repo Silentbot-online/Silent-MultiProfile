@@ -65,7 +65,7 @@ public class MainActivity extends Activity {
         super.onCreate(state);
         // Ignore all launch extras on the exported activity.
         start = preview ? getIntent().getStringExtra("site") : Navigation.LOGIN;
-        if (!Navigation.permit(start, preview)) { finish(); return; }
+        if (!(preview && "".equals(start)) && !Navigation.permit(start, preview)) { finish(); return; }
         if (Build.VERSION.SDK_INT >= 33)
             getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
                 android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::back);
@@ -84,7 +84,14 @@ public class MainActivity extends Activity {
         }
         LinearLayout bar = new LinearLayout(this);
         bar.setGravity(Gravity.CENTER_VERTICAL);
-        if (preview) bar.addView(headerAction("Close", v -> closePreview()));
+                if (preview) {
+            bar.addView(headerAction("Close", v -> closePreview()));
+            bar.addView(headerAction("Profiles", v -> {
+                // Switch back to the existing portal task; current WebView remains paused.
+                startActivity(new Intent(MainActivity.this,MainActivity.class)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            }));
+        }
         else bar.addView(headerAction("Back", v -> back()));
         hostLabel = new TextView(this);
         hostLabel.setTextColor(Color.rgb(110,232,216));
@@ -409,8 +416,8 @@ public class MainActivity extends Activity {
         panel.setBackgroundColor(Color.rgb(10,16,31));
         panel.addView(panelText("Start browsing with local profiles",20,true));
         panel.addView(panelText(runtimeLabel(),14,false));
-        panel.addView(panelText("Four persistent independent device-only browsing slots. Configure a name and an HTTPS home page, then open a slot. Portal sign-in stays separate. This is a WebView browser, not a virtual Android device.",14,false));
-        panel.addView(panelText("Saved setup • Launch takes place only when you tap Open",13,false));
+        panel.addView(panelText("Five independent device-only browser slots. Open or resume a slot; switch using Profiles and stop using Close. Android may reclaim background tasks; saved browser data remains separate. Portal sign-in stays separate.",14,false));
+        panel.addView(panelText("Runtime: Android System WebView. Direct Android network. Per-profile proxy and additional engines are unavailable.",13,false));
         boolean requested = localProfiles().getBoolean(NOTIFICATION_PREF,false);
         panel.addView(panelText(profileNotificationsEnabled() ? "Profile save notifications on" :
             requested ? "Profile save notifications blocked by Android" : "Profile save notifications off",13,false));
@@ -428,12 +435,12 @@ public class MainActivity extends Activity {
             config.setContentDescription("Configure local profile "+slot);
             actions.addView(config,new LinearLayout.LayoutParams(0,-2,1));
             Button launch=headerAction("Open", v -> {
-                if (saved.isEmpty() || !Navigation.permit(saved,true)) return;
+                if (!saved.isEmpty() && !Navigation.permit(saved,true)) return;
                 closeProfiles();
                 launchLocalProfile(slot,saved);
             });
             launch.setContentDescription("Open local profile "+slot);
-            launch.setEnabled(!saved.isEmpty());
+            // An unconfigured slot starts with an empty native address field and no network request.
             actions.addView(launch,new LinearLayout.LayoutParams(0,-2,1));
             item.addView(actions,-1,-2);
             LinearLayout.LayoutParams margin=new LinearLayout.LayoutParams(-1,-2);
@@ -489,13 +496,13 @@ public class MainActivity extends Activity {
     }
 
     private void launchLocalProfile(int slot, String target) {
-        if (preview || !Navigation.permit(target,true)) return;
+        if (preview || target==null || (!target.isEmpty() && !Navigation.permit(target,true))) return;
         ProfileSlots.suffix(slot);
         final Class<?>[] profiles = {
             PreviewActivity.Profile1.class, PreviewActivity.Profile2.class,
-            PreviewActivity.Profile3.class, PreviewActivity.Profile4.class
+            PreviewActivity.Profile3.class, PreviewActivity.Profile4.class, PreviewActivity.Profile5.class
         };
-        startActivity(new Intent(MainActivity.this,profiles[slot-1]).putExtra("site",target));
+        startActivity(new Intent(MainActivity.this,profiles[slot-1]).putExtra("site",target).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
     }
 
     private void addBrowserControls(LinearLayout root) {
@@ -516,6 +523,7 @@ public class MainActivity extends Activity {
         address.setImeOptions(EditorInfo.IME_ACTION_GO);
         address.setTextColor(Color.WHITE);
         address.setText(start);
+        address.setHint("Enter HTTPS address");
         address.setContentDescription("External HTTPS address");
         address.setSelectAllOnFocus(true);
         address.setOnEditorActionListener((view,id,event) -> {
@@ -543,7 +551,7 @@ public class MainActivity extends Activity {
     }
 
     private String previewTitle(String url) {
-        return ProfileSlots.label(((PreviewActivity)this).slot()) + " | " + Navigation.host(url);
+        return ProfileSlots.label(((PreviewActivity)this).slot()) + " | " + ("".equals(url) ? "New page" : Navigation.host(url));
     }
 
     private void chooseLocalProfile(String target) {
@@ -658,6 +666,7 @@ public class MainActivity extends Activity {
         retry.setVisibility(View.GONE);
         error.setVisibility(View.GONE);
         web.setVisibility(View.VISIBLE);
+        if (preview && "".equals(start)) { loading.setVisibility(View.INVISIBLE); return; }
         web.loadUrl(start);
     }
 
@@ -736,6 +745,12 @@ public class MainActivity extends Activity {
 
     // Controlled close requests a synchronous flush before finishing the isolated WebView process view.
     // onPause also flushes as a lifecycle safeguard; an abrupt process kill is not a controlled close.
+    @Override protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        // Single-task slot resume retains the current view instead of silently replacing its page.
+        if (preview) notice("Resumed local browser. Use the address field to change pages.");
+    }
+
     private void closePreview() {
         if (!preview) return;
         try {
@@ -744,7 +759,7 @@ public class MainActivity extends Activity {
             notice("Could not save browser state. Retry Close.");
             return;
         }
-        finish();
+        finishAndRemoveTask();
     }
 
     private void back() {

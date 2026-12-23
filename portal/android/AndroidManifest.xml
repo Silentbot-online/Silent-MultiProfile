@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="online.silentbot.multiprofile"
-    android:versionCode="10105" android:versionName="1.1.0">
+    android:versionCode="10106" android:versionName="1.1.0">
     <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="36" />
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
@@ -16,7 +16,7 @@
         android:allowBackup="false" android:usesCleartextTraffic="false"
         android:debuggable="false" android:enableOnBackInvokedCallback="true"
         android:theme="@android:style/Theme.Material.NoActionBar">
-        <activity android:name=".MainActivity" android:exported="true"
+        <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTask"
             android:configChanges="orientation|screenSize|smallestScreenSize|keyboardHidden"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
@@ -25,19 +25,24 @@
             </intent-filter>
         </activity>
         <activity android:name=".PreviewActivity$Profile1" android:exported="false"
-            android:process=":local_profile_1" android:excludeFromRecents="true"
+            android:process=":local_profile_1" android:excludeFromRecents="true" android:launchMode="singleTask" android:taskAffinity="online.silentbot.multiprofile.slot1"
             android:configChanges="orientation|screenSize|smallestScreenSize|keyboardHidden"
             android:windowSoftInputMode="adjustResize" />
         <activity android:name=".PreviewActivity$Profile2" android:exported="false"
-            android:process=":local_profile_2" android:excludeFromRecents="true"
+            android:process=":local_profile_2" android:excludeFromRecents="true" android:launchMode="singleTask" android:taskAffinity="online.silentbot.multiprofile.slot2"
             android:configChanges="orientation|screenSize|smallestScreenSize|keyboardHidden"
             android:windowSoftInputMode="adjustResize" />
         <activity android:name=".PreviewActivity$Profile3" android:exported="false"
-            android:process=":local_profile_3" android:excludeFromRecents="true"
+            android:process=":local_profile_3" android:excludeFromRecents="true" android:launchMode="singleTask" android:taskAffinity="online.silentbot.multiprofile.slot3"
             android:configChanges="orientation|screenSize|smallestScreenSize|keyboardHidden"
             android:windowSoftInputMode="adjustResize" />
         <activity android:name=".PreviewActivity$Profile4" android:exported="false"
-            android:process=":local_profile_4" android:excludeFromRecents="true"
+            android:process=":local_profile_4" android:excludeFromRecents="true" android:launchMode="singleTask" android:taskAffinity="online.silentbot.multiprofile.slot4"
+            android:configChanges="orientation|screenSize|smallestScreenSize|keyboardHidden"
+            android:windowSoftInputMode="adjustResize" />
+        <activity android:name=".PreviewActivity$Profile5" android:exported="false"
+            android:process=":local_profile_5" android:excludeFromRecents="true"
+            android:launchMode="singleTask" android:taskAffinity="online.silentbot.multiprofile.slot5"
             android:configChanges="orientation|screenSize|smallestScreenSize|keyboardHidden"
             android:windowSoftInputMode="adjustResize" />
     </application>

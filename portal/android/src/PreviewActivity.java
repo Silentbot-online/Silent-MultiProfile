@@ -14,6 +14,8 @@ public abstract class PreviewActivity extends MainActivity {
     public static final class Profile3 extends PreviewActivity { int slot() { return 3; } }
     public static final class Profile4 extends PreviewActivity { int slot() { return 4; } }
 
+    public static final class Profile5 extends PreviewActivity { int slot() { return 5; } }
+
     @Override protected void onCreate(Bundle state) {
         String suffix = ProfileSlots.suffix(slot());
         // This must precede every WebView or CookieManager operation in this process.

@@ -12,7 +12,7 @@ public final class ProfileSlotsTest {
                 !name.equals(ProfileSlots.suffix(i)) ||
                 !ProfileSlots.label(i).equals("Local profile "+i)) throw new AssertionError();
         }
-        for (int bad : new int[]{0,-1,5,Integer.MAX_VALUE}) {
+        for (int bad : new int[]{0,-1,6,Integer.MAX_VALUE}) {
             try { ProfileSlots.suffix(bad); throw new AssertionError("Invalid slot accepted"); }
             catch (IllegalArgumentException expected) { }
         }
@@ -30,7 +30,7 @@ public final class ProfileSlotsTest {
         }
         try { ProfileSlots.key(1,"token"); throw new AssertionError("unsupported metadata"); }
         catch(IllegalArgumentException expected) { }
-        System.out.println("PASS 4 distinct stable local WebView storage suffixes and invalid-slot rejection");
-        System.out.println("PASS eight distinct metadata keys, name validation, HTTPS saved homepage and query/fragment rejection");
+        System.out.println("PASS 5 distinct stable local WebView storage suffixes and invalid-slot rejection");
+        System.out.println("PASS ten distinct metadata keys, name validation, HTTPS saved homepage and query/fragment rejection");
     }
 }
