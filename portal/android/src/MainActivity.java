@@ -315,6 +315,88 @@ public class MainActivity extends Activity {
         return "Android System WebView • version unavailable";
     }
 
+    // Local, explicitly opted-in profile-save notifications. No URL, slot name,
+    // account data, WebView bridge or external transmission is involved.
+    private static final String NOTIFICATION_PREF = "profile_save_notifications";
+    private static final String NOTIFICATION_CHANNEL = "local_profile_saves";
+    private static final int NOTIFICATION_REQUEST = 42001;
+    private static final int PROFILE_SAVE_NOTICE = 42002;
+
+    private android.app.NotificationManager notificationManager() {
+        return getSystemService(android.app.NotificationManager.class);
+    }
+
+    private boolean notificationDeliveryAllowed() {
+        android.app.NotificationManager manager = notificationManager();
+        if (manager == null || !manager.areNotificationsEnabled()) return false;
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(
+                android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return false;
+        android.app.NotificationChannel channel = manager.getNotificationChannel(NOTIFICATION_CHANNEL);
+        return channel != null && channel.getImportance() != android.app.NotificationManager.IMPORTANCE_NONE;
+    }
+
+    private boolean profileNotificationsEnabled() {
+        return !preview && localProfiles().getBoolean(NOTIFICATION_PREF, false)
+                && notificationDeliveryAllowed();
+    }
+
+    private void toggleProfileNotifications() {
+        if (preview || isFinishing() || isDestroyed()) return;
+        closeProfiles();
+        android.app.NotificationManager manager = notificationManager();
+        if (localProfiles().getBoolean(NOTIFICATION_PREF, false)) {
+            localProfiles().edit().putBoolean(NOTIFICATION_PREF, false).commit();
+            if (manager != null) manager.cancel(PROFILE_SAVE_NOTICE);
+            showProfileManager();
+            return;
+        }
+        if (manager == null) { notice("Notifications unavailable."); showProfileManager(); return; }
+        try {
+            android.app.NotificationChannel channel = new android.app.NotificationChannel(
+                    NOTIFICATION_CHANNEL, "Local profile saves", android.app.NotificationManager.IMPORTANCE_LOW);
+            channel.setDescription("Optional private reminders when local profile settings are saved.");
+            channel.setLockscreenVisibility(android.app.Notification.VISIBILITY_SECRET);
+            manager.createNotificationChannel(channel);
+            if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(
+                    android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, NOTIFICATION_REQUEST);
+                return;
+            }
+            setNotificationConsent();
+        } catch (RuntimeException e) { notice("Notifications unavailable."); showProfileManager(); }
+    }
+
+    private void setNotificationConsent() {
+        boolean enabled = notificationDeliveryAllowed();
+        if (!localProfiles().edit().putBoolean(NOTIFICATION_PREF, enabled).commit())
+            enabled = false;
+        if (!enabled) notice("Notifications remain off. You can allow them in Android app settings.");
+        showProfileManager();
+    }
+
+    @Override public void onRequestPermissionsResult(int request, String[] permissions, int[] results) {
+        super.onRequestPermissionsResult(request, permissions, results);
+        if (preview || request != NOTIFICATION_REQUEST || isFinishing() || isDestroyed()) return;
+        if (results.length == 1 && results[0] == PackageManager.PERMISSION_GRANTED) setNotificationConsent();
+        else {
+            localProfiles().edit().putBoolean(NOTIFICATION_PREF, false).commit();
+            showProfileManager();
+        }
+    }
+
+    private void notifyProfileSaved() {
+        if (!profileNotificationsEnabled()) return;
+        try {
+            notificationManager().notify(PROFILE_SAVE_NOTICE, new android.app.Notification.Builder(
+                    this, NOTIFICATION_CHANNEL).setSmallIcon(getApplicationInfo().icon)
+                    .setContentTitle("Local profile settings saved")
+                    .setContentText("Your device-only profile settings were saved.")
+                    .setVisibility(android.app.Notification.VISIBILITY_SECRET).setLocalOnly(true)
+                    .setAutoCancel(true).setOnlyAlertOnce(true).build());
+        } catch (RuntimeException unavailable) { /* Save already succeeded; OS may revoke consent anytime. */ }
+    }
+
+
     private void showProfileManager() {
         if (preview || isFinishing() || isDestroyed()) return;
         if (pending != null) { notice("Finish or cancel the file picker first."); return; }
@@ -329,6 +411,11 @@ public class MainActivity extends Activity {
         panel.addView(panelText(runtimeLabel(),14,false));
         panel.addView(panelText("Four persistent independent device-only browsing slots. Configure a name and an HTTPS home page, then open a slot. Portal sign-in stays separate. This is a WebView browser, not a virtual Android device.",14,false));
         panel.addView(panelText("Saved setup • Launch takes place only when you tap Open",13,false));
+        boolean requested = localProfiles().getBoolean(NOTIFICATION_PREF,false);
+        panel.addView(panelText(profileNotificationsEnabled() ? "Profile save notifications on" :
+            requested ? "Profile save notifications blocked by Android" : "Profile save notifications off",13,false));
+        panel.addView(headerAction(requested ? "Disable profile save notifications" :
+            "Enable profile save notifications", v -> toggleProfileNotifications()),-1,-2);
         for (int i=1; i<=ProfileSlots.COUNT; i++) {
             final int slot=i;
             final String saved=localHomepage(slot);
@@ -395,6 +482,7 @@ public class MainActivity extends Activity {
                     .putString(ProfileSlots.key(slot,"homepage"),u).commit()) {
                 notice("Could not save local profile settings."); return;
             }
+            notifyProfileSaved();
             notice("Local profile settings saved.");
             showProfileManager();
         });

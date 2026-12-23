@@ -149,6 +149,13 @@ internal sealed class DesktopShell : Form
     const int ProfileTabLimit=12;
     bool changingProfileTabs, openingProfileTab;
     int profileGeneration;
+    long permissionEpoch;
+    bool permissionPromptPending;
+    WebView2 notificationConsentView;
+    string notificationConsentOrigin;
+    long notificationConsentEpoch;
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    static extern IntPtr GetForegroundWindow();
     Button install, download, discard, cancelDownload, check, scan;
     BrowserPackages.Downloaded staged;
     System.Threading.CancellationTokenSource activeQuery;
@@ -207,6 +214,7 @@ internal sealed class DesktopShell : Form
     }
     void Display(Panel page, string name)
     {
+        InvalidateSiteConsent();
         foreach (var pair in tabs) pair.Value.BackColor = pair.Key == name ? Accent : PanelInk;
         foreach (Control c in content.Controls) c.Visible = c == page;
         page.BringToFront();
@@ -795,6 +803,7 @@ internal sealed class DesktopShell : Form
         core.Settings.IsZoomControlEnabled=false;
         core.LaunchingExternalUriScheme += (s,e)=> { e.Cancel=true; Note("External apps cannot be opened from this view.",true); };
         core.NavigationStarting += (s,e)=> {
+            if(!trusted&&view==viewer)InvalidateSiteConsent();
             if (trusted ? !IsPortal(e.Uri) : !AllowedSite(e.Uri)) {
                 e.Cancel=true;
                 Note("This destination is unavailable in this view.",true);
@@ -811,8 +820,16 @@ internal sealed class DesktopShell : Form
                 BeginInvoke((Action)delegate {if(generation==profileGeneration && viewer==view && session.Visible)RequestProfileTab(view,next);});
             } else Note("Unrequested or unsupported separate window blocked.",true);
         };
-        core.PermissionRequested += (s,e)=> {
-            if (trusted || !e.IsUserInitiated) e.State=CoreWebView2PermissionState.Deny;
+        core.PermissionRequested += (s,e)=> HandleSitePermission(view,trusted,e);
+        core.NotificationReceived += (s,e)=> {
+            // Only a matching, foreground notification can use a previously approved one-shot request.
+            bool allowed=false;
+            try {allowed=!checking&&!trusted&&notificationConsentView==view&&notificationConsentEpoch==permissionEpoch&&
+                SiteForeground(view)&&String.Equals(SecureOrigin(e.SenderOrigin),notificationConsentOrigin,StringComparison.Ordinal)&&
+                SameSecureOrigin(e.SenderOrigin,core.Source);}
+            catch {allowed=false;}
+            finally {if(notificationConsentView==view){notificationConsentView=null;notificationConsentOrigin=null;}}
+            if(!allowed)e.Handled=true; // Suppressed: do not falsely report that it was shown.
         };
         core.ProcessFailed += (s,e)=> {
             if (e.ProcessFailedKind==CoreWebView2ProcessFailedKind.BrowserProcessExited ||
@@ -822,6 +839,82 @@ internal sealed class DesktopShell : Form
             }
         };
         view.ZoomFactor=ReadingZoom;
+    }
+    // Only the app-owned expected WebView2 directory is eligible for permission migration.
+    // Prior versions could save an Allow through the engine default. Clear just those states;
+    // deny entries, cookies, site data and browser settings are not touched.
+    static async Task ResetPersistedAllows(CoreWebView2 core,string expectedFolder) {
+        if(!String.Equals(Path.GetFullPath(core.Environment.UserDataFolder),Path.GetFullPath(expectedFolder),StringComparison.OrdinalIgnoreCase))throw new InvalidOperationException("Unexpected permission profile directory");
+        var profile=core.Profile;
+        var before=await profile.GetNonDefaultPermissionSettingsAsync();
+        if(before==null)throw new InvalidOperationException("Unable to inspect site permissions");
+        foreach(var setting in before) if(setting.PermissionState==CoreWebView2PermissionState.Allow)
+            await profile.SetPermissionStateAsync(setting.PermissionKind,setting.PermissionOrigin,CoreWebView2PermissionState.Default);
+        var after=await profile.GetNonDefaultPermissionSettingsAsync();
+        if(after==null)throw new InvalidOperationException("Unable to verify site permissions");
+        foreach(var setting in after) if(setting.PermissionState==CoreWebView2PermissionState.Allow)throw new InvalidOperationException("Persisted site permission still allows access");
+    }
+    void InvalidateSiteConsent() {
+        unchecked {permissionEpoch++;}notificationConsentView=null;notificationConsentOrigin=null;
+    }
+    bool SiteForeground(WebView2 view) {
+        try {return !IsDisposed&&!Disposing&&Visible&&WindowState!=FormWindowState.Minimized&&IsHandleCreated&&GetForegroundWindow()==Handle&&
+            session.Visible&&view!=null&&viewer==view&&!view.IsDisposed&&view.Visible&&profileViews.Contains(view)&&!failedProfileViews.Contains(view)&&view.CoreWebView2!=null;}
+        catch(InvalidOperationException){return false;}catch(System.Runtime.InteropServices.COMException){return false;}
+    }
+    static string SecureOrigin(string value) {
+        Uri u;
+        if(String.IsNullOrWhiteSpace(value)||value.Length>8192||!Uri.TryCreate(value,UriKind.Absolute,out u)||u.Scheme!=Uri.UriSchemeHttps||
+            String.IsNullOrEmpty(u.IdnHost)||!String.IsNullOrEmpty(u.UserInfo))return null;
+        string host=u.IdnHost.ToLowerInvariant();
+        if(u.HostNameType==UriHostNameType.IPv6&&!host.StartsWith("["))host="["+host+"]";
+        return "https://"+host+(u.IsDefaultPort?"":":"+u.Port.ToString(CultureInfo.InvariantCulture));
+    }
+    static bool SameSecureOrigin(string requesting,string top) {
+        string a=SecureOrigin(requesting),b=SecureOrigin(top);
+        return a!=null&&b!=null&&String.Equals(a,b,StringComparison.Ordinal)&&!IsPortal(top);
+    }
+    static string SitePermissionName(CoreWebView2PermissionKind kind) {
+        switch(kind) {
+            case CoreWebView2PermissionKind.Notifications:return "display a site notification";
+            case CoreWebView2PermissionKind.Camera:return "use your camera";
+            case CoreWebView2PermissionKind.Microphone:return "use your microphone";
+            case CoreWebView2PermissionKind.Geolocation:return "request your location";
+            default:return null;
+        }
+    }
+    static bool EligibleSitePermission(bool trusted,bool foreground,bool userInitiated,CoreWebView2PermissionKind kind,string requesting,string top) {
+        return !trusted&&foreground&&userInitiated&&SitePermissionName(kind)!=null&&SameSecureOrigin(requesting,top);
+    }
+    static bool AllowSitePermission(bool eligible,bool affirmative,long capturedEpoch,long currentEpoch) {
+        return eligible&&affirmative&&capturedEpoch==currentEpoch;
+    }
+    void HandleSitePermission(WebView2 view,bool trusted,CoreWebView2PermissionRequestedEventArgs e) {
+        // Never allow the engine default or persisted grants from this event. If this runtime
+        // cannot set nonpersistent consent, err on denial without any automatic device access.
+        try {e.SavesInProfile=false;e.State=CoreWebView2PermissionState.Deny;e.Handled=true;}
+        catch {try{e.State=CoreWebView2PermissionState.Deny;e.Handled=true;}catch{}return;}
+        if(checking||permissionPromptPending||!SiteForeground(view)||!EligibleSitePermission(trusted,true,e.IsUserInitiated,e.PermissionKind,e.Uri,view.CoreWebView2.Source))return;
+        var core=view.CoreWebView2;long epoch=permissionEpoch;int generation=profileGeneration;
+        string requesting=e.Uri,origin=SecureOrigin(requesting),source=core.Source;var kind=e.PermissionKind;
+        var deferral=e.GetDeferral();permissionPromptPending=true;
+        try {
+            BeginInvoke((Action)delegate {
+                try {
+                    bool current=generation==profileGeneration&&SiteForeground(view)&&view.CoreWebView2==core&&String.Equals(core.Source,source,StringComparison.Ordinal)&&
+                        EligibleSitePermission(trusted,true,e.IsUserInitiated,kind,requesting,core.Source);
+                    if(!AllowSitePermission(current,true,epoch,permissionEpoch))return;
+                    bool answer=MessageBox.Show(this,"Site origin: "+origin+"\n\nThis site asks to "+SitePermissionName(kind)+".\nAllow this one request? Your choice is not saved. Windows privacy settings still apply.\nCamera or microphone use may continue until the site stops or its tab is closed.",
+                        "Site permission",MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)==DialogResult.Yes;
+                    current=generation==profileGeneration&&SiteForeground(view)&&view.CoreWebView2==core&&String.Equals(core.Source,source,StringComparison.Ordinal)&&
+                        EligibleSitePermission(trusted,true,e.IsUserInitiated,kind,requesting,core.Source);
+                    if(!AllowSitePermission(current,answer,epoch,permissionEpoch))return;
+                    if(kind==CoreWebView2PermissionKind.Notifications){notificationConsentView=view;notificationConsentOrigin=origin;notificationConsentEpoch=epoch;}
+                    e.State=CoreWebView2PermissionState.Allow;
+                } catch {notificationConsentView=null;notificationConsentOrigin=null;try{e.State=CoreWebView2PermissionState.Deny;}catch{}}
+                finally {permissionPromptPending=false;try {deferral.Complete();}catch{}}
+            });
+        } catch {permissionPromptPending=false;try{deferral.Complete();}catch{}}
     }
     void ReturnHome()
     {
@@ -884,6 +977,8 @@ internal sealed class DesktopShell : Form
             workspace.Controls.Add(portal);
             await portal.EnsureCoreWebView2Async();
             if (IsDisposed || portal==null) return;
+            await ResetPersistedAllows(portal.CoreWebView2,DataPath("Portal"));
+            if(IsDisposed || portal==null || portal.IsDisposed)return;
             Guard(portal,true);
             var core=portal.CoreWebView2;
             portal.KeyDown += (sender,e) => {
@@ -975,7 +1070,7 @@ internal sealed class DesktopShell : Form
     }
     void DisposeProfile()
     {
-        profileGeneration++; openingProfileTab=false; viewer=null;runningProfileId=0;failedProfileViews.Clear();
+        InvalidateSiteConsent();profileGeneration++; openingProfileTab=false; viewer=null;runningProfileId=0;failedProfileViews.Clear();
         bookmarkFolder=null; if (bookmarksButton!=null) bookmarksButton.Enabled=false;
         foreach(var old in profileViews) {profileCanvas.Controls.Remove(old);if(!old.IsDisposed)old.Dispose();}
         profileViews.Clear();RefreshProfileTabs();
@@ -1014,6 +1109,8 @@ internal sealed class DesktopShell : Form
             tabs["Profile view"].Visible=true;
             await current.EnsureCoreWebView2Async();
             if (IsDisposed || current!=viewer)return;
+            await ResetPersistedAllows(current.CoreWebView2,DataPath(folder));
+            if(IsDisposed || current!=viewer || current.IsDisposed)return;
             Guard(current,false);
             bookmarksButton.Enabled=bookmarkFolder!=null;
             SizeProfile();
@@ -1053,7 +1150,7 @@ internal sealed class DesktopShell : Form
     }
     void SelectProfileTab(WebView2 chosen) {
         if(!profileViews.Contains(chosen)||chosen.IsDisposed||chosen.CoreWebView2==null)return;
-        viewer=chosen;
+        if(viewer!=chosen)InvalidateSiteConsent();viewer=chosen;
         foreach(var tab in profileViews)if(!tab.IsDisposed)tab.Visible=tab==chosen;
         chosen.BringToFront();address.Text=ProfileTabLabel(chosen);pageInput.Clear();pageInput.ClearUndo();
         SizeProfile();RefreshProfileTabs();chosen.Focus();
@@ -1174,6 +1271,21 @@ internal sealed class DesktopShell : Form
             const string host="smp-storage-test.invalid"; string url="https://"+host+"/index.html";
             step="first profile";await LoadProfile(777,101,"about:blank");
             if(viewer==null||bookmarkFolder==null||viewer.CoreWebView2.Settings.IsWebMessageEnabled)throw new InvalidOperationException();
+            step="synthetic permission migration";
+            string testOrigin="https://"+host;
+            var permissionProfile=viewer.CoreWebView2.Profile;
+            await permissionProfile.SetPermissionStateAsync(CoreWebView2PermissionKind.Notifications,testOrigin,CoreWebView2PermissionState.Allow);
+            await permissionProfile.SetPermissionStateAsync(CoreWebView2PermissionKind.Camera,testOrigin,CoreWebView2PermissionState.Deny);
+            bool seededAllow=false;foreach(var setting in await permissionProfile.GetNonDefaultPermissionSettingsAsync())if(setting.PermissionKind==CoreWebView2PermissionKind.Notifications&&setting.PermissionState==CoreWebView2PermissionState.Allow&&SameSecureOrigin(setting.PermissionOrigin,testOrigin))seededAllow=true;
+            if(!seededAllow)throw new InvalidOperationException("synthetic stale grant not seeded");
+            await ResetPersistedAllows(viewer.CoreWebView2,bookmarkFolder);
+            bool keptDeny=false;foreach(var setting in await permissionProfile.GetNonDefaultPermissionSettingsAsync()){
+                if(setting.PermissionState==CoreWebView2PermissionState.Allow)throw new InvalidOperationException("synthetic stale grant remained");
+                if(setting.PermissionKind==CoreWebView2PermissionKind.Camera&&setting.PermissionState==CoreWebView2PermissionState.Deny&&SameSecureOrigin(setting.PermissionOrigin,testOrigin))keptDeny=true;
+            }
+            if(!keptDeny)throw new InvalidOperationException("synthetic deny lost");
+            Console.WriteLine("PASS synthetic persisted allow reset and deny preservation without device access");
+            step="first profile fixture";
             viewer.CoreWebView2.SetVirtualHostNameToFolderMapping(host,fixture,CoreWebView2HostResourceAccessKind.DenyCors);
             viewer.CoreWebView2.Navigate(url);await WaitForDocument(viewer,"document.querySelector('#probe')");
             VerifyDiagnosticFolder(bookmarkFolder);
@@ -1376,6 +1488,22 @@ internal sealed class DesktopShell : Form
     internal static bool SelfTest()
     {
         string from=Program.Portal+"dashboard/profiles",team=Program.Portal+"dashboard/team";
+        var supported=new[]{CoreWebView2PermissionKind.Notifications,CoreWebView2PermissionKind.Camera,CoreWebView2PermissionKind.Microphone,CoreWebView2PermissionKind.Geolocation};
+        foreach(var kind in supported) {
+            if(!EligibleSitePermission(false,true,true,kind,"https://example.org/","https://example.org/path?x=1")||
+                EligibleSitePermission(true,true,true,kind,"https://example.org/","https://example.org/path")||
+                EligibleSitePermission(false,false,true,kind,"https://example.org/","https://example.org/path")||
+                EligibleSitePermission(false,true,false,kind,"https://example.org/","https://example.org/path")||
+                EligibleSitePermission(false,true,true,kind,"https://example.org/","https://other.example.org/")||
+                EligibleSitePermission(false,true,true,kind,"https://example.org:444/","https://example.org/")||
+                EligibleSitePermission(false,true,true,kind,"http://example.org/","http://example.org/")||
+                EligibleSitePermission(false,true,true,kind,"https://user@example.org/","https://example.org/")||
+                EligibleSitePermission(false,true,true,kind,Program.Portal,Program.Portal+"start")||
+                EligibleSitePermission(false,true,true,kind,"about:blank","about:blank"))return false;
+        }
+        if(!SameSecureOrigin("https://EXAMPLE.org:443/","https://example.org/any")||
+            EligibleSitePermission(false,true,true,CoreWebView2PermissionKind.ClipboardRead,"https://example.org/","https://example.org/")||
+            AllowSitePermission(false,true,1,1)||AllowSitePermission(true,false,1,1)||AllowSitePermission(true,true,1,2)||!AllowSitePermission(true,true,1,1))return false;
         if(ProfilesDestination(team,team,true)!=from || ProfilesDestination(team,team,false)!=null || ProfilesDestination(from,from,true)!=null || ProfilesDestination(team,Program.Portal+"login",true)!=null || ProfilesDestination("https://example.org/","https://example.org/",true)!=null)return false;
         if (TeamDestination(from,from,true)!=team || TeamDestination(from,from,false)!=null ||
             TeamDestination(from,Program.Portal+"login",true)!=null ||

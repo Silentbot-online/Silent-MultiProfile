@@ -1,6 +1,6 @@
 # Silent MultiProfile for Android 1.1.0
 
-**Unsigned Android review candidate.** The Android package is `online.silentbot.multiprofile`. This build keeps version name 1.1.0 and uses version code 10104, up from review 10103 and published 10102. It targets API 36 with a minimum of API 28 (Android 9). A current Android System WebView and an Internet connection are required. The APK requests only the Internet permission.
+**Unsigned Android review candidate.** The Android package is `online.silentbot.multiprofile`. This build keeps version name 1.1.0 and uses version code 10105, up from review 10104 and published 10102. It targets API 36 with a minimum of API 28 (Android 9). A current Android System WebView and an Internet connection are required. The APK requests Internet and opt-in Android notification permissions. No camera, microphone, location, contacts or broad storage access.
 
 ## Local build
 
@@ -57,3 +57,5 @@ Use an authorized controlled HTTPS test page on a supported Android device. Laun
 - In the native browser view, use Back, Forward, the HTTPS address field and Go; history actions are actual WebView navigation. Close flushes cookies before returning to the portal. No emulator, fabricated device mode, remote control, bulk automation or external-browser impersonation is available.
 - Local metadata and browser slots are device-only, not account-associated or cloud-synced. A meta edit does not reset cookies. Use separate Android user accounts for different people. No delete/reset control is included because intentional browser-data deletion is a separate destructive workflow.
 - 10104 local unsigned JDK/D8/aapt2/zipalign build and policy/unit checks passed; native UI and persistence regression require the exact 10104 emulator QA before signing. No owner signature or live publication has been performed.
+## Profile save notifications (10105 review)
+The native local browser workspace offers optional notifications after a successful local profile settings save. Android 13+ requests notification permission only when the user selects Enable profile save notifications. Deny, disable, or revoke OS permission to stop notices. Android 9-12 uses a low-priority notification channel. The generic notification contains no profile name, URL, account, cookie, or browsing data, is local-only, and hidden on lock screens. No WebView page can grant this permission. The feature and 10105 remain review-only until exact runtime QA and signing gates pass.

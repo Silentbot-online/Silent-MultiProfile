@@ -181,6 +181,8 @@ def matches_label(node,expected):
     values=(node.get("text",""),node.get("content-desc",""))
     if expected=="Open fixture":
         return any(re.fullmatch(r"Open fixture(?:,\s*Link)?",v.strip(),re.IGNORECASE) for v in values)
+    if expected=="Don't allow":
+        return any(v.strip().replace("\u2019","'").casefold()==expected.casefold() for v in values)
     if expected in ("Save","Return to portal"):
         return any(v.strip().casefold()==expected.casefold() for v in values)
     return expected in values
@@ -226,7 +228,7 @@ def safe_ui_summary(tree):
         for key in ("text","content-desc"):
             v=node.get(key,"").strip()
             if not v: continue
-            safe=re.fullmatch(r"(Open fixture(?:,\s*Link)?|Local profile [1-4]|Close|Back|Reload|Menu|Cancel|Choose a persistent device-only profile|Silent MultiProfile(?: QA ONLY)?|Report sent|Checking|Controlled local profile fixture|Local browser profiles|Configure local profile [1-4]|Open local profile [1-4]|Local profile name|Local profile HTTPS homepage|External HTTPS address|QA-Slot-1|Saved homepage • localhost|Save|Return to portal|Go|Forward)",v,re.I)
+            safe=re.fullmatch(r"(Open fixture(?:,\s*Link)?|Local profile [1-4]|Close|Back|Reload|Menu|Cancel|Choose a persistent device-only profile|Silent MultiProfile(?: QA ONLY)?|Report sent|Checking|Controlled local profile fixture|Local browser profiles|Configure local profile [1-4]|Open local profile [1-4]|Local profile name|Local profile HTTPS homepage|External HTTPS address|QA-Slot-1|Saved homepage • localhost|Save|Return to portal|Go|Forward|Profile save notifications (?:on|off)|Enable profile save notifications|Disable profile save notifications|Allow|Don.t allow)",v,re.I)
             vals.append(v if safe else "<redacted "+str(len(v))+" chars>")
         if b and (vals or cls=="android.webkit.WebView" or node.get("focused")=="true"):
             rows.append({"class":cls,"bounds":b,"labels":vals,"focused":node.get("focused"),"clickable":node.get("clickable")})
@@ -336,7 +338,7 @@ def run(work,apk,baseline=None,diagnose_abrupt_stop=False):
             close_and_wait()
             adb("shell","am","force-stop",PKG)
             adb("install","-r",apk)  # same test key/QA application ID, increasing version.
-            print("PASS signed synthetic baseline 10102 installed, portal/shared markers written, in-place upgrade to 10104",flush=True)
+            print("PASS signed synthetic baseline 10102 installed, portal/shared markers written, in-place upgrade to 10105",flush=True)
         def entry(stage,slot,expected,close=True,diagnostic=False):
             adb("shell","am","force-stop",PKG)
             server.control(stage)
@@ -377,7 +379,7 @@ def run(work,apk,baseline=None,diagnose_abrupt_stop=False):
             adb("shell","am","force-stop",PKG)
         print("PASS all four normal Close/restart persistence stages; no hard-kill durability claim",flush=True)
 
-        # New 10104 native manager UI, tested with no account or production credentials.
+        # New 10105 native manager UI, tested with no account or production credentials.
         portal_expected="legacy-portal" if baseline else None
         stage={"id":"manager-configure","write":None}
         adb("shell","am","force-stop",PKG)
@@ -423,6 +425,40 @@ def run(work,apk,baseline=None,diagnose_abrupt_stop=False):
         await_ui_label("https://localhost:8443/probe-next")
         close_and_wait()
         print("PASS native address Go, Back, Forward and controlled Close retain actual isolated browser",flush=True)
+        # Explicit opt-in from actual native controls; no permission grants via adb.
+        locate_and_tap("Local browser profiles")
+        await_ui_label("Profile save notifications off")
+        locate_and_tap("Enable profile save notifications")
+        locate_and_tap("Don't allow")
+        await_ui_label("Profile save notifications off")
+        def notification_posted():
+            # Disposable emulator only. Inspect active record lines; never print other app data.
+            result=adb("shell","cmd","notification","list")
+            if "Unknown command" in result or "Exception" in result:
+                raise AssertionError("Android active notification inspection unavailable")
+            return any(("|"+PKG+"|42002|") in line for line in result.splitlines())
+        if notification_posted(): raise AssertionError("notification posted after denial")
+        locate_and_tap("Enable profile save notifications")
+        locate_and_tap("Allow")
+        await_ui_label("Profile save notifications on")
+        locate_and_tap("Configure local profile 1")
+        locate_and_tap("Save")
+        await_ui_label("Profile save notifications on")
+        deadline=time.monotonic()+15
+        while time.monotonic()<deadline and not notification_posted(): time.sleep(.5)
+        if not notification_posted(): raise AssertionError("explicitly enabled profile save did not post notification")
+        locate_and_tap("Disable profile save notifications")
+        await_ui_label("Profile save notifications off")
+        deadline=time.monotonic()+15
+        while time.monotonic()<deadline and notification_posted(): time.sleep(.5)
+        if notification_posted(): raise AssertionError("disabling notifications did not clear active notice")
+        locate_and_tap("Configure local profile 1")
+        locate_and_tap("Save")
+        await_ui_label("Profile save notifications off")
+        if notification_posted(): raise AssertionError("notification posted after opt-out")
+        locate_and_tap("Return to portal")
+        print("PASS runtime Android permission denial/allow, local save notification, opt-out and cancellation",flush=True)
+
         if diagnose_abrupt_stop:
             entry({"id":"abrupt-write","write":"abrupt1"},1,"slot1",close=False)
             # Deliberately terminate without pressing Close; distinguish from the release gate.
@@ -460,7 +496,7 @@ def main():
         tools=ANDROID/"build-tools"/opts.build_tools
         prepare_keys(work)
         version=ET.parse(ROOT/"AndroidManifest.xml").getroot().get("{"+NS+"}versionCode")
-        if version!="10104": raise AssertionError("candidate versionCode must be 10104")
+        if version!="10105": raise AssertionError("candidate versionCode must be 10105")
         apk=build(work/"candidate",platform,tools,ROOT,work)
         baseline=None
         if opts.baseline:
