@@ -234,7 +234,7 @@ internal sealed class DesktopShell : Form
         return count>=0&&count<ControllerSafetyCeiling&&(count==0||available>=768UL*1024*1024);
     }
     int ControllerCount() {
-        int count=profileViews.Count;
+        int count=profileViews.Count+(connectionProbe==null?0:1);
         foreach(var group in parkedProfiles.Values)count+=group.Views.Count;
         return count;
     }
@@ -316,7 +316,7 @@ internal sealed class DesktopShell : Form
     }
     void Display(Panel page, string name)
     {
-        if(page!=recorder&&recorderState==1) RecorderPause();
+        if(page!=recorder&&recorderState==1) RecorderPause(); if(page!=session)CancelConnectionCheck();
         InvalidateSiteConsent();
         foreach (var pair in tabs) pair.Value.BackColor = pair.Key == name ? Accent : PanelInk;
         foreach (Control c in content.Controls) c.Visible = c == page;
@@ -843,6 +843,170 @@ internal sealed class DesktopShell : Form
         previewMode.SelectedIndex=0;
         return strip;
     }
+    // Explicit one-shot first-party connection check using the selected profile's
+    // existing WebView2 environment and a separate private diagnostic controller.
+    // Never access a site cookie, arbitrary address, global proxy or account data.
+    readonly TextBox expectedAddress=new TextBox{Width=170,MaxLength=45,AccessibleName="Expected IP for comparison only",BackColor=Navy,ForeColor=TextInk};
+    readonly Label connectionStatus=Copy("System network / per-profile proxy unavailable",Grey);
+    Button testConnection;
+    bool connectionBusy; long connectionEpoch;
+    WebView2 connectionProbe;
+    sealed class ConnectionReport {
+        internal string Address,Source;
+    }
+    static string CanonicalIp(string value) {
+        if(String.IsNullOrWhiteSpace(value)||value.Length>45||value.Contains("%")||value.Trim()!=value)return null;
+        System.Net.IPAddress address;
+        if(!System.Net.IPAddress.TryParse(value,out address))return null;
+        if(address.AddressFamily==System.Net.Sockets.AddressFamily.InterNetwork){
+            string[] parts=value.Split('.');
+            if(parts.Length!=4)return null;
+            foreach(string part in parts){byte n;if(part.Length==0||part.Length>3||!Byte.TryParse(part,NumberStyles.None,CultureInfo.InvariantCulture,out n)||n.ToString(CultureInfo.InvariantCulture)!=part)return null;}
+        }else if(address.IsIPv4MappedToIPv6)address=address.MapToIPv4();
+        return address.ToString();
+    }
+    static ConnectionReport ParseConnection(string body) {
+        if(String.IsNullOrEmpty(body)||body.Length>4096)return null;
+        try {
+            var obj=new JavaScriptSerializer{MaxJsonLength=4096,RecursionLimit=3}.DeserializeObject(body) as Dictionary<string,object>;
+            object address,source;
+            if(obj==null||obj.Count!=2||!obj.TryGetValue("address",out address)||!obj.TryGetValue("source",out source)||!(source is string))return null;
+            string origin=(string)source;
+            if(origin!="peer"&&origin!="relay"&&origin!="local"&&origin!="unavailable")return null;
+            string ip=address is string?CanonicalIp((string)address):null;
+            if((address!=null&&ip==null)||(ip==null&&origin!="unavailable")||(ip!=null&&origin=="unavailable"))return null;
+            return new ConnectionReport{Address=ip,Source=origin};
+        }catch{return null;}
+    }
+    static string DescribeConnection(ConnectionReport report,string expected) {
+        if(report==null)return "Connection not verified (timeout, blocked route or invalid response).";
+        if(report.Address==null)return "First-party service reachable; observed IP unavailable.";
+        string source=report.Source=="peer"?"server peer":report.Source=="relay"?"relay-reported; not independent route proof":"local observation; public egress unverified";
+        string comparison=expected==null?"":String.Equals(expected,report.Address,StringComparison.OrdinalIgnoreCase)?" / matches expected reference":" / differs from expected reference";
+        return "Reachable / "+report.Address+" ("+source+")"+comparison;
+    }
+    static string ReadConnectionBody(Stream stream) {
+        if(stream==null)return null;
+        using(stream)using(var buffer=new MemoryStream()){
+            byte[] chunk=new byte[512];int n;
+            while((n=stream.Read(chunk,0,chunk.Length))>0){if(buffer.Length+n>4096)return null;buffer.Write(chunk,0,n);}
+            return new System.Text.UTF8Encoding(false,true).GetString(buffer.ToArray());
+        }
+    }
+    bool CurrentConnectionOrigin(WebView2 origin,int generation) {
+        return !IsDisposed&&!Disposing&&generation==profileGeneration&&origin==viewer&&session.Visible&&ManagerReady(origin);
+    }
+    bool AllowedConnectionTarget(string target) {
+        if(String.Equals(target,Program.Portal+"api/connection",StringComparison.Ordinal))return true;
+        Uri uri;
+        return checking&&localTest&&Uri.TryCreate(target,UriKind.Absolute,out uri)&&uri.Scheme=="http"&&uri.Host=="127.0.0.1"&&uri.AbsolutePath=="/api/connection"&&String.IsNullOrEmpty(uri.Query)&&String.IsNullOrEmpty(uri.Fragment)&&String.IsNullOrEmpty(uri.UserInfo);
+    }
+    void CancelConnectionCheck() {
+        unchecked{connectionEpoch++;}var probe=connectionProbe;connectionProbe=null;
+        if(probe!=null&&!probe.IsDisposed){profileCanvas.Controls.Remove(probe);probe.Dispose();}
+        if(connectionStatus!=null)connectionStatus.Text="System network / per-profile proxy unavailable";
+    }
+    async Task<ConnectionReport> RunConnectionCheck(WebView2 origin,string target) {
+        if(!AllowedConnectionTarget(target)||!ManagerReady(origin)||connectionProbe!=null||!CanAddController())return null;
+        int generation=profileGeneration;
+        if(!CurrentConnectionOrigin(origin,generation))return null;
+        var completed=new TaskCompletionSource<ConnectionReport>();
+        var probe=new WebView2{DefaultBackgroundColor=Navy,Dock=DockStyle.None,Visible=false,Size=new Size(1,1)};
+        connectionProbe=probe;profileCanvas.Controls.Add(probe);
+        try {
+            var environment=origin.CoreWebView2.Environment;
+            var options=environment.CreateCoreWebView2ControllerOptions();
+            options.ProfileName="SMPConnectionProbe";options.IsInPrivateModeEnabled=true;
+            var init=probe.EnsureCoreWebView2Async(environment,options);
+            if(await Task.WhenAny(init,Task.Delay(10000))!=init)return null;
+            await init;
+            if(connectionProbe!=probe||probe.IsDisposed||!CurrentConnectionOrigin(origin,generation))return null;
+            var core=probe.CoreWebView2;
+            if(!String.Equals(Path.GetFullPath(core.Environment.UserDataFolder),Path.GetFullPath(environment.UserDataFolder),StringComparison.OrdinalIgnoreCase)||
+                !core.Profile.IsInPrivateModeEnabled||!String.Equals(core.Profile.ProfileName,options.ProfileName,StringComparison.OrdinalIgnoreCase))return null;
+            core.Settings.AreHostObjectsAllowed=false;core.Settings.IsWebMessageEnabled=false;core.Settings.IsScriptEnabled=false;
+            core.Settings.AreDevToolsEnabled=false;core.Settings.AreDefaultContextMenusEnabled=false;
+            core.NavigationStarting+=(s,e)=>{if(e.IsRedirected||!String.Equals(e.Uri,target,StringComparison.Ordinal)){e.Cancel=true;completed.TrySetResult(null);}};
+            core.NewWindowRequested+=(s,e)=>e.Handled=true;
+            core.PermissionRequested+=(s,e)=>{e.State=CoreWebView2PermissionState.Deny;e.Handled=true;};
+            core.BasicAuthenticationRequested+=(s,e)=>e.Cancel=true;
+            core.DownloadStarting+=(s,e)=>e.Cancel=true;
+            core.ServerCertificateErrorDetected+=(s,e)=>e.Action=CoreWebView2ServerCertificateErrorAction.Cancel;
+            core.ProcessFailed+=(s,e)=>completed.TrySetResult(null);
+            core.AddWebResourceRequestedFilter("*",CoreWebView2WebResourceContext.All,CoreWebView2WebResourceRequestSourceKinds.All);
+            core.WebResourceRequested+=(s,e)=>{
+                if(!String.Equals(e.Request.Uri,target,StringComparison.Ordinal)||e.Request.Method!="GET"){
+                    e.Response=environment.CreateWebResourceResponse(null,403,"Blocked","Content-Type: text/plain");return;
+                }
+                try{
+                    foreach(string header in new[]{"Cookie","Authorization","Referer"})if(e.Request.Headers.Contains(header))e.Request.Headers.RemoveHeader(header);
+                    e.Request.Headers.SetHeader("Cache-Control","no-cache, no-store");
+                }catch{e.Response=environment.CreateWebResourceResponse(null,403,"Blocked","Content-Type: text/plain");completed.TrySetResult(null);}
+            };
+            core.NavigationCompleted+=(s,e)=>{if(!e.IsSuccess)completed.TrySetResult(null);};
+            core.WebResourceResponseReceived+=async (s,e)=>{
+                if(!String.Equals(e.Request.Uri,target,StringComparison.Ordinal)||e.Request.Method!="GET")return;
+                try{
+                    var response=e.Response;
+                    if(response.StatusCode!=200||!response.Headers.Contains("Content-Type")||!String.Equals(response.Headers.GetHeader("Content-Type").Split(';')[0].Trim(),"application/json",StringComparison.OrdinalIgnoreCase)||!response.Headers.Contains("Cache-Control")||response.Headers.GetHeader("Cache-Control").IndexOf("no-store",StringComparison.OrdinalIgnoreCase)<0){completed.TrySetResult(null);return;}
+                    Stream stream=await response.GetContentAsync();
+                    string body=await Task.Run(()=>ReadConnectionBody(stream));
+                    completed.TrySetResult(ParseConnection(body));
+                }catch{completed.TrySetResult(null);}
+            };
+            core.Navigate(target);
+            if(await Task.WhenAny(completed.Task,Task.Delay(12000))!=completed.Task)return null;
+            return CurrentConnectionOrigin(origin,generation)?await completed.Task:null;
+        }catch{return null;}
+        finally {
+            if(connectionProbe==probe){connectionProbe=null;profileCanvas.Controls.Remove(probe);}
+            if(!probe.IsDisposed)probe.Dispose();
+        }
+    }
+    async void TestSelectedConnection() {
+        if(connectionBusy||viewer==null||!session.Visible)return;
+        string expected=String.IsNullOrWhiteSpace(expectedAddress.Text)?null:CanonicalIp(expectedAddress.Text.Trim());
+        if(!String.IsNullOrWhiteSpace(expectedAddress.Text)&&expected==null){connectionStatus.Text="Enter a valid IPv4 or IPv6 reference.";return;}
+        var origin=viewer;int generation=profileGeneration;long epoch=connectionEpoch;
+        connectionBusy=true;testConnection.Enabled=false;connectionStatus.Text="Checking selected profile's current system network...";
+        try {
+            var result=await RunConnectionCheck(origin,Program.Portal+"api/connection");
+            if(epoch==connectionEpoch&&CurrentConnectionOrigin(origin,generation))connectionStatus.Text=DescribeConnection(result,expected);
+        }finally{
+            connectionBusy=false;if(!IsDisposed&&!Disposing)RefreshProfileTabs();
+        }
+    }
+    FlowLayoutPanel ConnectionBar() {
+        var strip=new FlowLayoutPanel{Dock=DockStyle.Top,AutoSize=true,WrapContents=true,BackColor=PanelInk,AccessibleName="Profile connection check"};
+        testConnection=Action("Test Connection",TestSelectedConnection);testConnection.Enabled=false;
+        strip.Controls.AddRange(new Control[]{Copy("Expected IP (comparison only)",Grey),expectedAddress,testConnection,connectionStatus});
+        return strip;
+    }
+    async Task<ConnectionReport> TestLoopbackConnection(WebView2 origin,string body,int status) {
+        var listener=new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback,0);
+        listener.Start();
+        try{
+            int port=((System.Net.IPEndPoint)listener.LocalEndpoint).Port;
+            var requested=Task.Run(()=>{
+                using(var client=listener.AcceptTcpClient()){
+                    client.ReceiveTimeout=6000;client.SendTimeout=6000;
+                    using(var stream=client.GetStream())using(var reader=new StreamReader(stream,System.Text.Encoding.ASCII,false,512,true)){
+                        string first=reader.ReadLine(),line;
+                        int length=first==null?0:first.Length;
+                        do{line=reader.ReadLine();if(line==null)break;length+=line.Length;if(length>8192)throw new InvalidDataException();}while(line.Length>0);
+                        byte[] bytes=System.Text.Encoding.UTF8.GetBytes(body);
+                        string headers="HTTP/1.1 "+status+" "+(status==200?"OK":"Unavailable")+"\r\n"+(status==302?"Location: http://127.0.0.1:"+port+"/denied\r\n":"")+"Content-Type: application/json\r\nCache-Control: no-store\r\nContent-Length: "+bytes.Length+"\r\nConnection: close\r\n\r\n";
+                        byte[] head=System.Text.Encoding.ASCII.GetBytes(headers);
+                        stream.Write(head,0,head.Length);stream.Write(bytes,0,bytes.Length);stream.Flush();
+                        return first=="GET /api/connection HTTP/1.1";
+                    }
+                }
+            });
+            var result=await RunConnectionCheck(origin,"http://127.0.0.1:"+port+"/api/connection");
+            if(await Task.WhenAny(requested,Task.Delay(2000))!=requested||!await requested)throw new InvalidOperationException("No runtime loopback request"); if(status==302){await Task.Delay(150);if(listener.Pending())throw new InvalidOperationException("redirect request was sent");}
+            return result;
+        }finally{listener.Stop();}
+    }
     void ConstructSession()
     {
         var header = new Panel { Dock=DockStyle.Top, Height=50, BackColor=PanelInk };
@@ -869,7 +1033,7 @@ internal sealed class DesktopShell : Form
         closeProfileTabButton=Action("Close tab",CloseProfileTab);
         profileTabPicker.SelectedIndexChanged+=delegate {if(!changingProfileTabs && profileTabPicker.SelectedIndex>=0 && profileTabPicker.SelectedIndex<profileViews.Count)SelectProfileTab(profileViews[profileTabPicker.SelectedIndex]);};
         tabStrip.Controls.AddRange(new Control[]{Copy("Tabs",Grey),profileTabPicker,newProfileTabButton,closeProfileTabButton});
-        session.Controls.AddRange(new Control[]{profileCanvas,PreviewBar(),tabStrip,header,bar});
+        session.Controls.AddRange(new Control[]{profileCanvas,PreviewBar(),ConnectionBar(),tabStrip,header,bar});
         RefreshProfileTabs();
     }
     const string SavedProfilesRoute="dashboard/profiles";
@@ -1383,7 +1547,7 @@ internal sealed class DesktopShell : Form
     }
     void ParkSelectedProfile() {
         if(runningProfileId<=0||profileViews.Count==0)return;
-        InvalidateSiteConsent();profileGeneration++;
+        CancelConnectionCheck();expectedAddress.Clear();InvalidateSiteConsent();profileGeneration++;
         foreach(var view in profileViews)if(!view.IsDisposed)view.Visible=false;
         parkedProfiles.Add(runningProfileId,new RunningProfile{Id=runningProfileId,Selected=viewer,Views=new List<WebView2>(profileViews),BookmarkFolder=bookmarkFolder,Preview=previewMode.SelectedIndex,Rotated=rotatedPreview});
         profileViews.Clear();viewer=null;runningProfileId=0;bookmarkFolder=null;
@@ -1413,7 +1577,7 @@ internal sealed class DesktopShell : Form
     }
     void DisposeProfile()
     {
-        InvalidateSiteConsent();profileGeneration++; openingProfileTab=false; viewer=null;runningProfileId=0;
+        CancelConnectionCheck();expectedAddress.Clear();InvalidateSiteConsent();profileGeneration++; openingProfileTab=false; viewer=null;runningProfileId=0;
         bookmarkFolder=null; if (bookmarksButton!=null) bookmarksButton.Enabled=false;
         foreach(var old in profileViews) {failedProfileViews.Remove(old);profileCanvas.Controls.Remove(old);if(!old.IsDisposed)old.Dispose();}
         profileViews.Clear();RefreshProfileTabs();
@@ -1494,7 +1658,7 @@ internal sealed class DesktopShell : Form
             profileTabPicker.SelectedIndex=profileViews.IndexOf(viewer);
             profileTabPicker.Enabled=profileViews.Count>1 && !openingProfileTab;
             newProfileTabButton.Enabled=viewer!=null && viewer.CoreWebView2!=null && !loadingProfile && !openingProfileTab && CanAddController();
-            closeProfileTabButton.Enabled=viewer!=null && viewer.CoreWebView2!=null && !loadingProfile && !openingProfileTab;
+            closeProfileTabButton.Enabled=viewer!=null && viewer.CoreWebView2!=null && !loadingProfile && !openingProfileTab; if(testConnection!=null)testConnection.Enabled=ManagerReady(viewer)&&!loadingProfile&&!openingProfileTab&&!connectionBusy&&CanAddController();
         } finally {changingProfileTabs=false;}
         RefreshProfileManager();
     }
@@ -1508,7 +1672,7 @@ internal sealed class DesktopShell : Form
     }
     void SelectProfileTab(WebView2 chosen) {
         if(!profileViews.Contains(chosen)||chosen.IsDisposed||chosen.CoreWebView2==null)return;
-        if(viewer!=chosen)InvalidateSiteConsent();viewer=chosen;
+        if(viewer!=chosen){CancelConnectionCheck();InvalidateSiteConsent();}viewer=chosen;
         foreach(var tab in profileViews)if(!tab.IsDisposed)tab.Visible=tab==chosen;
         chosen.BringToFront();address.Text=ProfileTabLabel(chosen);pageInput.Clear();pageInput.ClearUndo();
         SizeProfile();RefreshProfileTabs();chosen.Focus();
@@ -1716,6 +1880,13 @@ internal sealed class DesktopShell : Form
             resumeRunning.PerformClick();
             if(viewer!=privateFirst||concurrent.Visible||!privateFirst.Visible||!parkedProfiles.ContainsKey(103)||ControllerCount()!=2||await privateFirst.CoreWebView2.ExecuteScriptAsync("localStorage.getItem('parallel')==='A'")!="true")throw new InvalidOperationException("profile switch");
             if(!RestoreRunningProfile(103)||viewer!=concurrent||await concurrent.CoreWebView2.ExecuteScriptAsync("localStorage.getItem('parallel')==='B'")!="true")throw new InvalidOperationException("profile restore");
+            step="selected profile connection check";
+            var result=await TestLoopbackConnection(concurrent,"{\"address\":\"203.0.113.5\",\"source\":\"peer\"}",200);
+            if(result==null||result.Address!="203.0.113.5"||!DescribeConnection(result,"203.0.113.5").Contains("matches expected")||connectionProbe!=null||viewer!=concurrent)throw new InvalidOperationException("runtime connection check");
+            if(await TestLoopbackConnection(concurrent,"{\"address\":\"203.0.113.5\",\"source\":\"peer\"}",503)!=null||
+               await TestLoopbackConnection(concurrent,"{\"address\":\"bad\",\"source\":\"peer\"}",200)!=null||
+               await TestLoopbackConnection(concurrent,"{}",302)!=null)throw new InvalidOperationException("invalid connection response");
+            Console.WriteLine("PASS selected WebView2 environment loopback reachability, expected-IP match, error, malformed response and rejected redirect");
             DisposeAllProfiles();
             if(!privateFirst.IsDisposed||!concurrent.IsDisposed||ControllerCount()!=0||profileCanvas.Controls.Count!=0)throw new InvalidOperationException("all local profiles stop");
             Console.WriteLine("PASS simultaneous independent local WebView2 profiles, native switch, restore and account cleanup");
@@ -1925,7 +2096,7 @@ internal sealed class DesktopShell : Form
                 }
             }
         }
-        if (!Admission(0,0)||Admission(1,0)||!Admission(13,1024UL*1024*1024)||Admission(64,UInt64.MaxValue))return false; if (!DesktopPreferences.SelfTest() || !BookmarkAllowed("https://example.org/path") || BookmarkAllowed("https://example.org/path?token=x") || BookmarkAllowed("https://user@example.org/") || BookmarkAllowed("about:blank") || BookmarkAllowed("file:///x") || BookmarkAllowed("https://example.org/#secret")) return false;
+        if(CanonicalIp("1")!=null||CanonicalIp("127.1")!=null||CanonicalIp("fe80::1%3")!=null||ParseConnection("{\"address\":null,\"source\":\"unavailable\"}")==null||ParseConnection("{\"address\":\"garbage\",\"source\":\"peer\"}")!=null||ParseConnection("{\"address\":\"203.0.113.7\",\"source\":\"peer\",\"unexpected\":1}")!=null)return false; if (!Admission(0,0)||Admission(1,0)||!Admission(13,1024UL*1024*1024)||Admission(64,UInt64.MaxValue))return false; if (!DesktopPreferences.SelfTest() || !BookmarkAllowed("https://example.org/path") || BookmarkAllowed("https://example.org/path?token=x") || BookmarkAllowed("https://user@example.org/") || BookmarkAllowed("about:blank") || BookmarkAllowed("file:///x") || BookmarkAllowed("https://example.org/#secret")) return false;
         using (var shell=new DesktopShell(true)) {
             if (!shell.tabs.ContainsKey("Team") || shell.tabs["Team"].Enabled ||
                 shell.tabs["Team"].Parent!=shell.rail || !shell.tabs["Team"].TabStop) return false;

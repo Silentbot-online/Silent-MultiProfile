@@ -58,6 +58,19 @@ function launcherGuide(){
     <div class="smp-setup-buttons">${nativeBrowsers.map(name=>publisherGuideButton(name,'Windows')).join('')}</div>
     ${desktopPortal()?'':'<p>Save your edits first. On the Downloads page, review the unsigned Windows preview before installing. Keep Windows protections enabled.</p>'}`];
 }
+function profileAppGuide(){
+  return ['Open this profile in the installed app',`<p>Your saved profile is available in your account. The website cannot launch an isolated local browser or monitor its live page. Open Silent MultiProfile on your device, sign in, and press Play in Profiles. On Windows, choose This app. Your dashboard remains open here.</p><a href="/downloads" class="btn">App downloads and setup</a>`];
+}
+function connectionGuide(){
+  return ['Connection &amp; device',`<p>Compare the address reported by this portal in Devices / IP check. A saved expected IP does not change routing. A native profile may have its own connection test when supported.</p><a href="/dashboard/devices#network" class="btn">Open IP check</a>`];
+}
+async function workspaceDownloadsGuide(trigger){
+  showPortalGuide(trigger,['Downloads & updates','<section id="workspace-downloads" aria-live="polite">Checking release files…</section>']);
+  const slot=portalGuide?.panel.querySelector('#workspace-downloads');
+  if(!slot)return;
+  try{const release=await api('/api/releases');if(slot.isConnected)slot.innerHTML=downloadPanel(release);}
+  catch{if(slot.isConnected)slot.textContent='Unable to check downloads right now. Use Back and try again.';}
+}
 function workspaceGuide(){
   // A guide can be opened over an edit. Never turn the guide into a way to discard it.
   const editing=!!document.querySelector('#editor form, #mp-import-form, #team-invite:not([hidden]), #team-join:not([hidden]), #team-code:not([hidden]), #preset-panel:not([hidden]), .mfa-enrollment, .mfa-form, #net-confirm:not([hidden]), .shell .confirm, #prefs-revert:enabled')
@@ -103,7 +116,7 @@ function bindPortalGuides(){
   document.addEventListener('click',event=>{
     const trigger=event.target.closest('button');
     if(!trigger||!trigger.closest('.shell')||trigger.closest('#editor')||!root.querySelector('#editor form'))return;
-    if(!trigger.matches('[data-op], #pt-import, [data-pt-bulk="apply"], [data-open-profile]'))return;
+    if(!trigger.matches('[data-op], #pt-import, [data-pt-bulk="apply"], [data-open-profile], [data-profile-web]'))return;
     event.preventDefault();
     event.stopPropagation();
     showPortalGuide(trigger,['Finish editing first','<p>Return to your draft and save or cancel it before starting another action.</p>']);
@@ -121,6 +134,9 @@ function bindPortalGuides(){
       if(button.dataset.installGuide){
         showPortalGuide(button,publisherGuide(button.dataset.installGuide,button.dataset.platform));
         return;
+      }
+      if(event.isTrusted&&me&&button.dataset.profileWeb&&root.contains(button)){
+        showPortalGuide(button,profileAppGuide());return;
       }
       if(!event.isTrusted||!desktopPortal())return;
       if(button.dataset.openProfile&&root.contains(button)){
@@ -146,6 +162,9 @@ function bindPortalGuides(){
       if((portalGuide||link.closest('.auth-panel,.shell'))&&['/privacy','/terms','/contact','/about'].includes(url.pathname)){
         event.preventDefault();showPortalGuide(link,publicInfo(url.pathname));return;
       }
+      if(me&&url.pathname==='/start'&&(portalGuide||link.closest('.shell'))){
+        event.preventDefault();showPortalGuide(link,connectionGuide());return;
+      }
       if(url.pathname==='/downloads'&&(url.hash==='#launcher'||url.hash==='#emulators'||editing)){
         event.preventDefault();
         showPortalGuide(link,url.hash==='#emulators'?
@@ -153,12 +172,15 @@ function bindPortalGuides(){
         return;
       }
     }
+    if(me&&here&&!home&&url.pathname==='/downloads'&&(portalGuide||link.closest('.shell'))){
+      event.preventDefault();void workspaceDownloadsGuide(link);return;
+    }
     if(editing&&(home||!here||!portalGuide)){
       event.preventDefault();
       showPortalGuide(link,['Finish editing first','<p>Save or cancel your changes before leaving the profile editor. Use Back to return to your draft.</p>']);
       return;
     }
-    if(desktopPortal()&&!here){
+    if((desktopPortal()||me&&(portalGuide||link.closest('.shell')))&&!here){
       event.preventDefault();
       showPortalGuide(link,['External destination','<p>This link is outside the workspace. Use the following address on the intended device.</p><p><code>'+esc(url.href)+'</code></p>']);
     }
@@ -266,7 +288,7 @@ function render(){
   const activeNav=root.querySelector('.nav [aria-current]');
   if(activeNav&&activeNav.parentElement.scrollWidth>activeNav.parentElement.clientWidth)activeNav.parentElement.scrollLeft=activeNav.offsetLeft-18;
   if(view==='browsers')bindCatalog();
-  if(view==='profiles'||view==='overview')bindProfileTable();
+  if(view==='profiles')bindProfileTable();
 }
 function refreshRows(confirmation=''){
   confirmAction=confirmation;

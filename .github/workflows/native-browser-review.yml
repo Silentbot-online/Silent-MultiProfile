@@ -1,7 +1,7 @@
 name: Native browser review (no release)
 on:
   push:
-    branches: ['review/native-browser-workflows-20261223','review/native-multiprofile-20261223']
+    branches: ['review/native-browser-workflows-20261223','review/native-multiprofile-20261223','review/dashboard-connection-20261223']
   workflow_dispatch:
 permissions:
   contents: read

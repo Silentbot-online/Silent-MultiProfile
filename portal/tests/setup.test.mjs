@@ -117,7 +117,7 @@ test('Android and iOS use the correct store IDs and Safari uses Apple software u
 test('portal links keep one window and desktop guides only expose supported installation choices',()=>{
   assert.doesNotMatch(bundle,/target=["']_blank|window\.open\s*\(/);
   const p='({id:12,name:"Alpha",homepage:"https://example.org/"})';
-  assert.match(view('openLink('+p+')'),/href="https:\/\/example.org\/" rel="noopener noreferrer" data-profile-home/);
+  assert.match(view('openLink('+p+')'),/data-profile-web="12"/);assert.doesNotMatch(view('openLink('+p+')'),/href=|https:\/\//);
   const desktop=code=>view("globalThis.window={__SMP_DESKTOP__:true};location.origin='https://multiprofile.silentbot.online';"+code);
   assert.match(desktop('openLink('+p+')'),/data-open-profile="12"/);
   assert.doesNotMatch(desktop('openLink('+p+')'),/href=|https:\/\//);

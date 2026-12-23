@@ -64,7 +64,12 @@ test('actual HTTP app serves assets, never leaks backend and validates requests'
     for(const route of ['/login','/register','/forgot','/resend','/forgot-password','/reset-password','/verify-email','/resend-verification','/login/','/dashboard/devices','/dashboard/profiles','/dashboard/account','/dashboard/admin','/dashboard/activity','/dashboard/settings','/privacy','/terms','/about','/contact']){r=await fetch(url+route);assert.equal(r.status,200);assert.match(r.headers.get('content-type'),/text\/html/);}
     r=await fetch(url+'/style.css');assert.equal(r.status,200);assert.match(r.headers.get('content-type'),/text\/css/);
     r=await fetch(url+'/app.js');assert.equal(r.status,200);assert.match(r.headers.get('content-type'),/javascript/);
-    r=await fetch(url+'/dashboard');assert.equal(r.status,200);assert.match(r.headers.get('content-type'),/text\/html/);
+    for(const path of ['/dashboard','/dashboard/profiles','/dashboard/devices','/dashboard/settings','/dashboard/account','/dashboard/team','/dashboard/browsers','/dashboard/activity']){
+      r=await fetch(url+path);assert.equal(r.status,200);assert.match(r.headers.get('content-type'),/text\/html/);
+      assert.equal(r.headers.get('cache-control'),'no-store');
+      const html=await r.text();assert.match(html,/id="root".*Opening your workspace/);
+      assert.doesNotMatch(html,/<div class="public-site"|landing-hero/);assert.match(html,/app\.js/);
+    }
     for(const path of ['/downloads','/dashboard/browsers']){r=await fetch(url+path);assert.equal(r.status,200);assert.match(await r.text(),/app\.js/);}
     const catalogue=await (await fetch(url+'/api/releases')).json();
     assert.equal(catalogue.version,'1.1.0');

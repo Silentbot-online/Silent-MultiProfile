@@ -28,7 +28,7 @@ function svg(id){return `<svg viewBox="0 0 24 24" width="20" height="20" fill="n
 const localTime=t=>t?new Date(t).toLocaleString(undefined,{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}):'Not recorded';
 const sessionHere=()=>devices.find(d=>d.current);
 const profileFor=d=>profiles.find(p=>Number(p.id)===d?.profileId);
-const brandLink=`<a class="brand" href="/" aria-label="Silent MultiProfile home"><img class="brand-mark" src="/logo.svg" width="38" height="38" alt=""><span>Silent MultiProfile<small>WORKSPACE PORTAL</small></span></a>`;
+const brandLink=`<a class="brand" href="/dashboard" aria-label="Silent MultiProfile dashboard"><img class="brand-mark" src="/logo.svg" width="38" height="38" alt=""><span>Silent MultiProfile<small>WORKSPACE PORTAL</small></span></a>`;
 function linkTo(id,label=sections[id]){
   return `<a href="${route(id)}" data-nav="${id}" ${view===id?'aria-current="page"':''}>${svg(id)}<span>${esc(label)}</span></a>`;
 }
@@ -136,11 +136,17 @@ async function openDesktopProfile(id,embedded=false){
   }catch(ex){failure(ex);}
   finally{pending=false;}
 }
+function webProfileButton(p,compact=false){
+  const id=Number(p?.id);
+  if(!Number.isSafeInteger(id)||id<1||!profileHome(p.homepage))return '';
+  const label='Open profile in installed app';
+  return `<button type="button" class="${compact?'pt-play':'btn launch'}" data-profile-web="${id}" aria-label="${label}: ${esc(p.name)}" title="${label}">${compact?svg('right'):label+' '+svg('open')}</button>`;
+}
 function openLink(p){
   if(!p)return '';
   if(desktopPortal())return desktopProfileButton(p,false,preferEmbedded());
-  const href=profileHome(p.homepage),label=p.homepage?'Open homepage':'Open start page';
-  return href?`<a class="btn launch" href="${esc(href)}" rel="noopener noreferrer" data-profile-home aria-label="${label} for ${esc(p.name)}">${label} ${svg('open')}</a>`:'';
+
+  return webProfileButton(p);
 }
 const button=(op,label,id='',cls='ghost')=>`<button type="button" class="btn ${cls}" data-op="${op}" data-id="${esc(id)}">${label}</button>`;
 function confirmButton(op,id,label,question){

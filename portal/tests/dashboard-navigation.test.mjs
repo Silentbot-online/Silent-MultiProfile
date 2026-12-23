@@ -22,7 +22,7 @@ test('the signed-in menu has one current page, safe identity text and role-speci
     const menu=render("view='devices';sidebar()",{role});
     assert.equal((menu.match(/aria-current="page"/g)||[]).length,1);
     assert.match(menu,/data-nav="devices" aria-current="page"/);
-    assert.match(menu,/href="#workspace-title"/);
+    assert.match(menu,/href="#workspace-title"/); assert.match(menu,/class="brand" href="\/dashboard"/); assert.doesNotMatch(menu,/href="\/"/);
     assert.match(menu,/&lt;Team&gt;/);
     assert.doesNotMatch(menu,/<Team>|<private>/);
     assert.equal(menu.includes('href="/dashboard/admin"'),role==='admin');
@@ -48,7 +48,7 @@ test('overview IP shortcut uses the current saved profile and ignores stale devi
   const html=render(devices+`profiles=[{id:24,name:'<North>',browser:'Edge',os:'Windows',device_type:'desktop',
     homepage:'',notes:'',created_at:'2026-12-22',updated_at:'2026-12-22'}];overview()`);
   assert.match(html,/class="db-network" href="\/dashboard\/devices\?profiles=24#network"/);
-  assert.match(html,/P-0024 · Edge · Windows/);
+  assert.match(html,/P-0024 · Edge · Windows/); assert.match(html,/Running browser profiles/);assert.doesNotMatch(html,/id="profile-table-panel"/);assert.match(html,/Workspace setup/);
   assert.match(html,/&lt;North&gt;/);
   assert.doesNotMatch(html,/<North>/);
 });

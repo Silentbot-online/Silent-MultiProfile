@@ -232,7 +232,7 @@ function requestProfileDeletion(btn,id){
 function profileLaunchTarget(p){
   if(archiveMode)return 'Archived';
   if(!profileHome(p.homepage))return 'Edit homepage';
-  if(!desktopPortal())return 'Current browser';
+  if(!desktopPortal())return 'Installed app required';
   const selected=preferEmbedded()?'':selectedBrowser(p);
   return selected?selected+' in separate window':'Edge WebView2 in app';
 }
@@ -242,7 +242,7 @@ function profileLaunchPanel(){
   const title=desktop?'Browser workspace':'Choose your browser workspace';
   const hint=native?'Choose a launch mode, then press Play on a saved profile.':desktop?
     'Play opens a separate local profile in the built-in Edge WebView2 runtime.':
-    'Manage profiles here, then start an isolated browser in the installed application. Web Play opens the saved homepage in this browser.';
+    'Manage profiles here. Web Play shows the installed-app handoff without replacing your signed-in workspace.';
   return '<section class="pt-launch-panel" aria-labelledby="pt-launch-title"><div><p class="pt-launch-kicker">Profile launcher</p><h3 id="pt-launch-title">'+title+'</h3><p>'+hint+'</p></div>'+
     '<div class="pt-launch-links"><a href="/dashboard/browsers">Browser setup</a>'+
     (desktop?'':'<a href="/downloads">Windows &amp; Android downloads</a>')+'</div></section>';
@@ -250,9 +250,8 @@ function profileLaunchPanel(){
 function profileRecord(p){
   const id=Number(p.id);
   const selected=!archiveMode&&sessionHere()?.profileId===id;
-  const href=profileHome(p.homepage),openLabel=p.homepage?'Open homepage':'Open start page';
-  const launch=!archiveMode&&desktopPortal()?desktopProfileButton(p,true,preferEmbedded()):!archiveMode&&href?
-    `<a class="pt-play" href="${esc(href)}" rel="noopener noreferrer" data-profile-home aria-label="${openLabel} for ${esc(p.name)}" title="${openLabel} in this window"><svg viewBox="0 0 20 20" width="19" height="19" fill="currentColor" aria-hidden="true"><path d="M5 3.5a1 1 0 0 1 1.5-.86l10.5 6.5a1 1 0 0 1 0 1.72l-10.5 6.5a1 1 0 0 1-1.5-.86Z"/></svg></a>`:
+  const href=profileHome(p.homepage);
+  const launch=!archiveMode&&desktopPortal()?desktopProfileButton(p,true,preferEmbedded()):!archiveMode&&href? webProfileButton(p,true):
     `<span class="pt-device" title="${archiveMode?'Archived profile':'Edit this invalid homepage to launch'}">${svg(deviceTypes.includes(p.device_type)?p.device_type:'computer')}</span>`;
   return `<tr class="${selected?'pt-pinned':''}">
     <td class="pt-mark"><input type="checkbox" value="${id}" data-pt-pick aria-label="Include ${esc(p.name)} in bulk actions" ${profileTableState.checked.has(id)?'checked':profileTableState.checked.size>=profileSelectionLimit?'disabled':''}></td>
@@ -379,7 +378,7 @@ function profileList(){
       ${profileTools&&!archiveMode?`<label class="only-pins"><input type="checkbox" id="only-pins" ${onlyPinned?'checked':''}>Pinned only</label>`:''}
       <button type="button" data-pt-bulk="reset">Clear filters</button>
     </div>${tagShelf()}<div id="profile-list">${profileRows()}</div>
-    <div class="pt-help">Without a homepage, Play opens <a href="/start">Connection &amp; device</a>. Pin keeps favorites first across devices. Select assigns this session. ${nativeLauncher()?'Play uses the opening mode above. Choose Setup for both options. Private mode and screen previews use the app view.':desktopPortal()?'Open in app uses Edge WebView2. To use the selected browser, run Repair or update with the latest 1.1.0 setup.':'Play opens its homepage in this window. Use Back to return. For a separate local browser folder, use the <a href="/downloads">Windows launcher</a>.'}</div></div>`;
+    <div class="pt-help">Without a homepage, native Play opens the Connection &amp; device start page inside the profile browser. Pin keeps favorites first across devices. Select assigns this session. ${nativeLauncher()?'Play uses the opening mode above. Choose Setup for both options. Private mode and screen previews use the app view.':desktopPortal()?'Open in app uses Edge WebView2. To use the selected browser, run Repair or update with the latest 1.1.0 setup.':'Play shows how to open the installed app; the web dashboard stays signed in. <a href="/downloads">Windows and Android setup</a>.'}</div></div>`;
 }
 async function applyProfileSelection(panel){
   if(pending||!profileTableState.confirm)return;

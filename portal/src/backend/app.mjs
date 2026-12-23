@@ -329,6 +329,15 @@ function startDocument(content){
     .replace(/<link\b[^>]*(?:rel="canonical"|href="https?:\/\/)[^>]*>|<meta property="og:[^>]*>|<script type="application\/ld\+json">[\s\S]*?<\/script>/gi,'')
     .replace(/<main\b[^>]*>[\s\S]*?<\/main>/i,'<main><noscript>Enable JavaScript to check this browser and connection.</noscript></main>');
 }
+function dashboardDocument(content){
+  return content.toString('utf8')
+    .replace(/<title>[^<]*<\/title>/i,'<title>Workspace | Silent MultiProfile</title>')
+    .replace(/<meta name="robots"[^>]*>/i,'<meta name="robots" content="noindex, nofollow">')
+    .replace(/<body\b([^>]*)>([\s\S]*?)<\/body>/i,(_,attributes,body)=>{
+      const scripts=body.match(/<script\b[^>]*\bsrc=["'][^"']+["'][^>]*>\s*<\/script>/gi)||[];
+      return '<body'+attributes+'><div id="root"><main class="loading" role="status">Opening your workspace…<noscript>Enable JavaScript to open your workspace.</noscript></main></div>'+scripts.join('')+'</body>';
+    });
+}
 async function staticPage(req,res,p){
   if(req.method!=='GET'&&req.method!=='HEAD')return response(res,405,{error:'Method not allowed'});
   if(p.startsWith('/downloads/')&&p!=='/downloads/')return sendDownload(req,res,p);
@@ -350,7 +359,7 @@ async function staticPage(req,res,p){
     content=companyDocument(route,content);
     res.setHeader('Link','<https://multiprofile.silentbot.online'+route+'.md>; rel="alternate"; type="text/markdown"');
   }
-  const start=route==='/start';
+  const start=route==='/start', dashboard=route==='/dashboard'||route.startsWith('/dashboard/'); if(dashboard)content=dashboardDocument(content);
   if(start){
     content=startDocument(content);
     res.setHeader('Permissions-Policy','camera=(), microphone=(), geolocation=()');
@@ -360,7 +369,7 @@ async function staticPage(req,res,p){
     'X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer',
     'X-Frame-Options':'DENY',...(pages.has(route)&&!['/','/about','/contact','/privacy','/terms','/downloads'].includes(route)?{'X-Robots-Tag':'noindex, nofollow'}:{}),
     'Content-Security-Policy':"default-src 'self'; script-src 'self'; "+styles+"; connect-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'",
-    'Cache-Control':start?'no-store':actualFile.endsWith('index.html')?'no-cache':'public, max-age=300'});
+    'Cache-Control':start||dashboard?'no-store':actualFile.endsWith('index.html')?'no-cache':'public, max-age=300'});
   if(req.method==='HEAD')res.end();else res.end(content);
 }
 export async function handleRequest(req,res){
