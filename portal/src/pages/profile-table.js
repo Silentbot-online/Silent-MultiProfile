@@ -228,6 +228,25 @@ function requestProfileDeletion(btn,id){
   };
   input.focus();
 }
+// Saved preferences do not imply that a runtime is installed.
+function profileLaunchTarget(p){
+  if(archiveMode)return 'Archived';
+  if(!profileHome(p.homepage))return 'Edit homepage';
+  if(!desktopPortal())return 'Current browser';
+  const selected=preferEmbedded()?'':selectedBrowser(p);
+  return selected?selected+' in separate window':'Edge WebView2 in app';
+}
+function profileLaunchPanel(){
+  if(archiveMode)return '';
+  const desktop=desktopPortal(),native=nativeLauncher();
+  const title=desktop?'Browser workspace':'Choose your browser workspace';
+  const hint=native?'Choose a launch mode, then press Play on a saved profile.':desktop?
+    'Play opens a separate local profile in the built-in Edge WebView2 runtime.':
+    'Manage profiles here, then start an isolated browser in the installed application. Web Play opens the saved homepage in this browser.';
+  return '<section class="pt-launch-panel" aria-labelledby="pt-launch-title"><div><p class="pt-launch-kicker">Profile launcher</p><h3 id="pt-launch-title">'+title+'</h3><p>'+hint+'</p></div>'+
+    '<div class="pt-launch-links"><a href="/dashboard/browsers">Browser setup</a>'+
+    (desktop?'':'<a href="/downloads">Windows &amp; Android downloads</a>')+'</div></section>';
+}
 function profileRecord(p){
   const id=Number(p.id);
   const selected=!archiveMode&&sessionHere()?.profileId===id;
@@ -240,6 +259,7 @@ function profileRecord(p){
     <td class="pt-name"><div>${launch}<div><strong>${esc(p.name)}</strong>${selected?'<span class="pt-current">Selected here</span>':''}
       <div class="pt-meta"><span>${profileID(id)}</span>${href==='/start'?' · Connection &amp; device':href?' · '+esc(new URL(href).host):''}</div>
       ${!archiveMode?`<a class="pt-check-link" aria-label="Check connection for ${esc(p.name)}" href="/dashboard/devices?profiles=${id}#network">Check IP</a>`:''}
+      ${!archiveMode?'<div class="pt-launch-target"><span>Play:</span> '+esc(profileLaunchTarget(p))+'</div>':''}
       ${profileChips(p.notes)} 
       ${p.notes?`<details class="pt-notes"><summary>Notes</summary><p>${esc(p.notes)}</p></details>`:''}</div></div></td>
     <td class="pt-config"><div>${svg(deviceTypes.includes(p.device_type)?p.device_type:'computer')}<div><strong>${esc(p.browser||'Unspecified browser')}</strong><div class="pt-meta">${esc([prettyOS(p.os),p.device_type].filter(Boolean).join(' · '))}</div></div></div></td>
@@ -337,6 +357,7 @@ function profileList(){
   const sort=state.sort+':'+(state.descending?'down':'up');
   return `<div class="section pt-title"><h2>${archiveMode?'Archived':'Saved'} profiles</h2></div>${typeof reviewPanel==='function'?reviewPanel():''}<div id="editor"></div>
     <div class="pt-panel" id="profile-table-panel">
+    ${profileLaunchPanel()}
     ${nativeLauncher()&&!archiveMode?`<div class="smp-destination"><label for="open-mode">Open profiles in</label>
       <select class="field" id="open-mode"><option value="embedded" ${preferEmbedded()?'selected':''}>This app · WebView2</option><option value="installed" ${preferEmbedded()?'':'selected'}>Selected browser · separate window</option></select></div>`:''}
     <div class="pt-tools" role="group" aria-label="Profile creation and search">

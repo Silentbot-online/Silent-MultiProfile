@@ -1,9 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="online.silentbot.multiprofile"
-    android:versionCode="10102" android:versionName="1.1.0">
+    android:versionCode="10105" android:versionName="1.1.0">
     <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="36" />
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <queries>
         <intent>
             <action android:name="android.intent.action.OPEN_DOCUMENT" />
@@ -23,8 +24,20 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
-        <activity android:name=".PreviewActivity" android:exported="false"
-            android:process=":preview" android:excludeFromRecents="true"
+        <activity android:name=".PreviewActivity$Profile1" android:exported="false"
+            android:process=":local_profile_1" android:excludeFromRecents="true"
+            android:configChanges="orientation|screenSize|smallestScreenSize|keyboardHidden"
+            android:windowSoftInputMode="adjustResize" />
+        <activity android:name=".PreviewActivity$Profile2" android:exported="false"
+            android:process=":local_profile_2" android:excludeFromRecents="true"
+            android:configChanges="orientation|screenSize|smallestScreenSize|keyboardHidden"
+            android:windowSoftInputMode="adjustResize" />
+        <activity android:name=".PreviewActivity$Profile3" android:exported="false"
+            android:process=":local_profile_3" android:excludeFromRecents="true"
+            android:configChanges="orientation|screenSize|smallestScreenSize|keyboardHidden"
+            android:windowSoftInputMode="adjustResize" />
+        <activity android:name=".PreviewActivity$Profile4" android:exported="false"
+            android:process=":local_profile_4" android:excludeFromRecents="true"
             android:configChanges="orientation|screenSize|smallestScreenSize|keyboardHidden"
             android:windowSoftInputMode="adjustResize" />
     </application>

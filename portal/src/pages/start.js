@@ -63,6 +63,7 @@ function showStart(){
       <output id="start-diff" for="start-target"></output>
       <p>Rotation changes the comparison target only. Use Rotate in the Windows preview to resize the web page.</p>
     </details>
+    ${recorderPanel()}
     <aside><div><h2>Choose what opens next time</h2>
     <p>In Profiles, edit the homepage to open your own URL. Clear it to return here on launch.</p></div>
     <a href="/dashboard/profiles">Manage profiles ${svg('right')}</a></aside>
@@ -76,9 +77,15 @@ function showStart(){
     turn.setAttribute('aria-pressed',String(rotated));
     field('diff').textContent=compareScreen(Number(target.value),rotated,window.innerWidth,window.innerHeight);
   };
-  target.onchange=()=>{rotated=false;updateSize();};
-  turn.onclick=()=>{rotated=!rotated;updateSize();};
-  field('reset').onclick=()=>{target.value='1';rotated=false;updateSize();};
+  const recorder=bindPreviewRecorder(main,{
+    read:()=>({target:Number(target.value),rotated}),
+    apply:state=>{target.value=String(state.target);rotated=state.rotated;updateSize();},
+    lock:locked=>{target.disabled=turn.disabled=field('reset').disabled=locked;},
+    show:()=>{target.closest('details').open=true;}
+  });
+  target.onchange=()=>{rotated=false;updateSize();recorder.capture();};
+  turn.onclick=()=>{rotated=!rotated;updateSize();recorder.capture();};
+  field('reset').onclick=()=>{target.value='1';rotated=false;updateSize();recorder.capture();};
   updateSize();window.addEventListener('resize',updateSize);
   const ip=field('ip'),status=field('checked'),copy=field('copy'),refresh=field('refresh'),mask=field('mask');
   const messages={

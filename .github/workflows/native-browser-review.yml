@@ -1,0 +1,160 @@
+name: Native browser review (no release)
+on:
+  push:
+    branches: ['review/native-browser-workflows-20261223']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  portal:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: portal
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22.24.0'
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Clean install, build and regression tests
+        run: |
+          npm ci --ignore-scripts --no-fund
+          npm run check
+          node release-tools/check-views.mjs
+          npm audit --omit=dev --audit-level=high
+      - name: Real Chrome account, profile and responsive layout checks on disposable MySQL
+        env:
+          PORTAL_RUNNER_TYPE: ${{ runner.environment }}
+          SMP_BROWSER_MYSQL: '1'
+        run: |
+          python3 -m pip install playwright==1.59.0
+          sudo systemctl start mysql.service
+          node release-tools/browser-ci.mjs
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: portal/windows
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Build existing Windows companion from review source
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          & ./build.ps1
+      - name: Exercise real WebView2 profile storage and reopen
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $app = (Resolve-Path './dist/Silent-MultiProfile-Windows.exe').Path
+          $out = Join-Path $env:RUNNER_TEMP 'profile-test.txt'
+          $err = Join-Path $env:RUNNER_TEMP 'profile-errors.txt'
+          $p = Start-Process -FilePath $app -ArgumentList '--test-profile-storage' -RedirectStandardOutput $out -RedirectStandardError $err -PassThru
+          if (!$p.WaitForExit(180000)) { $p.Kill(); throw 'WebView2 storage test timed out' }
+          Get-Content -LiteralPath $out
+          if (Test-Path -LiteralPath $err) { Get-Content -LiteralPath $err }
+          if ($p.ExitCode -ne 0) { throw "Profile storage verification failed: $($p.ExitCode)" }
+      - name: Build candidate installer and verify upgrade, repair and uninstall
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $launcher = (Resolve-Path './dist/Silent-MultiProfile-Windows.exe').Path
+          & ./setup/build.ps1 -LauncherPath $launcher -OutputDirectory (Join-Path $PWD 'dist')
+          $setup = (Resolve-Path './dist/Silent-MultiProfile-Setup-1.1.0.exe').Path
+          $baseline = (Resolve-Path '../downloads/Silent-MultiProfile-Setup-1.1.0.exe').Path
+          $hash = (Get-FileHash -LiteralPath $launcher).Hash
+          & ./setup/ci-install.ps1 -Installer $setup -PreviousInstaller $baseline -ExpectedLauncherHash $hash -ExpectedPreviousInstallerHash '5D7FDBA38453F16F7A2950CAF8785046B0A53214E8EBC503791903E8B52B7347'
+  android:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: portal/android
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Build unsigned review APK and run platform and slot assertions
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $sdk = $env:ANDROID_HOME
+          if (!$sdk) { $sdk = $env:ANDROID_SDK_ROOT }
+          if (!$sdk -or !(Test-Path -LiteralPath $sdk -PathType Container)) { throw 'Android SDK missing' }
+          $platform = Join-Path $sdk 'platforms/android-36.1/android.jar'
+          $tools = Join-Path $sdk 'build-tools/36.0.0/aapt2.exe'
+          if (!(Test-Path -LiteralPath $platform) -or !(Test-Path -LiteralPath $tools)) {
+            $manager = Get-Command sdkmanager.bat -ErrorAction SilentlyContinue
+            if (!$manager) {
+              $path = Join-Path $sdk 'cmdline-tools/latest/bin/sdkmanager.bat'
+              if (!(Test-Path -LiteralPath $path)) { throw 'Android SDK manager missing' }
+              & $path --install 'platforms;android-36.1' 'build-tools;36.0.0'
+            } else { & $manager.Source --install 'platforms;android-36.1' 'build-tools;36.0.0' }
+            if ($LASTEXITCODE -ne 0) { throw 'SDK installation did not complete' }
+          }
+          & ./build.ps1 -Sdk $sdk -Jdk $env:JAVA_HOME
+          # No artifact upload, distribution, signing key or release mutation.
+
+  android-isolation-emulator:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          ref: 020db89c0eba4c647ff32125c39784b233864b2b
+          path: baseline
+          sparse-checkout: |
+            portal/android
+            portal/public
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Build and execute QA-only signed upgrade and four slot fixture
+        shell: bash
+        run: |
+          set -euo pipefail
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
+          sudo apt-get -qq update
+          sudo apt-get -qq install -y libpulse0 libxkbcommon-x11-0 libxcb-cursor0 libnss3 libxcomposite1 libxcursor1 libxi6 libxtst6 libxrandr2 libgl1 libegl1
+          image='system-images;android-35;google_apis;x86_64'
+          sdkmanager --install 'platform-tools' 'emulator' 'platforms;android-36.1' 'build-tools;36.0.0' "$image"
+          export ANDROID_AVD_HOME="$HOME/.android/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          test -s "$ANDROID_HOME/system-images/android-35/google_apis/x86_64/system.img"
+          echo no | avdmanager create avd --force -n silent-qa -k "$image" -d pixel_6
+          avdmanager list avd
+          test -s "$ANDROID_AVD_HOME/silent-qa.ini"
+          emulator -list-avds | grep -Fx 'silent-qa'
+          sudo chown "$(id -un)" /dev/kvm
+          emulator -accel-check
+          adb start-server
+          emulator -avd silent-qa -port 5554 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader -memory 3072 -no-metrics -feature -Vulkan > "$RUNNER_TEMP/silent-emulator.log" 2>&1 &
+          pid=$!
+          trap 'tail -12 "$RUNNER_TEMP/silent-emulator.log"; adb emu kill || true' EXIT
+          for i in {1..105}; do
+            kill -0 "$pid" || exit 1
+            if timeout 6 adb shell getprop sys.boot_completed 2>/dev/null | grep -q 1; then break; fi
+            sleep 3
+          done
+          adb shell getprop sys.boot_completed | grep -q 1
+          adb shell wm dismiss-keyguard
+          python3 portal/android/qa/profile_emulator_qa.py --baseline baseline/portal/android
+          # Test-only app, ephemeral test signer, synthetic HTTPS fixtures, no production upload.

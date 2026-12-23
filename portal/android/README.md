@@ -1,6 +1,6 @@
 # Silent MultiProfile for Android 1.1.0
 
-**Android preview.** The Android package is `online.silentbot.multiprofile`. This build keeps version name 1.1.0 and uses version code 10102, up from 10101. It targets API 36 with a minimum of API 28 (Android 9). A current Android System WebView and an Internet connection are required. The APK requests only the Internet permission.
+**Unsigned Android review candidate.** The Android package is `online.silentbot.multiprofile`. This build keeps version name 1.1.0 and uses version code 10105, up from review 10104 and published 10102. It targets API 36 with a minimum of API 28 (Android 9). A current Android System WebView and an Internet connection are required. The APK requests Internet and opt-in Android notification permissions. No camera, microphone, location, contacts or broad storage access.
 
 ## Local build
 
@@ -28,13 +28,13 @@ The app requires the official HTTPS workspace and the original page to remain op
 
 ### External previews
 
-Tap a profile homepage directly to preview an external HTTPS site. The preview has its own process and WebView data directory separate from the portal. **All external previews share the same preview storage on this device.** Closing a preview returns to the workspace and does not erase that storage. This feature does not emulate a device or launch the selected desktop browser.
+Tap a saved profile homepage, then explicitly choose one of four persistent device-only local browsing slots. Each slot runs in a distinct non-exported Android process with a distinct WebView data/cache directory suffix, configured before any WebView operation. Cookies and local storage are separated by the Android WebView platform; no shared fallback is used. Close returns to the portal; select the same slot to reuse its data. Local slot selection is not linked to a server profile ID or portal account, and is not synced across devices. Treat each local slot as belonging to a single person on that Android user; use separate Android users for shared devices. Existing shared preview data is not migrated or deleted. This feature does not emulate devices or launch another browser. Runtime cookie/cache/localStorage isolation and persistence must be tested on a real device before release.
 
 The app blocks cleartext traffic, credentials in URLs, unverified TLS connections, non-standard ports, file and content URLs, new windows, external downloads and permission requests. On Android 10 or newer you can confirm an APK update from the official portal to save it in Downloads. Installation is a separate user action. There is no native JavaScript bridge. Automatic external redirects are blocked in the workspace. Save a profile first, then tap its homepage directly. Use Back to navigate the current view, Close to leave a preview, and Reload to retry a page.
 
-## Published package
+## Previous published package (unchanged)
 
-Decode `release.apk.b64` as Base64 to obtain the signed APK. Check SHA256SUMS before installing. The SHA-256 fingerprint of the Android signing certificate is `a6a2ed279e6e2d58902dd58d8f50f14f4997623fd812e4a865f619176813eb15`. The private key is stored outside the repository.
+The bundled historical `release.apk.b64` is the prior published versionCode 10102 signed APK, not this candidate. Decode it as Base64 only when verifying the previous release. Check SHA256SUMS before installing. The SHA-256 fingerprint of the Android signing certificate is `a6a2ed279e6e2d58902dd58d8f50f14f4997623fd812e4a865f619176813eb15`. The private key is stored outside the repository.
 
 ## Release checks
 
@@ -45,3 +45,17 @@ Decode `release.apk.b64` as Base64 to obtain the signed APK. Check SHA256SUMS be
 5. Enable a public download only after verifying the final signed bytes and the app's behavior. The Android workflow runs the signed package on an emulator. A device test is still recommended.
 
 [Android signing documentation](https://developer.android.com/studio/publish/app-signing) · [APK verification](https://developer.android.com/tools/apksigner)
+
+### Local profile acceptance (release gate)
+Use an authorized controlled HTTPS test page on a supported Android device. Launch the same URL in local profile 1, set a test cookie and localStorage marker, close it, and launch profile 2: neither marker should appear. Repeat with distinct markers in profiles 2-4, reopen each and verify persistence after process restart. Check native slot title, TLS/URL guards, portal login remains separate, cancellation leaves the portal unchanged, and old shared preview data remains inaccessible. No signed 10104 APK or device evidence is included. Platform reference: https://developer.android.com/reference/android/webkit/WebView#setDataDirectorySuffix(java.lang.String)
+
+## Native local browser workspace (10104 review)
+
+- The portal still opens its existing sign-in page. The Local browser profiles button offers an independent device-only first-run setup; it does not authenticate, sync, or impersonate any cloud account.
+- Configure each of four fixed profiles with a display name and optional HTTPS homepage. Save stores only those two metadata values in Android's private app preferences. A homepage must be an external HTTPS URL without embedded credentials, nonstandard ports, query or fragment. Editing preserves the same slot and existing browser storage.
+- The workspace displays the actual available Android System WebView version, configured/not-configured status, Configure and Open. Open is available only for a saved valid homepage. Explicit Open launches its persistent isolated local browser process. Portal profile links continue to offer four separate slot choices, and their dynamic links are not saved automatically.
+- In the native browser view, use Back, Forward, the HTTPS address field and Go; history actions are actual WebView navigation. Close flushes cookies before returning to the portal. No emulator, fabricated device mode, remote control, bulk automation or external-browser impersonation is available.
+- Local metadata and browser slots are device-only, not account-associated or cloud-synced. A meta edit does not reset cookies. Use separate Android user accounts for different people. No delete/reset control is included because intentional browser-data deletion is a separate destructive workflow.
+- 10104 local unsigned JDK/D8/aapt2/zipalign build and policy/unit checks passed; native UI and persistence regression require the exact 10104 emulator QA before signing. No owner signature or live publication has been performed.
+## Profile save notifications (10105 review)
+The native local browser workspace offers optional notifications after a successful local profile settings save. Android 13+ requests notification permission only when the user selects Enable profile save notifications. Deny, disable, or revoke OS permission to stop notices. Android 9-12 uses a low-priority notification channel. The generic notification contains no profile name, URL, account, cookie, or browsing data, is local-only, and hidden on lock screens. No WebView page can grant this permission. The feature and 10105 remain review-only until exact runtime QA and signing gates pass.
