@@ -119,6 +119,7 @@ def auth_test(page):
         go(page, path)
         heading(page, title)
         expect(page.get_by_role('link', name='Return to Homepage')).to_have_attribute('href', '/')
+        expect(page.locator('#network-management, #platforms')).to_have_count(0)
         if path in ('/about', '/contact'):
             main = page.locator('main.company-page')
             expect(main.locator('.company-grid section')).to_have_count(6 if path == '/about' else 4)
@@ -179,6 +180,27 @@ def start_and_showcase_test(page):
     expect(domains.last).to_be_in_viewport()
     print('PASS named illustration links and direct navigation after reload')
     print('PASS six illustrated domains, workflow links and expandable details')
+    for anchor, title, count in [('platforms', 'One Workspace. Multiple Platforms.', 19),
+                                 ('network-management', 'Integrated Network Management', 4)]:
+        page.locator(f'footer a[href="/#{anchor}"]').click()
+        expect(page).to_have_url(base + '/#' + anchor)
+        section = page.locator('#' + anchor)
+        expect(section).to_be_in_viewport()
+        page.reload()
+        expect(section).to_be_in_viewport()
+        expect(section.get_by_role('heading', name=title, exact=True)).to_be_visible()
+        expect(section.locator('li')).to_have_count(count)
+        assert section.evaluate('el => el.scrollWidth <= el.clientWidth + 1'), anchor
+        layout(page)
+    expect(page.locator('#platforms h3')).to_have_count(4)
+    expect(page.locator('#platforms a[href="/dashboard/profiles"]')).to_be_visible()
+    expect(page.locator('#network-management a[href="/dashboard/devices#network"]')).to_be_visible()
+    page.locator('#network-management a[href="/start"]').click()
+    expect(page).to_have_url(base + '/start')
+    heading(page, 'Connection & device')
+    expect(page.locator('#start-checked')).to_contain_text('Checked at')
+    print('PASS network and platform links, footer anchors, reload and public connection check')
+    go(page, '/')
     links = page.locator('#showcase-files a[download]')
     expect(links).to_have_count(2)
     expect(page.locator('a[href$=".zip"]')).to_have_count(0)
@@ -395,26 +417,116 @@ def workspace_guide_test(page):
 
 
 def bulk_preview_test(page):
+    import io
+    import zipfile
+
     page.locator('#pt-import').click()
     panel = page.locator('.mp-import-panel')
     create = panel.locator('button[type=submit]')
     expect(create).to_be_disabled()
+    file_input = panel.locator('[type=file]')
+    errors = panel.locator('[role=alert]')
+    invalid = b'name,notes\r\nBad,token=private-value\r\n,missing\r\n'
+    file_input.set_input_files(dict(name='bad.csv', mimeType='text/csv', buffer=invalid))
+    expect(errors).to_contain_text('CSV line 2')
+    expect(errors).to_contain_text('CSV line 3')
+    expect(errors).not_to_contain_text('private-value')
+    expect(create).to_be_disabled()
+    # Invalid quantities in the inactive pane must never block a valid file.
+    panel.locator('[data-mode=manual]').click()
+    panel.locator('[name=prefix]').fill('Draft')
+    panel.locator('[name=quantity]').fill('0')
+    expect(create).to_be_disabled()
+    panel.locator('[data-mode=file]').click()
     data = b'name,device_type,os,browser\r\nWork,desktop,Windows,Edge\r\nTravel,phone,Android,Chrome\r\n'
-    panel.locator('[type=file]').set_input_files(dict(name='profiles.csv', mimeType='text/csv', buffer=data))
+    file_input.set_input_files(dict(name='profiles.csv', mimeType='text/csv', buffer=data))
     rows = panel.locator('.mp-import-preview li')
     expect(rows.locator('strong')).to_have_text(['Work', 'Travel'])
     expect(rows.last).to_contain_text('Android')
     expect(create).to_be_enabled()
+    expect(errors).to_be_empty()
+    assert panel.locator('form').evaluate('form => form.checkValidity()')
+    select_all = panel.locator('#mp-import-all')
+    expect(select_all).to_be_checked()
+    rows.first.locator('[data-mp-row]').press('Space')
+    expect(create).to_have_text('Create 1 profile')
+    expect(panel.locator('[role=status]')).to_have_text('1 of 2 selected')
+    assert select_all.evaluate('el => el.indeterminate')
+    rows.last.locator('[data-mp-row]').press('Space')
+    expect(create).to_be_disabled()
+    expect(select_all).not_to_be_checked()
+    select_all.press('Space')
+    expect(create).to_have_text('Create 2 profiles')
+    expect(create).to_be_enabled()
     workspace_layout(page, '.mp-import-browse', '.mp-import-panel button[type="submit"]')
+    with page.expect_download() as pending:
+        panel.locator('#mp-import-xlsx').click()
+    download = pending.value
+    try:
+        assert download.suggested_filename == 'Silent-MultiProfile-sample.xlsx'
+        template = download.path().read_bytes()
+    finally:
+        download.delete()
+
+    def upload(data):
+        file_input.set_input_files(dict(name='review.xlsx',
+            mimeType='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer=data))
+
+    def compressed(parts):
+        result = io.BytesIO()
+        with zipfile.ZipFile(result, 'w', compression=zipfile.ZIP_DEFLATED) as archive:
+            for path, body in parts.items():
+                archive.writestr(path, body)
+        return result.getvalue()
+
+    upload(template)
+    expect(rows.locator('strong')).to_have_text(['Project Alpha', 'Project Beta'])
+    expect(create).to_be_enabled()
+    with zipfile.ZipFile(io.BytesIO(template)) as archive:
+        assert archive.testzip() is None
+        parts = {path: archive.read(path) for path in archive.namelist()}
+    sheet = 'xl/worksheets/sheet1.xml'
+    shared = 'xl/sharedStrings.xml'
+    rels = 'xl/_rels/workbook.xml.rels'
+    content = '[Content_Types].xml'
+    # Recompress independently and exercise the shared-string form used by Excel.
+    parts[shared] = (b'<sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" '
+                     b'count="1" uniqueCount="1"><si><t>Ready &amp; reviewed</t></si></sst>')
+    parts[content] = parts[content].replace(b'</Types>', b'<Override PartName="/xl/sharedStrings.xml" '
+        b'ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml"/></Types>')
+    parts[rels] = parts[rels].replace(b'</Relationships>', b'<Relationship Id="rId2" '
+        b'Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/sharedStrings" '
+        b'Target="sharedStrings.xml"/></Relationships>')
+    parts[sheet] = parts[sheet].replace(b't="inlineStr"><is><t>Project Alpha</t></is>', b't="s"><v>0</v>')
+    upload(compressed(parts))
+    expect(rows.locator('strong')).to_have_text(['Ready & reviewed', 'Project Beta'])
+    expect(create).to_be_enabled()
+    parts[sheet] = parts[sheet].replace(b't="s"><v>0</v>', b't="n"><f>1+1</f><v>2</v>')
+    upload(compressed(parts))
+    expect(errors).to_contain_text('Remove formulas')
+    expect(create).to_be_disabled()
+    expect(rows).to_have_count(0)
+    print('PASS downloaded XLSX template, compressed shared strings and formula rejection')
     panel.locator('[data-mode=manual]').click()
     expect(create).to_be_disabled()
     panel.locator('[name=prefix]').fill('Draft')
     panel.locator('[name=quantity]').fill('2')
     expect(rows.locator('strong')).to_have_text(['Draft 01', 'Draft 02'])
+    panel.locator('[name=quantity]').fill('200')
+    expect(rows).to_have_count(200)
+    expect(rows.last.locator('strong')).to_have_text('Draft 200')
+    expect(create).to_have_text('Review 200 profiles')
+    create.click()
+    expect(panel.locator('#mp-import-question')).to_have_text('Create 200 new profiles?')
+    expect(panel.locator('#mp-import-confirm')).to_be_enabled()
+    expect(select_all).to_be_disabled()
+    panel.locator('#mp-import-revise').click()
+    expect(select_all).to_be_enabled()
+    expect(panel.locator('#mp-import-confirm')).to_be_hidden()
     panel.locator('.mp-import-cancel').click()
     expect(panel).to_have_count(0)
     expect(page.locator('#pt-export-scope')).to_have_text('0 shown')
-    print('PASS bulk CSV preview, switch to generated names and cancel before creation')
+    print('PASS bulk CSV diagnostics, file validation, keyboard selection, generated names and cancellation')
 
 
 def configuration_test(page, form):
@@ -579,6 +691,7 @@ def profile_organization_test(page, notes):
         with page.expect_response(lambda r: r.request.method == 'POST' and
                                   r.url == base + '/api/profiles/tags') as pending:
             page.locator(f'[data-pt-tag-action="{action}"]').click()
+            page.locator('#pt-tag-apply').click()
         assert pending.value.ok, (action, pending.value.status)
         expect(page.locator('#status')).to_contain_text('Tag #review')
         expect(tag_input).to_have_count(0)
@@ -679,6 +792,12 @@ def profile_test(page):
     page.locator('.pt-new').click()
     form = page.locator('#profile-form')
     form.locator('[name=name]').fill('QA workspace')
+    workspace_layout(page, '#create-ip', '#create-check')
+    with page.expect_response(base + '/api/connection') as check:
+        form.locator('#create-check').click()
+    assert check.value.ok
+    expect(form.locator('#create-ip')).to_have_value('')
+    form.locator('#create-ip').fill('2001:db8:0::b')
     configuration_test(page, form)
     notes = 'Review, "team" #QA #বাংলা'
     form.locator('[name=notes]').fill(notes)
@@ -690,6 +809,7 @@ def profile_test(page):
         browser.select_option(value=name)
         expect(browser).to_have_value(name)
     expect(browser.locator('option')).to_have_count(1)
+    expect(form.locator('#create-ip')).to_have_value('2001:db8:0::b')
     layout(page)
     save = form.get_by_role('button', name='Save profile', exact=True)
     form.locator('#save-open').click()
@@ -698,6 +818,10 @@ def profile_test(page):
     go(page, '/dashboard/profiles')
     launch = page.locator('.pt-play[data-profile-home]')
     expect(launch).to_have_attribute('href','/start')
+    page.locator('.pt-check-link').click()
+    expect(page.locator('#net-expected')).to_have_value('2001:db8::b')
+    expect(page.locator('#net-count')).to_contain_text('1 / 200')
+    go(page, '/dashboard/profiles')
     launch.click()
     heading(page,'Connection & device')
     go(page, '/dashboard/profiles')
@@ -779,7 +903,12 @@ def profile_test(page):
     print('PASS switching both add-ons, private export and unchanged stored notes')
     page.locator('[data-pt-all]').click()
     page.locator('.pt-network').click()
-    expect(page.locator('#net-count')).to_contain_text('2 / 20')
+    expect(page.locator('#net-count')).to_contain_text('2 / 200')
+    page.locator('#net-find').fill('Second workspace')
+    expect(page.locator('.net-item:visible')).to_have_count(1)
+    expect(page.locator('#net-visible')).to_contain_text('1 selected outside')
+    page.locator('#net-reset').click()
+    expect(page.locator('.net-item:visible')).to_have_count(2)
     with page.expect_response(lambda r: r.url == base + '/api/connection') as check:
         page.locator('#net-check').click()
     assert check.value.ok and 'no-store' in check.value.headers['cache-control']
@@ -797,7 +926,7 @@ def profile_test(page):
     expect(page.locator('[data-ip]')).to_have_text(['192.0.2.11','192.0.2.11'])
     page.locator('#net-ids').fill(ids[0])
     page.locator('#net-select').click()
-    expect(page.locator('#net-count')).to_contain_text('1 / 20')
+    expect(page.locator('#net-count')).to_contain_text('1 / 200')
     page.locator('#net-expected').fill('2001:db8:0::1')
     page.locator('#net-save').click()
     page.locator('#net-apply').click()
@@ -811,6 +940,44 @@ def profile_test(page):
     expect(page.locator('[data-ip]')).to_have_text(['Not set','Not set'])
     layout(page)
     print('PASS device connection request, profile ID selection, bulk save, IPv6 edit, cancellation and clear')
+    go(page, '/dashboard/profiles')
+    target = page.locator('.pt-table tbody tr').filter(has_text='Second workspace')
+    label = target.locator('.pt-meta span').first.inner_text()
+    expect(target.locator('[data-op=delete]')).to_have_count(0)
+    target.locator('[data-op=archive]').click()
+    target.locator('[data-op=yes-archive]').click()
+    expect(page.locator('#status')).to_contain_text('Profile archived')
+    page.locator('.pt-toggle-archive').click()
+    target.locator('[data-op=delete]').click()
+    field = page.locator('#delete-id')
+    submit = page.locator('.pt-delete-form [type=submit]')
+    expect(field).to_be_focused()
+    field.fill('P-0000')
+    expect(submit).to_be_disabled()
+    field.press('Escape')
+    expect(field).to_have_count(0)
+    expect(target.locator('[data-op=delete]')).to_be_focused()
+    target.locator('[data-op=restore]').click()
+    expect(page.locator('#status')).to_contain_text('Profile restored')
+    target.locator('[data-op=archive]').click()
+    target.locator('[data-op=yes-archive]').click()
+    expect(page.locator('#status')).to_contain_text('Profile archived')
+    page.locator('.pt-toggle-archive').click()
+    target.locator('[data-op=delete]').click()
+    field.fill(label)
+    expect(submit).to_be_enabled()
+    workspace_layout(page, '#delete-id', '.pt-delete-form [type=submit]')
+    with page.expect_response(lambda r: r.url.endswith('/delete') and r.request.method == 'POST') as removed:
+        submit.click()
+    assert removed.value.ok
+    expect(page.locator('#status')).to_contain_text(label+' permanently deleted.')
+    expect(page.locator('#profile-list')).to_contain_text('No archived profiles')
+    page.reload()
+    expect(page.locator('.pt-table tbody tr')).to_have_count(1)
+    expect(page.locator('.pt-table')).to_contain_text('QA workspace')
+    go(page, '/dashboard/activity')
+    expect(page.locator('.history-events')).to_contain_text('Profile permanently deleted')
+    print('PASS new expected IP, search and reset, delete cancellation, restoration, typed confirmation, persistence and audit')
 
 
 def captured_code(kind):

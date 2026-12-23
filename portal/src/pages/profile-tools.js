@@ -125,7 +125,11 @@ function bindProfileTools(panel,redraw,resetSelection){
   };
   find('preset-cancel').onclick=()=>{fill(-1);name.focus();};
   find('preset-close').onclick=close;
-  find('preset-keep').onclick=closeDecision;
+  find('preset-keep').onclick=()=>{
+    const index=deleting;
+    closeDecision();
+    find('preset-saved').querySelector('[data-preset-delete="'+index+'"]')?.focus();
+  };
   find('preset-saved').onclick=e=>{
     const b=e.target.closest('button');if(!b||pending)return;
     if(b.hasAttribute('data-preset-use'))return use(Number(b.dataset.presetUse));

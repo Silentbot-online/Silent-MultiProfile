@@ -22,6 +22,55 @@ If a profile has no homepage, **Play** and **Save & open** take you to [Connecti
 - Choose **Copy IP** when your browser permits clipboard access. A relay may show a gateway instead of your individual address.
 - To use another start page, edit the profile, enter an HTTPS homepage and save. Clearing the homepage restores the default. The app never changes the default for your regular Windows browser.
 
+## Homepage shortcuts
+
+[Integrated Network Management](https://multiprofile.silentbot.online/#network-management) offers two ways to check your connection.
+
+- **Check my connection** opens [Connection & device](https://multiprofile.silentbot.online/start). It shows the public address the portal receives. A gateway can affect the result.
+- **Manage in Devices** opens [Connection check](https://multiprofile.silentbot.online/dashboard/devices#network) after sign-in. Select up to 200 of your active profiles and save one expected IPv4 or IPv6 address for comparison. Saving an address leaves your network connection unchanged. See [Device connection checks](#device-connection-checks) for details.
+
+[One Workspace. Multiple Platforms.](https://multiprofile.silentbot.online/#platforms) groups 19 project examples by activity. Choose **Organize my profiles** to open [Profiles](https://multiprofile.silentbot.online/dashboard/profiles). Use names and tags to distinguish projects, such as storefront support and campaign reporting. The examples do not connect third-party accounts. Follow each platform’s permissions, security requirements and terms.
+
+## Product pages
+
+Each homepage workflow has a direct link. Open [Authentication](https://multiprofile.silentbot.online/#authentication), [Verification](https://multiprofile.silentbot.online/#verification), [Profiles and Devices](https://multiprofile.silentbot.online/#profiles-devices), [Communication](https://multiprofile.silentbot.online/#communication), [Administration](https://multiprofile.silentbot.online/#administration) or [Maintenance](https://multiprofile.silentbot.online/#maintenance).
+
+[About](https://multiprofile.silentbot.online/about) and [Contact](https://multiprofile.silentbot.online/contact) include public page metadata and Markdown alternatives listed in the [public index](https://multiprofile.silentbot.online/llms.txt). The address, phone, operating hours and response goal are supplied by the publisher. Search engines independently determine indexing and ranking.
+
+## Create, organize and remove profiles
+
+1. In [Profiles](https://multiprofile.silentbot.online/dashboard/profiles), select **New profile**, choose a preset or choose the device type, platform and browser manually. **Quick** starts with your saved preset.
+2. For the optional **Expected IP**, enter an approved address or choose **Check my IP**. If the portal reports a usable address, choose **Use checked IP** to copy it. Saving a new profile and its address is one transaction. Use **Check IP** beside an existing profile to change its reference under Devices.
+3. For several profiles, choose **Multiple** and select an XLSX, CSV or JSON file with up to 200 records. Review any indicated lines, choose the rows to keep and check the count before saving. Organize work by project with tags and pins. Import only non-sensitive profile descriptions.
+4. Select **Archive** on the row and confirm to remove a profile from active use. To undo that action, choose **Archived** and **Restore**.
+5. To erase one portal record, open **Archived**, choose **Delete** and check the name. Type its complete ID, including P- and any leading zeroes. **Cancel** and Escape keep the record. **Delete permanently** removes the record, assignments, pins and saved address. It cannot be undone. Activity history and local browser files remain. Only the owner can confirm this action.
+
+### Returning to your work
+
+For Excel, start with **Multiple** and download the XLSX template. Keep one visible sheet, use text cells and include the name column. Avoid formulas, macros, external links and private data. The file and the reviewed request each have a 2 MB limit. At 21–200 records, choose **Review**, check the count and confirm. Filtering a large profile list does not move profiles. Use **Select filtered** for up to 200, review the selected count, then confirm the export or tag change. Archive and restore stay limited to 20 at a time. Open the Android app's Profiles page and choose a local document in the system picker. The Android build has no general storage permission.
+
+## Team collaboration
+
+Open **Team** and choose **Invite**. Enter a project name, the recipient's verified email, a role and up to 200 active profiles. Review what is shared before generating the invitation. Send the one-time code privately to the recipient. No automatic email is sent. The recipient signs in with the matching address, opens **Team**, selects **Join** and submits the code within seven days. Only the code hash is stored. Each account may own 25 active or pending shares and join 25 projects.
+
+Viewers can inspect the shared profile names, IDs, browsers, operating systems and device types. Contributors can also edit a project note. Both parties see each other's email. Keep names and shared notes free of secrets. Shares exclude cookies, credentials, local browser storage, homepages, IP addresses and private notes. Members cannot launch, transfer or change the owner's personal profiles. Use **Refresh** to see updates. Revoke, leave and role changes require confirmation. Archive removes the profile from all shares, including pending ones. Restore keeps it private.
+
+The server uses migration 006 to create one additional InnoDB table on the first invitation. It never changes existing user, session or profile columns. Keep that table in backups. A rollback can leave it in place, but suspend further sharing until the team-aware server handles archive operations again.
+
+## Desktop and mobile navigation
+
+On Windows, use **Team** in the native sidebar to reach the sharing controls. Save a draft first or cancel navigation to keep it. On Windows, **Back** and **Forward** in the workspace sidebar use portal history. The shortcuts are Alt+Left and Alt+Right. A profile view has separate navigation. On Android build 10102, **Menu** is available on dashboard pages. Save any draft before switching sections. Choose **Stay here** to keep editing.
+
+## Workspace guide
+
+The [six illustrated workflows](https://multiprofile.silentbot.online/#features) use sample data. Each one has a direct action and a **How it works** disclosure. For an account-specific view, open the [dashboard](https://multiprofile.silentbot.online/dashboard).
+
+1. In Overview, check the four setup steps. They reflect a saved profile, a selection on this sign-in, a recognized browser choice and two-factor authentication. The browser choice does not verify an installation.
+2. In Profiles, use New profile, Quick or Multiple. Filter the list by system, browser, tag or name. In the editor, browse configurations by source and browser. Choosing a row copies preferences. It does not change the hardware.
+3. Use Devices to assign a profile to a sign-in. Review Activity and configure an authenticator in Account.
+4. Use the Settings shortcuts to choose your startup view and optional tools. Select **Guide** for instructions on each workspace page. **Back** returns you to a profile draft.
+5. Windows and Android display the same signed-in portal. The Windows app also supports local browser selection. The Android app does not start a Windows browser.
+
 ## Windows setup
 
 Visit [Downloads](https://multiprofile.silentbot.online/downloads). The **unsigned x64 Windows preview** uses .NET Framework 4.8 and Microsoft Edge WebView2 Runtime. Compare checksums even if you already have version 1.1.0.
@@ -53,7 +102,8 @@ The website alone uses the current browser. The Windows app verifies the selecte
 2. Choose **New profile** or **Multiple** to use the preset. In the editor, type a tag and choose **Add tag** or press Enter. Select a tag chip to remove it. **Reset** restores the form. Save to apply changes. Editing or removing a preset never rewrites existing profiles.
 3. **Pin** keeps a favorite first on your signed-in devices. Check **Pinned only** to hide the rest. **Select** assigns a profile to this sign-in. Checkboxes select rows for bulk changes. The account accepts up to 20 pins and 20 custom presets. Archived profiles stay hidden. Refresh before retrying if another session changed your list.
 4. Under [Settings → Optional add-ons](https://multiprofile.silentbot.online/dashboard/settings#tool-catalog), choose **Install** or **Remove**. These controls change account access to bundled tools immediately. No external script, browser extension or system service is installed. Use Tag shortcuts to filter by the eight most frequent tags. Layout check reports the current window dimensions and orientation under Devices without transmitting the measurements.
-5. On Windows, choose **Setup → Open in app** for a saved profile. Select **Full width**, **Phone** or **Tablet** in Preview. **Rotate** switches between narrow and wide layouts where space permits. **Reset width** returns to full size. The real WebView2 page stays loaded. Sizes fit the available space, and browser zoom affects CSS width. A layout preview does not emulate a phone OS, hardware, user agent, location or network.
+5. In **Setup → Open in app**, choose Compact phone, Phone, Large phone, Tablet or Desktop in Preview. Rotate swaps the width and height. Reset restores the reading zoom. Use [Compare preview sizes](https://multiprofile.silentbot.online/start) to check the reported CSS dimensions. The embedded engine remains WebView2.
+6. For Android applications, choose **Android devices** in the Windows sidebar and follow the [Android Virtual Device guide](portal/windows/ANDROID.md). This requires a separately installed, trusted SDK and an existing virtual device. The emulator runs in its own window.
 
 ## Configure your workspace
 
@@ -79,7 +129,7 @@ If the settings service is unavailable, sign-in can continue. Until it recovers 
 ## Device connection checks
 
 1. Open **Devices**, then **Connection check**. Choose **Check my IP** for a new reading from the portal. The time and source are shown. A hosting relay can report a gateway. A local or unavailable result cannot establish a public IP. Comparisons are informational.
-2. Choose profiles with the checkboxes or enter IDs such as P-0001, P-0002 and choose **Select IDs**. From **Profiles**, select up to 20 active rows and choose **IP check** to carry over those IDs. From a browser setup card use the connection link for a single profile.
+2. Choose profiles with the checkboxes or enter IDs such as P-0001, P-0002 and choose **Select IDs**. From **Profiles**, select up to 200 active rows and choose **IP check** to carry over those IDs. From a browser setup card use the connection link for a single profile.
 3. Enter one expected IPv4 or IPv6 address, or choose **Use checked IP** when available. Choose **Save expected IP**, review the profile IDs and confirm. The account stores the expected address. No observed address is saved automatically by this tool. The tool never probes a destination or changes the network path.
 4. Choose **Check my IP** after changing networks. All rows compare with this device’s latest request. For another device, sign in and check there. To edit or clear, select the desired IDs again. The close and archive workflows preserve references. Clear references before archiving if you want to remove them.
 5. To open a single selected profile, choose **Open in app** on Windows. The profile continues to use the computer’s network connection. Prefer the device’s network controls when you need to change connections.

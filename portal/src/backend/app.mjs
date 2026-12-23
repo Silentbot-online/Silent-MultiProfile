@@ -270,7 +270,8 @@ async function handleApi(req,res,url){
   const preferences=p==='/api/account/preferences'&&['GET','PUT'].includes(method);
   const networkRefs=p==='/api/account/network-references'&&['GET','PUT'].includes(method);
   const profileTools=p==='/api/account/profile-tools'&&['GET','PUT'].includes(method);
-  const known=profileTools||networkRefs||preferences||isAccount||factorRequest||isDeviceRoute(p,method)||isProfileRoute(p,method)||(method==='GET'&&['/api/me','/api/admin/stats'].includes(p))||(method==='POST'&&p==='/api/logout');
+  const team=p==='/api/team'&&['GET','POST'].includes(method);
+  const known=team||profileTools||networkRefs||preferences||isAccount||factorRequest||isDeviceRoute(p,method)||isProfileRoute(p,method)||(method==='GET'&&['/api/me','/api/admin/stats'].includes(p))||(method==='POST'&&p==='/api/logout');
   if(!known)return response(res,404,{error:'Unknown endpoint'});
   const user=await getAuth(req);
   if(!user||req.headers['x-portal-account']!==undefined&&req.headers['x-portal-account']!==String(user.user_id))return response(res,401,{error:'Authentication required'});
@@ -280,6 +281,10 @@ async function handleApi(req,res,url){
   }
   if(p==='/api/me'&&method==='GET')return response(res,200,{user:{id:user.user_id,email:user.email,name:user.full_name,role:user.role,...await mfaInfo(user)}});
   const ctx={p,method,req,res,user,url,readJson,response,clearSession};
+  if(team){
+    if(method==='POST'&&!throttle(req,res,p+':'+user.user_id))return;
+    return handleTeam(ctx);
+  }
   if(networkRefs){
     if(method==='PUT'&&!throttle(req,res,p+':'+user.user_id))return;
     return handleNetworkReference(ctx);
@@ -298,6 +303,7 @@ async function handleApi(req,res,url){
   }
   if(p==='/api/logout')return handleDevice({...ctx,p:'/api/devices/'+user.id,method:'DELETE'});
   if(isDeviceRoute(p,method))return handleDevice(ctx);
+  if(method==='POST'&&p.startsWith('/api/profiles/')&&p.endsWith('/delete')&&!throttle(req,res,'delete-profile:'+user.user_id))return;
   if((p==='/api/profiles/batch'||p==='/api/profiles/tags')&&!throttle(req,res,p+':'+user.user_id))return;
   if(isProfileRoute(p,method))return handleProfile(ctx);
   if(p==='/api/admin/stats'&&method==='GET'){
@@ -309,7 +315,8 @@ async function handleApi(req,res,url){
   }
   return response(res,404,{error:'Unknown endpoint'});
 }
-const pages=new Set(['/', '/index.html','/start','/register','/login','/forgot','/forgot-password','/reset-password','/verify-email','/resend','/resend-verification','/dashboard','/dashboard/devices','/dashboard/account','/dashboard/profiles','/dashboard/admin','/dashboard/browsers','/downloads','/dashboard/activity','/dashboard/settings','/privacy','/contact','/about','/terms']);
+import {handleTeam} from '../services/team.mjs';
+const pages=new Set(['/dashboard/team','/', '/index.html','/start','/register','/login','/forgot','/forgot-password','/reset-password','/verify-email','/resend','/resend-verification','/dashboard','/dashboard/devices','/dashboard/account','/dashboard/profiles','/dashboard/admin','/dashboard/browsers','/downloads','/dashboard/activity','/dashboard/settings','/privacy','/contact','/about','/terms']);
 const safeFiles=new Set(['/silentbot.png','/logo.svg','/manifest.json','/icon-192.png','/icon-512.png','/touch-180.png','/app.js','/style.css','/favicon.svg','/manifest.webmanifest','/robots.txt','/sitemap.xml']);
 const mime={'.json':'application/manifest+json','.png':'image/png','.xml':'application/xml; charset=utf-8','.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml','.webmanifest':'application/manifest+json','.txt':'text/plain; charset=utf-8'};
 // Reuse the release's versioned JS and CSS without loading third-party fonts

@@ -4,6 +4,7 @@ on:
     branches: ['release/portal-devices-1.1.0']
     paths:
       - '.github/workflows/verify-browser-center-archives.yml'
+      - '.github/qa/**'
       - 'BROWSER-CENTER.md'
       - 'BROWSER-CENTER-SHA256SUMS.txt'
       - 'Silent-MultiProfile-Browser-Center-Source.zip'
@@ -93,7 +94,7 @@ jobs:
                   br.close()
           PY
   live-public:
-    if: github.ref == 'refs/heads/release/portal-devices-1.1.0' && (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[check live]'))
+    if: github.ref == 'refs/heads/release/portal-devices-1.1.0' && (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[check live]') || contains(github.event.head_commit.message, '[check homepage]'))
     runs-on: ubuntu-24.04
     timeout-minutes: 6
     steps:
@@ -119,7 +120,7 @@ jobs:
             console.log('HTTPS preflight with bundled roots', e.name, e.cause?.code, e.cause?.message?.slice(0,130));
           }
           JS
-          curl --silent --show-error --fail --max-time 20 --output /dev/null --write-out 'System HTTPS %{response_code} TLS %{ssl_verify_result}\n' "$SMOKE_BASE_URL/api/live"
+          curl --silent --show-error --fail --retry 2 --retry-connrefused --max-time 20 --output /dev/null --write-out 'System HTTPS %{response_code} TLS %{ssl_verify_result}\n' "$SMOKE_BASE_URL/api/live"
           node --use-system-ca --dns-result-order=ipv4first --input-type=module <<'JS'
           try {
             const r = await fetch(process.env.SMOKE_BASE_URL + '/api/live', {redirect:'error', signal:AbortSignal.timeout(15000)});
@@ -135,7 +136,7 @@ jobs:
         run: |
           sha256sum -c BROWSER-CENTER-SHA256SUMS.txt
           python3 - <<'PY'
-          import hashlib, urllib.request, zipfile
+          import hashlib, urllib.request, zipfile, json, re
           base = 'https://multiprofile.silentbot.online'
           def read(path):
               req = urllib.request.Request(base + path, headers={'Cache-Control':'no-cache','User-Agent':'SilentMultiProfile-Release-Check/1.1.0'})
@@ -143,14 +144,57 @@ jobs:
                   assert resp.status == 200 and resp.url == base + path
                   return resp.read(2500000)
           with zipfile.ZipFile('MultiProfile-1.1.0-Browser-Center-Hostinger.zip') as archive:
+              html = read('/')
+              assert html.count(b'class="domain-art"') == 6 and html.count(b'How it works') == 6
+              print('PASS six live domain mockups and workflow disclosures')
+              assert html == archive.read('dist/index.html')
+              directory = read('/llms.txt')
+              for slug, count in [('network-management', 4), ('platforms', 19)]:
+                  marker = ('<section id="' + slug + '"').encode()
+                  assert html.count(marker) == 1
+                  block = html.split(marker)[1].split(b'</section>')[0]
+                  assert block.count(b'<li>') == count
+                  assert ('href="/#' + slug + '"').encode() in html
+                  assert ('/#' + slug).encode() in directory
+                  print('PASS public landing section, footer and document index', slug, count)
+              assert b'href="/dashboard/devices#network"' in html
+              assert b'href="/dashboard/profiles"' in html
+              print('PASS byte-for-byte production HTML and dashboard links')
+              def structured(page):
+                  markup = re.findall(rb'<script type="application/ld\+json">(.+?)</script>',page)
+                  assert len(markup)==1, len(markup)
+                  return json.loads(markup[0])['@graph']
+              parts = next(n for n in structured(html) if n['@type']=='WebPage')['hasPart']
+              assert len(parts) == 6
+              for part in parts:
+                  assert part['name'].startswith('Silent MultiProfile ')
+                  fragment = part['url'].split('#')[1]
+                  assert ('id="'+fragment+'"').encode() in html and part['description'].encode() in html
+              print('PASS feature names, descriptions and section links match public HTML')
+              for route,kind in (('/about', 'AboutPage'),('/contact','ContactPage')):
+                  page = read(route)
+                  graph = structured(page)
+                  assert any(n['@type']==kind and n['url']==base+route for n in graph)
+                  assert b'company-page' in page and b'landing-hero' not in page
+                  assert ('href="'+base+route+'"').encode() in page
+                  doc = read(route+'.md')
+                  assert doc.startswith(b'# ') and b'<script' not in doc
+                  if route=='/contact':
+                      assert b'support@silentbot.online' in page and b'tel:+15304816886' in page and b'Silicon Tower' in page
+                  print('PASS server-rendered page, metadata and Markdown',route)
+              assert b'/contact.md' in read('/llms.txt')
+              print('PASS public page index')
+              assert all(x in archive.read('dist/app.js') for x in (b'wb-help', b'wb-progress', b'pt-browser', b'config-source', b'start-target', b'pt-delete-form', b'create-check', b'net-filter', b'mp-import-all', b'db-roadmap', b'team-invite', b'mp-import-xlsx', b'net-select-filtered', b'pt-select-filtered'))
+              assert b'.wb-guide' in archive.read('dist/style.css')
+              print('PASS signed-in workspace components included in compared release')
               for name in ('app.js','style.css'):
                   data = archive.read('dist/' + name)
                   tag = hashlib.sha256(data).hexdigest()[:12]
                   url = '/' + name + '?v=' + tag
                   assert read(url) == data, name
-                  for path in ('/', '/login', '/dashboard/profiles', '/dashboard/browsers', '/downloads', '/start'):
+                  for path in ('/', '/login', '/dashboard', '/dashboard/profiles', '/dashboard/browsers', '/dashboard/devices', '/dashboard/account', '/dashboard/activity', '/dashboard/settings', '/dashboard/team', '/dashboard/admin', '/downloads', '/start'):
                       assert url.encode() in read(path), path
-                  print('PASS live asset and 6 page references', name, tag)
+                  print('PASS live asset and 13 page references', name, tag)
           PY
   live-profile-start:
     if: github.ref == 'refs/heads/release/portal-devices-1.1.0' && (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[check live]'))
@@ -298,3 +342,30 @@ jobs:
             if(!$verified){ $misses += $id; Write-Host "UNVERIFIED $id publisher file" }
           }
           if($misses.Count -ne 0){ throw "Unverified downloads $misses" }
+
+  dashboard-menus:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22.24.0
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Exercise member and administrator navigation against the release
+        working-directory: portal
+        env:
+          PORTAL_RUNNER_TYPE: ${{ runner.environment }}
+          SMP_BROWSER_MYSQL: '1'
+        run: |
+          npm ci --ignore-scripts --no-fund
+          python3 -m pip install playwright==1.59.0
+          sudo systemctl start mysql.service
+          unzip -o ../MultiProfile-1.1.0-Browser-Center-Hostinger.zip 'dist/*'
+          cp ../.github/qa/menu-accounts.mjs release-tools/menu-accounts.mjs
+          cp ../.github/qa/menus.py tests/menus.py
+          node release-tools/menu-accounts.mjs

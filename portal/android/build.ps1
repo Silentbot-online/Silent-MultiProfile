@@ -30,20 +30,21 @@ Push-Location -LiteralPath $work
 try {
     $javaTmp = "-Djava.io.tmpdir=$(Join-Path $work 'temp')"
     Copy-Item -LiteralPath $icon -Destination 'res\drawable-xxxhdpi\portal_icon.png'
-    Invoke-AndroidBuildStep $javac @('--release','8','-encoding','UTF-8','-d','test','..\..\src\Navigation.java','..\..\test\NavigationTest.java')
+    Invoke-AndroidBuildStep $javac @('--release','8','-encoding','UTF-8','-d','test','..\..\src\Navigation.java','..\..\src\ProfileSlots.java','..\..\test\NavigationTest.java','..\..\test\ProfileSlotsTest.java')
     Invoke-AndroidBuildStep $java @($javaTmp,'-cp','test','online.silentbot.multiprofile.NavigationTest')
+    Invoke-AndroidBuildStep $java @($javaTmp,'-cp','test','online.silentbot.multiprofile.ProfileSlotsTest')
     Invoke-AndroidBuildStep $aapt @('compile','--dir','res','-o','resources.zip')
     Invoke-AndroidBuildStep $aapt @('link','-o','resources.apk','-I',$androidJar,'--manifest','..\..\AndroidManifest.xml','resources.zip')
     Invoke-AndroidBuildStep $javac @('--release','8','-encoding','UTF-8','-classpath',$androidJar,'-d','classes',
-        '..\..\src\MainActivity.java','..\..\src\PreviewActivity.java','..\..\src\Navigation.java')
+        '..\..\src\MainActivity.java','..\..\src\PreviewActivity.java','..\..\src\Navigation.java','..\..\src\ProfileSlots.java')
     Invoke-AndroidBuildStep $jar @("-J$javaTmp",'cf','classes.jar','-C','classes','.')
     Invoke-AndroidBuildStep $java @($javaTmp,'-cp',$d8,'com.android.tools.r8.D8','--release','--lib',$androidJar,'--min-api','28','--output','dex','classes.jar')
     Invoke-AndroidBuildStep $jar @("-J$javaTmp",'uf','resources.apk','-C','dex','classes.dex')
-    $apk = 'Silent-MultiProfile-1.1.0-unsigned.apk'
+    $apk = 'Silent-MultiProfile-1.1.0-review-10103-unsigned.apk'
     Invoke-AndroidBuildStep $align @('-p','4','resources.apk',$apk)
     Invoke-AndroidBuildStep $align @('-c','-p','4',$apk)
     $metadata = Invoke-AndroidBuildStep $aapt @('dump','badging',$apk)
-    if (!($metadata -match "^package: name='online.silentbot.multiprofile' versionCode='10100' versionName='1.1.0'") -or
+    if (!($metadata -match "^package: name='online.silentbot.multiprofile' versionCode='10103' versionName='1\.1\.0'") -or
         !($metadata -match "^launchable-activity: name='online.silentbot.multiprofile.MainActivity'") -or
         ($metadata -match 'application-debuggable') -or
         @($metadata -match '^uses-permission:').Count -ne 1 -or

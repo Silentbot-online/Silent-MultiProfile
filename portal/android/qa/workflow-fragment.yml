@@ -1,0 +1,27 @@
+# Integration fragment: place the job in the trusted existing CI workflow.
+# Source must already be extracted in this checkout; run from the extracted app root.
+# Do not upload generated QA artifacts, keys or certificates.
+android-isolation-emulator:
+  runs-on: ubuntu-latest
+  timeout-minutes: 30
+  steps:
+    - uses: actions/checkout@v4
+    - uses: actions/setup-java@v4
+      with:
+        distribution: temurin
+        java-version: '17'
+    - name: Install official Android emulator and SDK packages
+      shell: bash
+      run: |
+        sdkmanager 'platform-tools' 'emulator' 'platforms;android-36.1' 'build-tools;36.0.0' 'system-images;android-35;google_apis;x86_64'
+        echo no | avdmanager create avd --force --name silent-qa --package 'system-images;android-35;google_apis;x86_64'
+    - name: Run fresh emulator and profile state acceptance
+      shell: bash
+      run: |
+        test -r /dev/kvm && test -w /dev/kvm
+        emulator -avd silent-qa -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > "$RUNNER_TEMP/silent-emulator.log" 2>&1 &
+        trap 'adb emu kill || true' EXIT
+        timeout 180 adb wait-for-device
+        timeout 240 bash -c 'until [ "$(adb shell getprop sys.boot_completed | tr -d "\r")" = "1" ]; do sleep 2; done'
+        adb shell input keyevent 82
+        python3 android/qa/profile_emulator_qa.py

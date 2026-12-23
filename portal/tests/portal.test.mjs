@@ -48,3 +48,29 @@ test('registration requires agreement and login exposes both policies',async()=>
   assert.ok(script.includes('View Terms of Service'));
   assert.ok(script.includes('Return to Homepage'));
 });
+
+test('network and platform sections describe the available actions and index the same anchors',async()=>{
+  const html=await readFile(new URL('../dist/index.html',import.meta.url),'utf8');
+  const graph=JSON.parse(html.match(/<script type="application\/ld\+json">(.*?)<\/script>/)[1])['@graph'];
+  const topics=graph.find(n=>n['@type']==='WebPage').mentions;
+  assert.deepEqual(topics.map(t=>new URL(t.url).hash),['#network-management','#platforms']);
+  const index=await readFile(new URL('../src/backend/company.mjs',import.meta.url),'utf8');
+  const [network,platforms]=topics.map(({name,url})=>{
+    const hash=new URL(url).hash;
+    assert.ok(index.includes('/'+hash));
+    assert.ok(html.includes('href="/'+hash+'"'));
+    const block=html.split('<section id="'+hash.slice(1)+'"')[1].split('</section>')[0];
+    assert.ok(block.replace(/<[^>]*>/g,'').includes(name));
+    return block;
+  });
+  assert.equal((network.match(/<li>/g)||[]).length,4);
+  assert.ok(network.includes('href="/dashboard/devices#network"'));
+  assert.ok(network.includes('href="/start"'));
+  assert.match(network,/comparison only/);
+  assert.ok(platforms.includes('href="/dashboard/profiles"'));
+  assert.equal((platforms.match(/<h3>/g)||[]).length,4);
+  assert.deepEqual([...platforms.matchAll(/<li>([^<]+)<\/li>/g)].map(match=>match[1]),
+    ['Facebook','Instagram','TikTok','LinkedIn','X','YouTube','Pinterest','Reddit','Discord','Telegram','WhatsApp',
+     'Google Ads','Meta Business','Amazon','eBay','Etsy','Shopify','Stripe','Binance']);
+  assert.doesNotMatch(platforms,/href="https?:/);
+});

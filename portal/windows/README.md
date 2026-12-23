@@ -4,6 +4,10 @@
 
 ## Start using the app
 
+Use **Back** and **Forward** under **Workspace** to move through the portal pages you visited. The shortcuts are **Alt+Left** and **Alt+Right**. Each button is available when the workspace is visible and has a page in that direction. Use **Workspace** to return from Browser setup or Settings. Profile view has its own navigation controls.
+
+Choose **Team** below the history controls while Workspace is visible. The launcher asks before leaving the current page. **No** keeps the page and any unsaved edits. **Yes** opens the portal's Team page in the same workspace. Sign in if prompted. The portal checks access. Selecting Team while already there keeps your current form. The shortcut is unavailable in Profile view, Browser setup and Settings.
+
 1. Use Windows x64 with .NET Framework 4.8, Microsoft Edge WebView2 Evergreen Runtime and a writable local application data folder. Portal access requires an internet connection.
 2. Compare the package SHA-256 with the checksum for the same release. To install, run the verified setup file, select **Install** and choose **Open app**. For portable use, obtain the verified ZIP from the GitHub release branch and extract it to a new folder such as `D:\Apps\SilentMultiProfile` and start `Silent-MultiProfile-Windows.exe`. Use one copy at a time. Respect Windows security warnings and your organization's software policy.
 3. In **Workspace**, sign in or register and verify your email. Complete two-step verification if enabled. In **Profiles**, choose **New profile**, enter a name and optionally a homepage, then save.
@@ -88,6 +92,20 @@ $app = '.\dist\Silent-MultiProfile-Windows.exe'
 
 - `--self-test` checks local controls and exercises preference persistence, defaults, range limits and malformed values in a unique temporary directory. It leaves saved settings alone. `--list-browsers` returns 3 when it finds no verified supported native browser.
 - `--check-packages Firefox` checks availability through WinGet without requesting installation. `--check-live` probes the portal's liveness and readiness endpoints.
-- `--test-shell` opens a visible window, uses the live login and downloads pages without signing in, checks the software panel, and opens a separate private local test view. It checks reading size and both workspace return modes using in-memory preferences. It needs WebView2 and an interactive Windows desktop.
+- `--test-shell` opens a visible window and exercises the Team button with an automatic cancellation. It checks that the login page remains open, then goes to Downloads, back to login and forward to Downloads without signing in. It checks the software panel and a separate private test view, including that workspace navigation is disabled on both. It tests reading size and both workspace return modes using in-memory preferences. It needs WebView2 and an interactive Windows desktop.
 
 Verify authenticated behavior separately with a dedicated test account. Save and open two test profiles, confirm their regular browsing data remains separate on reopening, then check a private open and sign-out. Test software changes only on a disposable PC or test VM.
+
+## Local native profile-browser candidate (not a released update)
+
+The profile view now provides Forward navigation and explicit per-profile bookmarks (Save current page, Open, Remove). The URL must be HTTP(S), without credentials, query or fragment, to avoid persisting session-bearing links. Maximum 100 bookmarks, stored in a validated, atomic local JSON file inside the account/profile working folder; private sessions do not offer bookmarks. No new portal permissions, browser impersonation, or external service requests were added.
+
+Run the diagnostic only in an isolated Windows QA workspace with adequate free space. Assign TEMP and TMP to a dedicated directory on the test drive before running:
+
+    Silent-MultiProfile-Windows.exe --test-profile-storage
+
+This diagnostic uses distinct synthetic profiles and local virtual HTTPS pages, not a real account. On the test machine, the rebuilt candidate compiled and passed the existing offline self-test; separate profile cookies, localStorage and bookmark separation passed. Bookmark persistence after reopening passed but the browser cookie/localStorage persistence check failed in the synthetic fixture twice. Do not claim persistent sessions or deploy this build until that gate is investigated and retested. The binary is unsigned; multiple tabs, arbitrary site downloads and real-device compatibility are not new verified features.
+Follow-up source-only diagnostic refinement explicitly waits for WebView2 BrowserProcessExited before reopening, asserts regular mode and exact runtime data folder, and uses the cookie manager with an explicit persistent expiration. This revised diagnostic is not locally compiled or executed; run on a clean Windows CI host before accepting it.
+
+## In-app browser tabs (source-only candidate)
+The profile view adds a bounded strip (12 tabs maximum), New tab, Close tab, and selection. Each tab uses the selected profile's existing WebView2 environment and controller profile settings, including InPrivate mode; another profile or sign-out disposes every tab. The workspace portal stays separate. Only direct user-initiated allowed HTTP(S)/about:blank popup targets open a new independent tab; scripted/background or unsafe targets are denied, and no site receives an opener handle. Navigation and bookmarks act on the selected tab. New tabs and popup tabs do not launch a different browser engine. The offline profile-storage diagnostic now exercises real tab creation, selected-state sharing, switching, closing, private mode, and profile disposal; run on an adequately provisioned clean CI Windows runner. This source has not been compiled or executed locally because the C drive is critically low. No arbitrary downloads/fullscreen or signed release newly verified.

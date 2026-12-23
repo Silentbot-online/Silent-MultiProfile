@@ -17,15 +17,28 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          ref: bc18ba6f17bd6dc02213b94d65cedf1eda45c530
+          path: prior
+          sparse-checkout: portal/downloads
       - name: Verify release identity, signature and navigation rules
         run: |
           set -euo pipefail
           base64 -d release.apk.b64 > "$RUNNER_TEMP/release.apk"
           sha256sum -c <(echo "$(cut -d' ' -f1 SHA256SUMS)  $RUNNER_TEMP/release.apk")
+          cp ../../prior/portal/downloads/Silent-MultiProfile-1.1.0.apk "$RUNNER_TEMP/previous.apk"
+          echo "91a5b980fa1977def53b3074298cb7a6db0dbe9876b79b6d85d21e2349b5a461  $RUNNER_TEMP/previous.apk" | sha256sum -c -
+          # The package job consumes the signed input directly and validates this digest again.
+          if ! cmp -s "$RUNNER_TEMP/release.apk" ../downloads/Silent-MultiProfile-1.1.0.apk; then
+            cmp "$RUNNER_TEMP/previous.apk" ../downloads/Silent-MultiProfile-1.1.0.apk
+            echo 'Testing new signed candidate before the packaging job replaces the old APK'
+          fi
           sdk="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)"
           "$sdk/apksigner" verify --verbose --print-certs "$RUNNER_TEMP/release.apk" | tee "$RUNNER_TEMP/check"
           grep -Fi 'certificate SHA-256 digest: a6a2ed279e6e2d58902dd58d8f50f14f4997623fd812e4a865f619176813eb15' "$RUNNER_TEMP/check"
-          "$sdk/aapt2" dump badging "$RUNNER_TEMP/release.apk" | grep -F "package: name='online.silentbot.multiprofile' versionCode='10100' versionName='1.1.0'"
+          "$sdk/aapt2" dump badging "$RUNNER_TEMP/release.apk" | grep -F "package: name='online.silentbot.multiprofile' versionCode='10102' versionName='1.1.0'"
           javac -d "$RUNNER_TEMP/test" src/Navigation.java test/NavigationTest.java
           java -cp "$RUNNER_TEMP/test" online.silentbot.multiprofile.NavigationTest
       - name: Install the signed APK and open the live login page on Android 15
@@ -51,7 +64,7 @@ jobs:
           dns=$(awk '/^nameserver / && $2 !~ /^127\./ && $2 ~ /^[0-9.]+$/ {print $2; exit}' /run/systemd/resolve/resolv.conf /etc/resolv.conf 2>/dev/null || true)
           dnsopt=()
           if [ -n "$dns" ]; then dnsopt=(-dns-server "$dns"); fi
-          curl -fsS --max-time 20 https://multiprofile.silentbot.online/login > /dev/null
+          curl -fsS --retry 2 --retry-all-errors --max-time 20 https://multiprofile.silentbot.online/login > /dev/null
           emulator "${dnsopt[@]}" -avd smpqa -port 5554 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader -memory 3072 -no-metrics -feature -Vulkan > "$RUNNER_TEMP/emulator.log" 2>&1 &
           pid=$!
           trap 'tail -12 "$RUNNER_TEMP/emulator.log"; adb emu kill || true' EXIT
@@ -73,8 +86,13 @@ jobs:
           timeout 8 adb shell 'ping -c1 -W1 multiprofile.silentbot.online' || true
           adb shell date -u
           adb shell dumpsys webviewupdate | head -10 || true
-          adb install "$RUNNER_TEMP/release.apk"
           app=online.silentbot.multiprofile
+          adb install "$RUNNER_TEMP/previous.apk"
+          adb install -r "$RUNNER_TEMP/release.apk"
+          adb shell dumpsys package "$app" | grep 'versionCode=10102'
+          adb uninstall "$app"
+          echo 'PASS Android signed upgrade from build 10101 to 10102'
+          adb install "$RUNNER_TEMP/release.apk"
           adb shell input keyevent KEYCODE_WAKEUP
           adb shell am start -W -n "$app/.MainActivity"
           for attempt in {1..10}; do

@@ -47,7 +47,8 @@ const plain=s=>s.replaceAll('&amp;','&').replace(/<br>/g,'\n').replace(/<a href=
 export function publicText(path){
   if(path==='/llms.txt')return '# Silent MultiProfile\n\n> A SilentBot workspace for organizing browser profiles and device preferences.\n\n## Public information\n\n'+[
     ['About Silent MultiProfile','/about.md'],['Contact and support','/contact.md'],['Dashboard previews','/#showcase'],
-    ['Features','/#features'],['Apps and updates','/downloads'],['Roadmap','/#roadmap'],['Privacy','/privacy'],['Terms','/terms']
+    ['Features','/#features'],['Network management','/#network-management'],['Platforms','/#platforms'],
+    ['Apps and updates','/downloads'],['Roadmap','/#roadmap'],['Privacy','/privacy'],['Terms','/terms']
   ].map(([label,route])=>'- ['+label+']('+origin+route+')').join('\n')+'\n';
   if(!['/about.md','/contact.md'].includes(path))return null;
   const p=pages[path.slice(0,-3)];

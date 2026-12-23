@@ -1,8 +1,12 @@
 let devices=[], archived=[], activity=[], archiveMode=false, queryText='', deviceFilter='', confirmAction='', pending=false, revision=0;
-const sections={overview:'Overview',profiles:'Profiles',devices:'Devices',browsers:'Browsers',account:'Account',activity:'Activity',settings:'Settings',admin:'Administration'};
+const sections={overview:'Overview',profiles:'Profiles',devices:'Devices',browsers:'Browsers',team:'Team',account:'Account',activity:'Activity',settings:'Settings',admin:'Administration'};
 const route=id=>id==='overview'?'/dashboard':'/dashboard/'+id;
 const dashboardRoutes=Object.keys(sections).map(route);
 const paths={
+  team:'M15 21v-2a5 5 0 0 0-5-5H7a5 5 0 0 0-5 5v2 M12 7a3.5 3.5 0 1 1-7 0 3.5 3.5 0 0 1 7 0 M16 4a3 3 0 0 1 0 6 M18 14q4 1 4 5v2',
+  guide:'M12 6C9 3 5 3 2 4v15c3-1 7-1 10 2 3-3 7-3 10-2V4c-3-1-7-1-10 2Zm0 0v15',
+  connection:'M3 9a14 14 0 0 1 18 0M6 13a9 9 0 0 1 12 0M9 17a4.5 4.5 0 0 1 6 0M12 20h.01',
+  key:'M14 8V6a4 4 0 0 0-8 0v4M5 10h10a2 2 0 0 1 2 2v8H3v-8a2 2 0 0 1 2-2ZM10 14v2',
   overview:'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
   profiles:'M12 3 2 8l10 5 10-5-10-5Z M2 12l10 5 10-5 M2 16l10 5 10-5',
   download:'M12 3v12 M7 10l5 5 5-5 M4 16v5h16v-5',
@@ -24,14 +28,38 @@ function svg(id){return `<svg viewBox="0 0 24 24" width="20" height="20" fill="n
 const localTime=t=>t?new Date(t).toLocaleString(undefined,{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}):'Not recorded';
 const sessionHere=()=>devices.find(d=>d.current);
 const profileFor=d=>profiles.find(p=>Number(p.id)===d?.profileId);
-const brandLink=`<a class="brand" href="/"><span class="brand-mark">S</span><span>Silent MultiProfile<small>WORKSPACE PORTAL</small></span></a>`;
+const brandLink=`<a class="brand" href="/" aria-label="Silent MultiProfile home"><img class="brand-mark" src="/logo.svg" width="38" height="38" alt=""><span>Silent MultiProfile<small>WORKSPACE PORTAL</small></span></a>`;
 function linkTo(id,label=sections[id]){
   return `<a href="${route(id)}" data-nav="${id}" ${view===id?'aria-current="page"':''}>${svg(id)}<span>${esc(label)}</span></a>`;
 }
 function sidebar(){
-  return `<aside class="sidebar">${brandLink}<nav class="nav" aria-label="Workspace">${['overview','profiles','devices','browsers','account','activity','settings',...(me.role==='admin'?['admin']:[])].map(k=>linkTo(k,k==='admin'?'Admin':sections[k])).join('')}</nav>
-    <button type="button" id="wb-help" class="wb-guide" aria-label="Workspace guide"><span><span class="wb-wide">Workspace </span>Guide</span>${svg('open')}</button>
-    <div class="sidebar-bottom"><span class="avatar">${esc(Array.from(me.name||'U')[0].toUpperCase())}</span><span><strong>${esc(me.name)}</strong><small>${esc(me.email)}</small></span></div></aside>`;
+  const admin=me.role==='admin';
+  return `<a href="#workspace-title" class="db-skip">Skip to content</a>
+    <aside class="sidebar">${brandLink}
+    <nav class="nav ${admin?'db-admin':'db-member'}" aria-label="Workspace">
+      <span class="db-label" aria-hidden="true">Workspace</span>
+      ${['overview','profiles','devices','browsers'].map(k=>linkTo(k)).join('')}
+      <span class="db-label" aria-hidden="true">Personal</span>
+      ${['team','account','activity','settings'].map(k=>linkTo(k)).join('')}
+      ${admin?linkTo('admin','Admin'):''}
+    </nav>
+    <button type="button" id="wb-help" class="wb-guide" aria-label="Workspace guide">${svg('guide')}<span><span class="wb-wide">Workspace </span>Guide</span>${svg('right')}</button>
+    <div class="sidebar-bottom"><span class="avatar" aria-hidden="true">${esc(Array.from(me.name||'U')[0].toUpperCase())}</span><span><strong>${esc(me.name)}</strong><small>${esc(me.email)}</small></span></div></aside>`;
+}
+// Same-page links keep form values and keyboard focus within the signed-in view.
+function sectionLinks(id){
+  let links;
+  if(id==='devices'){
+    links=[['device-sessions','devices','Sign-ins'],['network','connection','IP check']];
+    if(hasAddon('layout'))links.push(['layout-check','overview','Layout']);
+    links.push(['add-device','phone','Mobile setup']);
+  }else if(id==='account'){
+    links=[['account-details','account','Details'],['password-settings','key','Password'],['mfa-settings','admin','Two-factor']];
+  }else if(id==='browsers'){
+    links=[['launch-plan','profiles','Launch options'],['catalog','browsers','Browsers'],['emulators','phone','Mobile setup']];
+  }else return '';
+  return `<nav class="ws-jump db-jump" aria-label="${sections[id]} sections">${links.map(([target,icon,label])=>
+    `<a href="#${target}">${svg(icon)}${label}</a>`).join('')}</nav>`;
 }
 function safeHome(value){
   try{const u=new URL(value);if(['https:','http:'].includes(u.protocol)&&!u.username&&!u.password)return u.href;}catch{}

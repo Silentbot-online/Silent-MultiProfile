@@ -11,7 +11,7 @@ test('workspace defaults and valid setting choices have a strict wire format',()
   assert.ok(Object.isFrozen(defaultPreferences));
   assert.ok(validPreferences(base));
   const choices={
-    start:['overview','profiles','devices','browsers','account','activity','settings'],
+    start:['overview','profiles','devices','browsers','team','account','activity','settings'],
     preset:[0,1,2,3,4,5,6,7,8],order:['updated_at:up','updated_at:down','created_at:up','created_at:down','name:up','name:down'],
     density:['comfortable','compact'],motion:['reduced','system']
   };

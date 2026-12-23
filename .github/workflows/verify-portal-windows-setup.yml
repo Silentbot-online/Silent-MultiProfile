@@ -28,6 +28,23 @@ jobs:
           $launcher = (Resolve-Path './windows/dist/Silent-MultiProfile-Windows.exe').Path
           & ./windows/setup/build.ps1 -LauncherPath $launcher -OutputDirectory (Join-Path $PWD 'windows/dist')
           python release-tools/windows-downloads.py --setup windows/dist/Silent-MultiProfile-Setup-1.1.0.exe
+      - name: Validate and extract the existing launcher for a web-only release
+        if: contains(github.event.head_commit.message, '[reuse Windows]')
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $manifest = Get-Content -Raw -LiteralPath downloads/manifest.json | ConvertFrom-Json
+          $name = 'portal-windows-preview-1.1.0.zip'
+          $row = $manifest.files | Where-Object { $_.file -eq $name }
+          $zip = Join-Path downloads $name
+          if (!$row -or (Get-FileHash -LiteralPath $zip).Hash -ne $row.sha256) { throw 'Preview archive mismatch' }
+          $exe = Join-Path 'windows/dist' 'Silent-MultiProfile-Windows.exe'
+          New-Item -ItemType Directory -Force -Path 'windows/dist' | Out-Null
+          $archive = [System.IO.Compression.ZipFile]::OpenRead((Resolve-Path $zip).Path)
+          try {
+            [System.IO.Compression.ZipFileExtensions]::ExtractToFile($archive.GetEntry('Silent-MultiProfile-Windows.exe'), (Join-Path $PWD $exe), $false)
+          } finally { $archive.Dispose() }
+          if ((Get-FileHash -LiteralPath $exe).Hash -ne $manifest.launcherSha256) { throw 'Existing launcher mismatch' }
       - name: Launch single-file app, exercise WebView2 and verify the package catalog
         shell: pwsh
         run: |
@@ -89,7 +106,7 @@ jobs:
         uses: actions/checkout@v6
         with:
           repository: Silentbot-online/Silent-MultiProfile
-          ref: d2a40a559b2fa8b9a383c727e46e2eb721f636e6
+          ref: bc18ba6f17bd6dc02213b94d65cedf1eda45c530
           path: baseline
           sparse-checkout: portal/downloads
           persist-credentials: false
@@ -198,5 +215,5 @@ jobs:
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git add -f -- BROWSER-CENTER-SHA256SUMS.txt Silent-MultiProfile-Browser-Center-Source.zip MultiProfile-1.1.0-Browser-Center-Hostinger.zip portal/downloads/manifest.json portal/downloads/Silent-MultiProfile-1.1.0.apk portal/downloads/Silent-MultiProfile-Setup-1.1.0.exe portal/downloads/portal-windows-preview-1.1.0.zip portal/downloads/portal-windows-source-1.1.0.zip
-          git commit -m "Publish verified Windows and Android 1.1.0 installers and complete sources"
+          git commit -m "Package the verified portal, installers and complete 1.1.0 source"
           git push origin HEAD:refs/heads/release/portal-devices-1.1.0

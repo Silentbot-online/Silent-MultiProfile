@@ -1,13 +1,14 @@
 // Shared by the overview and the profile manager. Checkboxes are a transient
 // selection for actions. Select sets the session assignment. Pins are saved separately.
-const profileTableState={quick:true,preset:0,os:'',browser:'',tag:'',sort:'updated_at',descending:true,checked:new Set(),confirm:false};
+const profileSelectionLimit=200,profilePageSize=50,archiveSelectionLimit=20;
+const profileTableState={quick:true,preset:0,os:'',browser:'',tag:'',sort:'updated_at',descending:true,page:0,checked:new Set(),confirm:false};
 
 function clearProfileView(){
   archiveMode=false;
   onlyPinned=false;profileTools=null;profileTableState.preset=0;
   queryText=deviceFilter=confirmAction=profileTableState.os=profileTableState.browser=profileTableState.tag='';
   profileTableState.checked.clear();
-  profileTableState.confirm=false;
+  profileTableState.confirm=false;profileTableState.page=0;
 }
 // Read tags from notes without rewriting them. A URL fragment is not a tag.
 function profileTags(notes){
@@ -39,13 +40,13 @@ function profileExportRows(list){
 }
 function profileTagTools(count){
   if(!count||archiveMode||profileTableState.confirm)return '';
-  if(count>20)return '<div class="pt-tag-tools">Select up to 20 profiles to change tags.</div>';
+  if(count>profileSelectionLimit)return '<div class="pt-tag-tools">Select up to 200 profiles to change tags.</div>';
   return `<div class="pt-tag-tools" role="group" aria-label="Tag selected profiles">
     <label for="pt-bulk-tag">Tag</label>
     <input type="text" id="pt-bulk-tag" autocomplete="off" spellcheck="false" placeholder="#client" aria-describedby="pt-tag-hint pt-tag-error">
     <button type="button" data-pt-tag-action="add">Add tag</button>
     <button type="button" data-pt-tag-action="remove">Remove tag</button>
-    <small id="pt-tag-hint">Changes tags in the selected profiles’ notes.</small>
+    <small id="pt-tag-hint">Review changes to the selected profiles’ notes before saving.</small>
     <div id="pt-tag-error" role="alert"></div>
   </div>`;
 }
@@ -53,9 +54,40 @@ function bulkTagLabel(input){
   const tag=input.trim().replace(/^#/,'');
   return /^[\p{L}\p{N}][\p{L}\p{M}\p{N}_-]{0,47}$/u.test(tag)?tag:'';
 }
-async function updateProfileTags(panel,action){
+function profileReviewList(rows){
+  return `<ol class="pt-review-list" tabindex="0" aria-label="Profiles in this action">${rows.map(p=>
+    `<li><strong>${profileID(Number(p.id))}</strong> ${esc(p.name)}</li>`).join('')}</ol>`;
+}
+// The review and its approval are discarded when the rows or filters change.
+function reviewProfileAction(panel,action,rows,text,apply){
+  const review=panel.querySelector('#pt-review');
+  const key=action==='export'?'export':'tag';
+  const trigger=panel.querySelector(key==='export'?'#pt-export':'#pt-bulk-tag');
+  const keys=rows.map(p=>Number(p.id)).join(',');
+  review.innerHTML=`<strong id="pt-review-title">${esc(text)}</strong>
+    ${profileReviewList(rows)}
+    <div><button type="button" id="pt-${key}-cancel">Cancel</button>
+    <button type="button" id="pt-${key}-apply">${key==='export'?'Download CSV':action==='add'?'Confirm add':'Confirm removal'}</button></div>`;
+  review.hidden=false;
+  const cancel=review.querySelector('#pt-'+key+'-cancel');
+  const approval=review.querySelector('#pt-'+key+'-apply');
+  const close=()=>{review.hidden=true;review.replaceChildren();};
+  cancel.onclick=()=>{close();trigger.focus();};
+  review.onkeydown=e=>{if(e.key==='Escape'){e.preventDefault();cancel.click();}};
+  approval.onclick=()=>{
+    if(pending||!approval.isConnected)return;
+    close();
+    const current=profileExportRows(matchingProfiles());
+    if(current.map(p=>Number(p.id)).join(',')!==keys){
+      failure(Error('Selection changed. Review your profiles and try again.'));return;
+    }
+    trigger.focus({preventScroll:true});apply(current);
+  };
+  cancel.focus();
+}
+function updateProfileTags(panel,action){
   const state=profileTableState;
-  if(pending||archiveMode||state.confirm||!state.checked.size||state.checked.size>20||!['add','remove'].includes(action))return;
+  if(pending||archiveMode||state.confirm||!state.checked.size||state.checked.size>profileSelectionLimit||!['add','remove'].includes(action))return;
   const input=panel.querySelector('#pt-bulk-tag'),issue=panel.querySelector('#pt-tag-error');
   const tag=bulkTagLabel(input.value);
   if(!tag){
@@ -65,10 +97,21 @@ async function updateProfileTags(panel,action){
   if(document.querySelector('#editor form')){
     issue.textContent='Finish or cancel the open profile editor before changing tags.';return;
   }
-  const ids=profileExportRows(matchingProfiles()).map(p=>Number(p.id));
-  if(ids.length!==state.checked.size){
+  const rows=profileExportRows(matchingProfiles());
+  if(rows.length!==state.checked.size){
     issue.textContent='The selection changed. Select the profiles again.';return;
   }
+  issue.textContent='';
+  const text=(action==='add'?'Add #'+tag+' to ':'Remove #'+tag+' from ')+rows.length+' selected profile'+(rows.length===1?'':'s')+'?';
+  reviewProfileAction(panel,action,rows,text,current=>{
+    if(archiveMode||state.checked.size!==current.length||bulkTagLabel(input.value)!==tag||document.querySelector('#editor form')){
+      issue.textContent='Check your selection and tag, then finish any edits before confirming.';return;
+    }
+    void saveProfileTags(panel,issue,current.map(p=>Number(p.id)),action,tag);
+  });
+}
+async function saveProfileTags(panel,issue,ids,action,tag){
+  const state=profileTableState;
   const buttons=panel.querySelectorAll('[data-pt-tag-action]');
   pending=true;panel.inert=true;issue.textContent='';
   buttons.forEach(button=>button.disabled=true);
@@ -116,6 +159,7 @@ function profileDate(value){
 function profileActionIcon(name){
   const shapes={
     edit:'M4 16 16 4l4 4L8 20H4Zm10-10 4 4',
+    trash:'M3 6h18M6 6l1 15h10l1-15M9 6V3h6v3m-5 4v7m4-7v7',
     archive:'M3 4h18v4H3z M5 8v12h14V8 M10 12h4',
     setup:'M6 4v16 M18 4v16 M3 8h6 M15 16h6 M12 4v16 M9 13h6',
     select:'M4 4h16v13H4zM8 21h8M12 17v4M8 10l3 3 5-6',
@@ -125,15 +169,64 @@ function profileActionIcon(name){
   };
   return `<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"><path d="${shapes[name]}"/></svg>`;
 }
+const archiveNotice='Archiving clears device assignments and removes profiles from shared projects. Empty projects and their notes are deleted. Restoring a profile does not restore sharing.';
 function profileRowActions(p,selected){
   const id=Number(p.id);
-  if(archiveMode)return button('restore',profileActionIcon('undo')+' Restore',id,'pt-restore');
-  if(confirmAction==='archive:'+id)return confirmButton('archive',id,'Archive','Move to archive?');
+  if(archiveMode)return button('restore',profileActionIcon('undo')+' Restore',id,'pt-restore')+
+    (p.deleteToken?`<button type="button" class="btn pt-delete" data-op="delete" data-id="${id}" aria-label="Delete ${esc(p.name)} permanently">${profileActionIcon('trash')} Delete</button>`:'');
+  if(confirmAction==='archive:'+id)return confirmButton('archive',id,'Archive','Move to archive? '+archiveNotice);
   const pin=selected?'Deselect':'Select';
   const action=(op,label,shape)=>`<button type="button" class="pt-action" data-op="${op}" data-id="${id}" title="${label}" aria-label="${label} ${esc(p.name)}" ${op==='select'?`aria-pressed="${selected}"`:''}>${profileActionIcon(shape)}<span>${label}</span></button>`;
   return pinAction(p)+action('select',pin,'select')+action('edit','Edit','edit')+
     `<a class="pt-action" href="/dashboard/browsers?profile=${id}" aria-label="Browser setup for ${esc(p.name)}" title="Browser and device setup">${profileActionIcon('setup')}<span>Setup</span></a>`+
     action('archive','Archive','archive');
+}
+function deleteProfileNotice(p){
+  const label=profileID(Number(p.id));
+  return `<td class="pt-delete-cell" colspan="5"><form class="pt-delete-form" aria-labelledby="delete-title">
+    <div><h3 id="delete-title">Permanently delete ${esc(p.name)}?</h3>
+    <p id="delete-warning">This removes ${label}, its notes, assignments and saved IP from your account. You can’t undo this. Activity records and local browser files remain.</p></div>
+    <div><label for="delete-id">Type <strong>${label}</strong> to confirm</label>
+    <input id="delete-id" aria-describedby="delete-warning delete-error" required maxlength="24" autocomplete="off" spellcheck="false" autocapitalize="characters" placeholder="Profile ID">
+    <div id="delete-error" role="alert"></div>
+    <div class="pt-delete-actions"><button type="button" class="btn" data-keep>Cancel</button>
+      <button type="submit" class="btn danger" disabled>Delete permanently</button></div></div>
+  </form></td>`;
+}
+function requestProfileDeletion(btn,id){
+  const item=archived.find(p=>Number(p.id)===id);
+  if(!archiveMode||!item?.deleteToken||pending||!btn.closest('.pt-table'))return;
+  // Rebuilding the rows also dismisses any earlier confirmation without submitting it.
+  profileTableState.checked.clear();profileTableState.confirm=false;
+  refreshRows();
+  const panel=document.getElementById('profile-table-panel');
+  const action=()=>panel.querySelector('[data-op="delete"][data-id="'+id+'"]');
+  const row=action()?.closest('tr');
+  if(!row)return;
+  row.innerHTML=deleteProfileNotice(item);
+  const form=row.querySelector('form'),input=form.querySelector('#delete-id');
+  const submit=form.querySelector('[type=submit]'),cancel=form.querySelector('[data-keep]');
+  const feedback=form.querySelector('#delete-error');
+  const matches=()=>input.value.trim().toUpperCase()===profileID(id);
+  cancel.onclick=()=>{if(!pending){refreshRows();action()?.focus();}};
+  input.oninput=()=>{submit.disabled=!matches();feedback.textContent='';};
+  form.onkeydown=e=>{if(e.key==='Escape'){e.preventDefault();cancel.click();}};
+  form.onsubmit=async event=>{
+    event.preventDefault();
+    if(pending||!archiveMode||!matches()||!form.isConnected||!archived.includes(item))return;
+    pending=true;panel.inert=true;submit.disabled=true;
+    try{
+      await api('/api/profiles/'+id+'/delete',{method:'POST',body:{confirmId:id,deleteToken:item.deleteToken}});
+      archived=archived.filter(p=>Number(p.id)!==id);
+      await loadView('Profile '+profileID(id)+' permanently deleted.');
+      root.querySelector('[data-op="archive-mode"]')?.focus({preventScroll:true});
+    }catch(e){
+      if(!me)return flash(e.message,true);
+      feedback.textContent=e.message+' Refresh Archived to check the current profile before trying again.';
+      input.value='';
+    }finally{pending=false;panel.inert=false;}
+  };
+  input.focus();
 }
 function profileRecord(p){
   const id=Number(p.id);
@@ -143,10 +236,11 @@ function profileRecord(p){
     `<a class="pt-play" href="${esc(href)}" rel="noopener noreferrer" data-profile-home aria-label="${openLabel} for ${esc(p.name)}" title="${openLabel} in this window"><svg viewBox="0 0 20 20" width="19" height="19" fill="currentColor" aria-hidden="true"><path d="M5 3.5a1 1 0 0 1 1.5-.86l10.5 6.5a1 1 0 0 1 0 1.72l-10.5 6.5a1 1 0 0 1-1.5-.86Z"/></svg></a>`:
     `<span class="pt-device" title="${archiveMode?'Archived profile':'Edit this invalid homepage to launch'}">${svg(deviceTypes.includes(p.device_type)?p.device_type:'computer')}</span>`;
   return `<tr class="${selected?'pt-pinned':''}">
-    <td class="pt-mark"><input type="checkbox" value="${id}" data-pt-pick aria-label="Include ${esc(p.name)} in bulk actions" ${profileTableState.checked.has(id)?'checked':''}></td>
+    <td class="pt-mark"><input type="checkbox" value="${id}" data-pt-pick aria-label="Include ${esc(p.name)} in bulk actions" ${profileTableState.checked.has(id)?'checked':profileTableState.checked.size>=profileSelectionLimit?'disabled':''}></td>
     <td class="pt-name"><div>${launch}<div><strong>${esc(p.name)}</strong>${selected?'<span class="pt-current">Selected here</span>':''}
       <div class="pt-meta"><span>${profileID(id)}</span>${href==='/start'?' · Connection &amp; device':href?' · '+esc(new URL(href).host):''}</div>
-      ${profileChips(p.notes)}
+      ${!archiveMode?`<a class="pt-check-link" aria-label="Check connection for ${esc(p.name)}" href="/dashboard/devices?profiles=${id}#network">Check IP</a>`:''}
+      ${profileChips(p.notes)} 
       ${p.notes?`<details class="pt-notes"><summary>Notes</summary><p>${esc(p.notes)}</p></details>`:''}</div></div></td>
     <td class="pt-config"><div>${svg(deviceTypes.includes(p.device_type)?p.device_type:'computer')}<div><strong>${esc(p.browser||'Unspecified browser')}</strong><div class="pt-meta">${esc([prettyOS(p.os),p.device_type].filter(Boolean).join(' · '))}</div></div></div></td>
     <td class="pt-dates"><div><span>Created</span>${profileDate(p.created_at)}</div><div><span>Modified</span>${profileDate(p.updated_at)}</div></td>
@@ -157,7 +251,7 @@ function emptyProfileList(state){
   const filtered=queryText.trim()||deviceFilter||state.os||state.browser||state.tag||(!archiveMode&&onlyPinned);
   const title=filtered?'No matching profiles':archiveMode?'No archived profiles':'No profiles yet';
   const help=filtered?'Clear the filters or try a different search.':archiveMode?
-    'Archived profiles appear here until you restore them.':'Choose New profile or create several with Multiple.';
+    'Archive a profile to restore or permanently delete it here.':'Choose New profile or create several with Multiple.';
   return `<div class="pt-blank">
     <svg class="pt-blank-art" viewBox="0 0 212 116" fill="none" aria-hidden="true">
       <ellipse cx="106" cy="106" rx="93" ry="7" fill="#edf0fd"/>
@@ -176,30 +270,68 @@ function emptyProfileList(state){
     </svg>
     <strong>${title}</strong><span>${help}</span></div>`;
 }
+function pageOfProfiles(list){
+  const state=profileTableState;
+  const pages=Math.max(1,Math.ceil(list.length/profilePageSize));
+  state.page=Math.min(Math.max(0,state.page),pages-1);
+  const start=state.page*profilePageSize;
+  return {rows:list.slice(start,start+profilePageSize),pages,start};
+}
+function chooseFilteredProfiles(list){
+  const state=profileTableState;
+  state.confirm=false;state.checked.clear();
+  for(const p of list.slice(0,profileSelectionLimit))state.checked.add(Number(p.id));
+}
+function profileBulkPanel(list){
+  const state=profileTableState;
+  const count=state.checked.size,chosen=count||list.length;
+  const {rows,pages,start}=pageOfProfiles(list);
+  const pageSelected=rows.every(p=>state.checked.has(Number(p.id)));
+  const pageOverflow=count+rows.filter(p=>!state.checked.has(Number(p.id))).length>profileSelectionLimit;
+  const verb=archiveMode?'Restore':'Archive';
+  const scope=count?count+' selected':list.length+' shown';
+  const csvHint=chosen>profileSelectionLimit?'Select or filter to 200 profiles or fewer to export.':
+    typeof workspacePrefs!=='undefined'&&workspacePrefs.protectExports?'Notes and homepages will be blank.':'CSV includes notes and homepages.';
+  const selection=`<div class="pt-select-bar">
+    <span>${count} / ${profileSelectionLimit} selected · ${list.length} matching</span>
+    <button type="button" id="pt-select-filtered" data-pt-bulk="filtered">${list.length>profileSelectionLimit?'Select first 200':'Select filtered'}</button>
+    ${pages>1?`<button type="button" data-pt-bulk="page" ${pageOverflow?'disabled':''}>${pageSelected?'Clear page':'Select page'}</button>`:''}
+    ${count?'<button type="button" data-pt-bulk="clear">Clear selection</button>':''}
+    ${count>archiveSelectionLimit?`<small>${verb} up to 20 at a time.</small>`:''}
+  </div>`;
+  const pagination=pages>1?`<nav class="pt-pages" aria-label="Profile pages">
+    <button type="button" id="pt-prev" data-pt-bulk="prev" ${state.page?'':'disabled'}>Previous</button>
+    <span role="status">${start+1}–${start+rows.length} of ${list.length} · Page ${state.page+1} of ${pages}</span>
+    <button type="button" id="pt-next" data-pt-bulk="next" ${state.page+1<pages?'':'disabled'}>Next</button>
+  </nav>`:'';
+  return (list.length&&!state.confirm?selection:'')+`<div class="pt-batch" role="group" aria-label="Bulk actions">
+    <span id="pt-export-scope" role="status" aria-atomic="true">${state.confirm?verb+' '+count+' selected profile'+(count===1?'':'s')+'?':scope}</span>
+    ${state.confirm?'':`<small id="pt-export-hint">${csvHint}</small>
+    <button type="button" id="pt-export" data-pt-bulk="export" aria-describedby="pt-export-scope pt-export-hint" ${chosen&&chosen<=profileSelectionLimit?'':'disabled'}>Export CSV</button>`}
+    ${!archiveMode&&!state.confirm&&count>0&&count<=profileSelectionLimit?`<a class="pt-network" href="/dashboard/devices?profiles=${[...state.checked].join(',')}#network">IP check</a>`:''}
+    ${count&&count<=archiveSelectionLimit?`<button type="button" data-pt-bulk="${state.confirm?'apply':'ask'}">${state.confirm?'Confirm':verb+' selected'}</button>`:''}
+    ${state.confirm?'<button type="button" data-pt-bulk="clear">Cancel</button>':''}</div>`+
+    (state.confirm&&!archiveMode?'<p class="pt-archive-note" role="alert">'+archiveNotice+'</p>':'')+
+    (state.confirm?profileReviewList(profileExportRows(list)):profileTagTools(count))+
+    '<section id="pt-review" aria-labelledby="pt-review-title" hidden></section>'+pagination;
+}
 function profileRows(){
   const list=matchingProfiles();
   const state=profileTableState;
   const ids=new Set(list.map(p=>Number(p.id)));
   for(const id of state.checked)if(!ids.has(id))state.checked.delete(id);
   const count=state.checked.size;
-  const verb=archiveMode?'Restore':'Archive';
-  const scope=count?count+' selected':list.length+' shown';
-  const batch=`<div class="pt-batch" role="group" aria-label="Bulk actions">
-    <span id="pt-export-scope" role="status" aria-atomic="true">${state.confirm?verb+' '+count+' selected profile'+(count===1?'':'s')+'?':scope}</span>
-    ${state.confirm?'':`<small id="pt-export-hint">${typeof workspacePrefs!=='undefined'&&workspacePrefs.protectExports?'Notes and homepages will be blank.':'CSV includes notes and homepages.'}</small>
-    <button type="button" id="pt-export" data-pt-bulk="export" aria-describedby="pt-export-scope pt-export-hint" ${list.length?'':'disabled'}>Export CSV</button>`}
-    ${!archiveMode&&!state.confirm&&count>0&&count<=20?`<a class="pt-network" href="/dashboard/devices?profiles=${[...state.checked].join(',')}#network">IP check</a>`:'' }
-    ${count?`<button type="button" data-pt-bulk="${state.confirm?'apply':'ask'}">${state.confirm?'Confirm':verb+' selected'}</button>
-    <button type="button" data-pt-bulk="clear">${state.confirm?'Cancel':'Clear selection'}</button>`:''}</div>`;
+  const batch='<div id="pt-bulk-panel">'+profileBulkPanel(list)+'</div>';
   if(!list.length)return batch+emptyProfileList(state);
-  return batch+profileTagTools(count)+`<table class="pt-table" aria-label="${archiveMode?'Archived':'Saved'} profiles">
-    <thead><tr><th class="pt-mark" scope="col"><input type="checkbox" aria-label="Select all filtered profiles" data-pt-all ${count===list.length?'checked':''}></th>
+  return batch+(archiveMode?'<p class="pt-archive-note">Restore profiles to use them again. Permanent deletion requires the profile ID and applies to one profile at a time.</p>':'')+`<table class="pt-table" aria-label="${archiveMode?'Archived':'Saved'} profiles">
+    <thead><tr><th class="pt-mark" scope="col"><input type="checkbox" aria-label="${list.length>profileSelectionLimit?'Select first 200 filtered profiles':'Select all filtered profiles'}" data-pt-all ${count===Math.min(list.length,profileSelectionLimit)?'checked':''}></th>
     <th scope="col">Name <span class="pt-count">${list.length}</span></th><th scope="col">Browser &amp; device</th><th scope="col">Dates</th><th scope="col">Actions</th></tr></thead>
-    <tbody>${list.map(profileRecord).join('')}</tbody></table>`;
+    <tbody>${pageOfProfiles(list).rows.map(profileRecord).join('')}</tbody></table>`+
+    (list.length>profilePageSize?'<div class="pt-pages pt-pages-bottom"><button type="button" data-pt-bulk="tools">Selection and page controls</button></div>':'');
 }
 function profileList(){
   const state=profileTableState;
-  if(!confirmAction)state.os=state.browser=state.tag='';
+  if(!confirmAction){state.os=state.browser=state.tag='';state.page=0;}
   state.checked.clear();state.confirm=false;
   const sortChoices=[['updated_at:down','Last modified'],['updated_at:up','Least recently modified'],['created_at:down','Newest first'],['created_at:up','Oldest first'],['name:up','Name A–Z'],['name:down','Name Z–A']];
   const sort=state.sort+':'+(state.descending?'down':'up');
@@ -231,7 +363,7 @@ function profileList(){
 async function applyProfileSelection(panel){
   if(pending||!profileTableState.confirm)return;
   const ids=matchingProfiles().map(p=>Number(p.id)).filter(id=>profileTableState.checked.has(id));
-  if(!ids.length)return;
+  if(!ids.length||ids.length>archiveSelectionLimit||ids.length!==profileTableState.checked.size)return;
   const restoring=archiveMode;
   pending=true;
   panel.inert=true;
@@ -274,13 +406,32 @@ function bindProfileTable(){
   };
   panel.querySelector('#pt-import').onclick=()=>{if(!pending)showProfileImport();};
   function resetSelection(){
-    state.confirm=false;state.checked.clear();
+    state.page=0;state.confirm=false;state.checked.clear();
   }
   function redraw(focus=''){
     refreshRows();
     panel.querySelectorAll('.pt-shelf button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.ptTag===state.tag)));
     const all=panel.querySelector('[data-pt-all]');
     if(all)all.indeterminate=state.checked.size>0&&!all.checked;
+    if(focus)panel.querySelector(focus)?.focus({preventScroll:true});
+  }
+  // Keep row focus, expanded notes and scroll position while changing checkboxes.
+  function updateChecks(list,focus=''){
+    state.confirm=false;
+    if(panel.querySelector('.pt-delete-form')){redraw(focus);return;}
+    const tagValue=panel.querySelector('#pt-bulk-tag')?.value;
+    panel.querySelector('#pt-bulk-panel').innerHTML=profileBulkPanel(list);
+    const draft=panel.querySelector('#pt-bulk-tag');
+    if(draft&&tagValue)draft.value=tagValue;
+    for(const box of panel.querySelectorAll('[data-pt-pick]')){
+      box.checked=state.checked.has(Number(box.value));
+      box.disabled=!box.checked&&state.checked.size>=profileSelectionLimit;
+    }
+    const all=panel.querySelector('[data-pt-all]');
+    if(all){
+      all.checked=state.checked.size===Math.min(list.length,profileSelectionLimit);
+      all.indeterminate=state.checked.size>0&&!all.checked;
+    }
     if(focus)panel.querySelector(focus)?.focus({preventScroll:true});
   }
   bindProfileTools(panel,redraw,resetSelection);
@@ -293,19 +444,27 @@ function bindProfileTable(){
   tag.onchange=()=>{state.tag=tag.value;resetSelection();redraw();};
   panel.querySelector('#pt-sort').onchange=e=>{
     const [column,direction]=e.target.value.split(':');
-    state.sort=column;state.descending=direction==='down';state.confirm=false;redraw();
+    state.sort=column;state.descending=direction==='down';state.page=0;state.confirm=false;redraw();
   };
+  panel.addEventListener('input',e=>{
+    if(e.target.id==='pt-bulk-tag'){
+      panel.querySelector('#pt-tag-error').textContent='';
+      const review=panel.querySelector('#pt-review');
+      review.hidden=true;review.replaceChildren();
+    }
+  });
   panel.addEventListener('change',event=>{
     const el=event.target;
     if(pending)return;
     if(el.hasAttribute('data-pt-all')){
-      resetSelection();
-      if(el.checked)for(const p of matchingProfiles())state.checked.add(Number(p.id));
-      redraw('[data-pt-all]');
+      const list=matchingProfiles();
+      if(el.checked)chooseFilteredProfiles(list);else state.checked.clear();
+      updateChecks(list,'[data-pt-all]');
     }else if(el.hasAttribute('data-pt-pick')){
       const id=Number(el.value);
-      if(el.checked)state.checked.add(id);else state.checked.delete(id);
-      state.confirm=false;redraw('[data-pt-pick][value="'+id+'"]');
+      if(el.checked&&state.checked.size<profileSelectionLimit)state.checked.add(id);
+      if(!el.checked)state.checked.delete(id);
+      updateChecks(matchingProfiles(),'[data-pt-pick][value="'+id+'"]');
     }
   });
   panel.addEventListener('click',event=>{
@@ -319,9 +478,39 @@ function bindProfileTable(){
     }
     const action=event.target.closest('[data-pt-bulk]')?.dataset.ptBulk;
     if(!action||pending)return;
+    if(action==='next'||action==='prev'){
+      const draft=panel.querySelector('#pt-bulk-tag')?.value;
+      state.page+=action==='next'?1:-1;state.confirm=false;
+      redraw();
+      if(draft&&panel.querySelector('#pt-bulk-tag'))panel.querySelector('#pt-bulk-tag').value=draft;
+      panel.querySelector('[data-pt-pick]:enabled, [data-pt-all]')?.focus();
+      panel.querySelector('#pt-bulk-panel').scrollIntoView({block:'start'});
+      return;
+    }
+    if(action==='tools'){
+      panel.querySelector('#pt-select-filtered, [data-pt-bulk="clear"]')?.focus();
+      return;
+    }
+    if(action==='page'||action==='filtered'){
+      const list=matchingProfiles();
+      if(action==='filtered')chooseFilteredProfiles(list);
+      else {
+        const ids=pageOfProfiles(list).rows.map(p=>Number(p.id));
+        const remove=ids.every(id=>state.checked.has(id));
+        if(!remove&&new Set([...state.checked,...ids]).size>profileSelectionLimit)return;
+        for(const id of ids)if(remove)state.checked.delete(id);else state.checked.add(id);
+      }
+      updateChecks(list,'[data-pt-bulk="'+action+'"]');
+      return;
+    }
     if(action==='export'){
       const rows=profileExportRows(matchingProfiles());
-      if(rows.length)downloadProfilesCsv(csvRowsForSettings(rows));
+      if(!rows.length||rows.length>profileSelectionLimit)return;
+      const exportRows=current=>downloadProfilesCsv(csvRowsForSettings(current));
+      if(rows.length>20){
+        const hint=panel.querySelector('#pt-export-hint').textContent;
+        reviewProfileAction(panel,action,rows,'Export '+rows.length+' profiles? '+hint,exportRows);
+      }else exportRows(rows);
       return;
     }
     if(action==='apply'){void applyProfileSelection(panel);return;}
@@ -331,8 +520,13 @@ function bindProfileTable(){
       panel.querySelectorAll('input[type=search],#pt-system,#pt-browser,#device-filter,#pt-tag').forEach(el=>el.value='');
       redraw('input[type=search]');return;
     }
-    if(action==='ask'){state.confirm=true;redraw('[data-pt-bulk="apply"]');return;}
-    if(state.confirm)state.confirm=false;else resetSelection();
-    redraw(state.checked.size?'[data-pt-bulk="ask"]':'[data-pt-all]');
+    if(action==='ask'){
+      if(!state.checked.size||state.checked.size>archiveSelectionLimit)return;
+      state.confirm=true;redraw('[data-pt-bulk="apply"]');return;
+    }
+    if(action==='clear'){
+      if(state.confirm)state.confirm=false;else state.checked.clear();
+      updateChecks(matchingProfiles(),state.checked.size?'[data-pt-bulk="ask"]':'#pt-select-filtered');
+    }
   });
 }
