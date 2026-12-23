@@ -24,3 +24,26 @@
 @media(max-width:650px){.network-panel .net-item{grid-template-columns:22px minmax(0,1fr);gap:2px 10px}.network-panel .net-item span:last-child{grid-column:2}.network-panel .net-actions{gap:8px}.network-panel .btn{font-size:13px}}
 
 .shell .pt-network{display:inline-flex;align-items:center;min-height:38px;padding:6px 12px;font-weight:600;background:#dbe7ff;color:#213362;border-radius:8px;text-decoration:none}
+
+.shell .net-lookup{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) auto;align-items:end;gap:12px}
+.shell .net-lookup label{min-width:0;font-size:13px;font-weight:650}
+.shell .network-panel .net-item[hidden]{display:none}
+.shell #net-visible{font-size:13px;line-height:1.45;padding:10px 0}
+.shell .net-lookup .field{width:100%;min-width:0;max-width:100%}
+@media(max-width:780px){.shell .net-lookup{grid-template-columns:1fr}.shell .net-lookup .btn{justify-self:start}}
+.shell #net-count{display:inline-flex;background:#e7ecff;color:#333d90;line-height:1.4;border-radius:8px;padding:7px 11px;font-size:13px;font-weight:650;font-variant-numeric:tabular-nums}
+.shell #net-filter-hint{line-height:1.5;margin:0 0 12px}
+.shell #net-review-list{
+  max-height:170px;overflow:auto;padding:0;margin:8px 0;border:1px solid #e9d8c1;
+  border-radius:8px;background:#fff;color:#364467;list-style:none
+}
+.shell #net-review-list li{overflow-wrap:anywhere;padding:9px 12px;font-size:13px}
+.shell #net-review-list li+li{border-top:1px solid #e8ecf5}
+.shell #net-review-title{color:#733914;font-weight:600}
+.shell #net-visible{overflow-wrap:anywhere;min-width:0;flex:1 1 210px}
+.shell #net-ids{font-variant-numeric:tabular-nums}
+@media(max-width:600px){
+  .shell #net-count,.shell #net-visible{flex-basis:100%;justify-content:center}
+  .shell .network-panel #net-visible{padding:0}
+  .shell .network-panel .net-list{max-height:min(360px,52dvh)}
+}

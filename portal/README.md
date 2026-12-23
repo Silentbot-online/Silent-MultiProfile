@@ -2,9 +2,13 @@
 
 This is the web release for multiprofile.silentbot.online, derived from the verified 1.0.5 Hostinger upload. The Enterprise label on the homepage is the supplied brand text. The API and package versions identify the deployed code.
 
+## Workspace settings
+
+Use the [settings guide](ROADMAP.md#configure-your-workspace) to customize the initial page, profile presets, layout, CSV privacy and built-in tools. Settings persist in a dedicated account table created on the first valid save. The Windows sidebar stores local device preferences separately.
+
 ## Windows workspace
 
-Use the [workflow and roadmap](ROADMAP.md) to install this unsigned x64 preview or extract the portable ZIP on D. The [Windows source guide](windows/README.md) covers the WebView2 SDK, native setup, recovery and signing. The app hosts the portal and one separate profile view. The optional WinGet panel manages local packages independently of profile browsing. No database migration is needed for this update.
+Use the [workflow and roadmap](ROADMAP.md) to install this unsigned x64 preview or extract the portable ZIP on D. The [Windows source guide](windows/README.md) covers the WebView2 SDK, native setup, recovery and signing. The app hosts the portal and one separate profile view. The optional WinGet panel manages local packages independently of profile browsing. No existing table is altered by this update.
 
 ## Run
 
@@ -38,17 +42,25 @@ See ARCHITECTURE.md for the route map. The HTML entry is index.html. Vite bundle
 
 Go to Profiles. With Quick enabled, select a preset, choose New profile and enter a name. Browse configurations searches presets, supported signed-in sessions and the account's own saved configurations. Choosing a row copies the device type, platform and browser. Save profile keeps you in the portal. Save & open first saves the record, then navigates this regular browser tab to its HTTP or HTTPS homepage. The optional Windows companion is the path for separate local browser folders.
 
-Multiple creates up to 20 profile records per request. Use Generate names or load the CSV example, or import a JSON array. Review the preview before submission. Supported columns are name, homepage, device_type, os, browser and notes. Only name is required. Never supply account credentials, cookies or private links. No file is sent until the user submits the reviewed fields.
+Multiple creates up to 200 profile records per request. Use Generate names or select CSV, JSON or a single-sheet XLSX workbook up to 2 MB. Download the XLSX template for the supported layout. Use text cells without formulas, macros or external links. Batches above 20 require a second confirmation. Review the preview before submission. Supported columns are name, homepage, device_type, os, browser and notes. Only name is required. Never supply account credentials, cookies or private links. Files are parsed on the device. Only approved fields are sent when you confirm.
 
 Search and sort by name, creation or modification date. Filter by device and platform. Archive and restore work on one or more records. Batch creation is transactional. Archive and restore send separate requests and report the count confirmed if interrupted.
+
+## Team collaboration
+
+Open **Team** and choose **Invite**. Enter a project name, the recipient's verified email, a role and up to 200 active profiles. Review what is shared before generating the invitation. Send the one-time code privately to the recipient. No automatic email is sent. The recipient signs in with the matching address, opens **Team**, selects **Join** and submits the code within seven days. Only the code hash is stored. Each account may own 25 active or pending shares and join 25 projects.
+
+Viewers can inspect the shared profile names, IDs, browsers, operating systems and device types. Contributors can also edit a project note. Both parties see each other's email. Keep names and shared notes free of secrets. Shares exclude cookies, credentials, local browser storage, homepages, IP addresses and private notes. Members cannot launch, transfer or change the owner's personal profiles. Use **Refresh** to see updates. Revoke, leave and role changes require confirmation. Archive removes the profile from all shares, including pending ones. Restore keeps it private.
+
+The server uses migration 006 to create one additional InnoDB table on the first invitation. It never changes existing user, session or profile columns. Keep that table in backups. A rollback can leave it in place, but suspend further sharing until the team-aware server handles archive operations again.
 
 ## Tags and CSV export
 
 Write a tag such as `#design` or `#কাজ` in the profile notes. Start a tag at the beginning of a line or after a space. Click a tag to filter the list. Selecting `#work` will exclude `#workshop`. You can combine a tag with a device, platform or text filter. Tags stay in your saved notes across signed-in devices.
 
-Select up to 20 active profiles, type one label and choose **Add tag** or **Remove tag**. A label can contain 1–48 letters, numbers, combining marks, underscores and hyphens. Start with a letter or number. The server checks the complete selection before saving. If a selected profile has been archived or a note would exceed 2,000 characters, the batch stays unchanged.
+Select up to 200 active profiles, type one label and choose **Add tag** or **Remove tag**. A label can contain 1–48 letters, numbers, combining marks, underscores and hyphens. Start with a letter or number. The server checks the complete selection before saving. If a selected profile has been archived or a note would exceed 2,000 characters, the batch stays unchanged.
 
-**Export CSV** downloads checked records, or all matching rows when none are checked. The file includes names, homepages, device types, platforms, browsers and notes. Keep it private. The export excludes internal IDs and sign-in data. Formula-like cells receive a leading apostrophe for spreadsheet safety. When importing again, review these cells and split the file into batches of up to 20 unique names. Import creates records and never updates existing profiles.
+**Export CSV** downloads checked records, or all matching rows when none are checked, up to 200 at once. The file includes names, homepages, device types, platforms, browsers and notes. Keep it private. The export excludes internal IDs and sign-in data. Formula-like cells receive a leading apostrophe for spreadsheet safety. When importing again, review these cells and split the file into batches of up to 200 unique names. Import creates records and never updates existing profiles.
 
 ## Account security and activity
 

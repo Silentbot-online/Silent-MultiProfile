@@ -4,6 +4,7 @@ on:
     branches: ['release/portal-devices-1.1.0']
     paths:
       - '.github/workflows/verify-browser-center-archives.yml'
+      - '.github/qa/**'
       - 'BROWSER-CENTER.md'
       - 'BROWSER-CENTER-SHA256SUMS.txt'
       - 'Silent-MultiProfile-Browser-Center-Source.zip'
@@ -83,7 +84,7 @@ jobs:
                           page.set_default_timeout(12000)
                           errors = []
                           page.on('pageerror', lambda exc: errors.append(type(exc).__name__))
-                          for test in ('auth_test', 'download_test', 'directory_test'):
+                          for test in ('auth_test', 'start_and_showcase_test', 'download_test', 'directory_test'):
                               tests[test](page)
                               print('PASS', engine, label, test)
                           assert not errors, errors
@@ -93,7 +94,7 @@ jobs:
                   br.close()
           PY
   live-public:
-    if: github.ref == 'refs/heads/release/portal-devices-1.1.0' && (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[check live]'))
+    if: github.ref == 'refs/heads/release/portal-devices-1.1.0' && (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[check live]') || contains(github.event.head_commit.message, '[check homepage]'))
     runs-on: ubuntu-24.04
     timeout-minutes: 6
     steps:
@@ -108,12 +109,34 @@ jobs:
         env:
           SMOKE_BASE_URL: https://multiprofile.silentbot.online
           SMOKE_EXPECT_DEGRADED: '0'
-        run: node scripts/smoke.mjs
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'JS'
+          try {
+            const r = await fetch(process.env.SMOKE_BASE_URL + '/api/live', {redirect:'error', signal:AbortSignal.timeout(15000)});
+            console.log('HTTPS preflight with bundled roots', r.status);
+          } catch(e) {
+            console.log('HTTPS preflight with bundled roots', e.name, e.cause?.code, e.cause?.message?.slice(0,130));
+          }
+          JS
+          curl --silent --show-error --fail --retry 2 --retry-connrefused --max-time 20 --output /dev/null --write-out 'System HTTPS %{response_code} TLS %{ssl_verify_result}\n' "$SMOKE_BASE_URL/api/live"
+          node --use-system-ca --dns-result-order=ipv4first --input-type=module <<'JS'
+          try {
+            const r = await fetch(process.env.SMOKE_BASE_URL + '/api/live', {redirect:'error', signal:AbortSignal.timeout(15000)});
+            console.log('System trust store HTTPS status', r.status);
+            if (r.status!==200) process.exitCode=1;
+          } catch(e) {
+            console.error('HTTPS check failed', e.name, e.cause?.code, e.cause?.message?.slice(0,130));
+            process.exitCode=1;
+          }
+          JS
+          node --use-system-ca --dns-result-order=ipv4first scripts/smoke.mjs
       - name: Compare Hostinger assets directly against the approved ZIP
         run: |
           sha256sum -c BROWSER-CENTER-SHA256SUMS.txt
           python3 - <<'PY'
-          import hashlib, urllib.request, zipfile
+          import hashlib, urllib.request, zipfile, json, re
           base = 'https://multiprofile.silentbot.online'
           def read(path):
               req = urllib.request.Request(base + path, headers={'Cache-Control':'no-cache','User-Agent':'SilentMultiProfile-Release-Check/1.1.0'})
@@ -121,15 +144,98 @@ jobs:
                   assert resp.status == 200 and resp.url == base + path
                   return resp.read(2500000)
           with zipfile.ZipFile('MultiProfile-1.1.0-Browser-Center-Hostinger.zip') as archive:
+              html = read('/')
+              assert html.count(b'class="domain-art"') == 6 and html.count(b'How it works') == 6
+              print('PASS six live domain mockups and workflow disclosures')
+              assert html == archive.read('dist/index.html')
+              directory = read('/llms.txt')
+              for slug, count in [('network-management', 4), ('platforms', 19)]:
+                  marker = ('<section id="' + slug + '"').encode()
+                  assert html.count(marker) == 1
+                  block = html.split(marker)[1].split(b'</section>')[0]
+                  assert block.count(b'<li>') == count
+                  assert ('href="/#' + slug + '"').encode() in html
+                  assert ('/#' + slug).encode() in directory
+                  print('PASS public landing section, footer and document index', slug, count)
+              assert b'href="/dashboard/devices#network"' in html
+              assert b'href="/dashboard/profiles"' in html
+              print('PASS byte-for-byte production HTML and dashboard links')
+              def structured(page):
+                  markup = re.findall(rb'<script type="application/ld\+json">(.+?)</script>',page)
+                  assert len(markup)==1, len(markup)
+                  return json.loads(markup[0])['@graph']
+              parts = next(n for n in structured(html) if n['@type']=='WebPage')['hasPart']
+              assert len(parts) == 6
+              for part in parts:
+                  assert part['name'].startswith('Silent MultiProfile ')
+                  fragment = part['url'].split('#')[1]
+                  assert ('id="'+fragment+'"').encode() in html and part['description'].encode() in html
+              print('PASS feature names, descriptions and section links match public HTML')
+              for route,kind in (('/about', 'AboutPage'),('/contact','ContactPage')):
+                  page = read(route)
+                  graph = structured(page)
+                  assert any(n['@type']==kind and n['url']==base+route for n in graph)
+                  assert b'company-page' in page and b'landing-hero' not in page
+                  assert ('href="'+base+route+'"').encode() in page
+                  doc = read(route+'.md')
+                  assert doc.startswith(b'# ') and b'<script' not in doc
+                  if route=='/contact':
+                      assert b'support@silentbot.online' in page and b'tel:+15304816886' in page and b'Silicon Tower' in page
+                  print('PASS server-rendered page, metadata and Markdown',route)
+              assert b'/contact.md' in read('/llms.txt')
+              print('PASS public page index')
+              assert all(x in archive.read('dist/app.js') for x in (b'wb-help', b'wb-progress', b'pt-browser', b'config-source', b'start-target', b'pt-delete-form', b'create-check', b'net-filter', b'mp-import-all', b'db-roadmap', b'team-invite', b'mp-import-xlsx', b'net-select-filtered', b'pt-select-filtered'))
+              assert b'.wb-guide' in archive.read('dist/style.css')
+              print('PASS signed-in workspace components included in compared release')
               for name in ('app.js','style.css'):
                   data = archive.read('dist/' + name)
                   tag = hashlib.sha256(data).hexdigest()[:12]
                   url = '/' + name + '?v=' + tag
                   assert read(url) == data, name
-                  for path in ('/', '/login', '/dashboard/profiles', '/dashboard/browsers', '/downloads'):
+                  for path in ('/', '/login', '/dashboard', '/dashboard/profiles', '/dashboard/browsers', '/dashboard/devices', '/dashboard/account', '/dashboard/activity', '/dashboard/settings', '/dashboard/team', '/dashboard/admin', '/downloads', '/start'):
                       assert url.encode() in read(path), path
-                  print('PASS live asset and 5 page references', name, tag)
+                  print('PASS live asset and 13 page references', name, tag)
           PY
+  live-profile-start:
+    if: github.ref == 'refs/heads/release/portal-devices-1.1.0' && (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[check live]'))
+    runs-on: windows-latest
+    timeout-minutes: 14
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [Chrome, Edge, Firefox, Brave, Opera]
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22.24.0
+      - name: Test profile isolation on a disposable machine and open the default start page
+        shell: powershell
+        working-directory: portal
+        env:
+          VENDOR: ${{ matrix.browser }}
+        run: |
+          $ErrorActionPreference='Stop'
+          & ./release-tools/test-browsers.ps1 -Browser $env:VENDOR
+          $exe=Join-Path $env:RUNNER_TEMP 'CompanionTest\Silent-MultiProfile-Windows.exe'
+          $manifest=Get-Content -LiteralPath 'downloads/manifest.json' -Raw | ConvertFrom-Json
+          if((Get-FileHash -LiteralPath $exe).Hash -ne $manifest.launcherSha256){throw 'Unverified launcher'}
+          $type=[Reflection.Assembly]::LoadFile($exe).GetType("Browser+Selection",$true)
+          $flags=[Reflection.BindingFlags]'Instance,NonPublic'
+          $message='open:93:31:'+$env:VENDOR+':about:blank'
+          $request=$type.GetMethod("Parse",[Reflection.BindingFlags]'Static,NonPublic').Invoke($null,@($message))
+          if (!$request -or $type.GetField('Homepage',$flags).GetValue($request) -cne 'https://multiprofile.silentbot.online/start') { throw 'Incorrect browser start URL' }
+          $browser=$type.GetMethod("Start",$flags).Invoke($request,$null)
+          if(!$browser -or $browser.GetType().GetProperty("Name",$flags).GetValue($browser,$null) -cne $env:VENDOR) { throw 'Wrong browser launched' }
+          $process=@{Chrome='chrome'; Edge='msedge'; Firefox='firefox'; Brave='brave'; Opera='opera'}[$env:VENDOR]
+          for ($i=0;$i -lt 65;$i++){
+            $found=Get-Process -Name $process -ErrorAction SilentlyContinue | Where-Object {$_.MainWindowTitle -like '*Connection & device*Silent MultiProfile*'}
+            if ($found) { Write-Output "PASS $env:VENDOR opened the live connection and device start page"; break }
+            Start-Sleep -Seconds 1
+          }
+          if (!$found) { throw 'The expected title did not appear in the selected browser' }
   live-windows:
     if: github.ref == 'refs/heads/release/portal-devices-1.1.0' && (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[check live]'))
     runs-on: windows-latest
@@ -143,26 +249,34 @@ jobs:
         run: |
           $ErrorActionPreference='Stop'
           $manifest = Get-Content -LiteralPath portal/downloads/manifest.json -Raw | ConvertFrom-Json
-          if($manifest.files.Count -ne 3){ throw 'Expected three downloads' }
+          if($manifest.files.Count -ne 4){ throw 'Expected four build artifacts' }
           $dir = Join-Path $env:RUNNER_TEMP 'VerifiedDownloads'
           New-Item -Type Directory -Path $dir | Out-Null
           foreach($entry in $manifest.files) {
-            if($entry.file -notin @('Silent-MultiProfile-Setup-1.1.0.exe','portal-windows-preview-1.1.0.zip','portal-windows-source-1.1.0.zip')){throw 'Unexpected file'}
+            if($entry.file -notin @('Silent-MultiProfile-Setup-1.1.0.exe','portal-windows-preview-1.1.0.zip','portal-windows-source-1.1.0.zip','Silent-MultiProfile-1.1.0.apk')){throw 'Unexpected file'}
             $out = Join-Path $dir $entry.file
             $url = 'https://multiprofile.silentbot.online/downloads/'+$entry.file
+            if ($entry.file.EndsWith('.zip')) {
+              $response=Invoke-WebRequest -Uri $url -Method Head -SkipHttpErrorCheck -MaximumRedirection 0 -TimeoutSec 30
+              if([int]$response.StatusCode -ne 404){throw 'Unexpected public archive'}
+              Write-Host "PASS private artifact not served by portal $($entry.file)"
+              continue
+            }
             Invoke-WebRequest -Uri $url -OutFile $out -MaximumRedirection 0 -TimeoutSec 60
             if((Get-FileHash -LiteralPath $out).Hash -ne $entry.sha256 -or (Get-Item -LiteralPath $out).Length -ne $entry.bytes){throw 'Hostinger file does not match'}
             if((Get-FileHash -LiteralPath (Join-Path 'portal/downloads' $entry.file)).Hash -ne $entry.sha256){throw 'Repository file mismatch'}
             Write-Host "PASS published file $($entry.file) $($entry.sha256)"
           }
-          $portable = Join-Path $dir 'portal-windows-preview-1.1.0.zip'
+          $portable = Join-Path 'portal/downloads' 'portal-windows-preview-1.1.0.zip'
+          $preview = $manifest.files | Where-Object {$_.file -eq 'portal-windows-preview-1.1.0.zip'}
+          if ((Get-FileHash -LiteralPath $portable).Hash -ne $preview.sha256) { throw 'Repository launcher mismatch' }
           $extract = Join-Path $dir 'Extracted'
           Expand-Archive -LiteralPath $portable -DestinationPath $extract
           $found = @(Get-ChildItem -LiteralPath $extract -Recurse -File -Filter 'Silent-MultiProfile-Windows.exe')
           if($found.Count -ne 1 -or (Get-FileHash -LiteralPath $found[0].FullName).Hash -ne $manifest.launcherSha256){throw 'Portable payload mismatch'}
           New-Item -Type Directory -Path ./windows/dist -Force | Out-Null
           Copy-Item $found[0].FullName './windows/dist/Silent-MultiProfile-Windows.exe'
-      - name: Open verified download against live portal and query package manager
+      - name: Open verified installer payload against live portal and query package manager
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -228,3 +342,30 @@ jobs:
             if(!$verified){ $misses += $id; Write-Host "UNVERIFIED $id publisher file" }
           }
           if($misses.Count -ne 0){ throw "Unverified downloads $misses" }
+
+  dashboard-menus:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22.24.0
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Exercise member and administrator navigation against the release
+        working-directory: portal
+        env:
+          PORTAL_RUNNER_TYPE: ${{ runner.environment }}
+          SMP_BROWSER_MYSQL: '1'
+        run: |
+          npm ci --ignore-scripts --no-fund
+          python3 -m pip install playwright==1.59.0
+          sudo systemctl start mysql.service
+          unzip -o ../MultiProfile-1.1.0-Browser-Center-Hostinger.zip 'dist/*'
+          cp ../.github/qa/menu-accounts.mjs release-tools/menu-accounts.mjs
+          cp ../.github/qa/menus.py tests/menus.py
+          node release-tools/menu-accounts.mjs

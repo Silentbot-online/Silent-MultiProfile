@@ -1,0 +1,62 @@
+.shell .mp-import-panel {
+  --mp-accent: #4f46e5;
+  --mp-ink: #1d2740;
+  --mp-muted: #51607b;
+  --mp-line: #d8deeb;
+  --mp-space: clamp(16px, 3vw, 28px);
+  color-scheme: light;
+  color: var(--mp-ink);
+  background: white;
+  border: 1px solid var(--mp-line);
+  border-radius: 16px;
+  padding: 0;
+  margin-block: 16px 24px;
+  overflow: hidden;
+  box-shadow: 0 8px 26px rgb(22 33 68 / 8%);
+}
+.shell .mp-import-panel [hidden],.mp-import-panel :is(.mp-import-error,.mp-import-count):empty{display:none}
+.shell .mp-import-panel h2 {
+  margin: 0;
+  padding: 18px var(--mp-space);
+  background: linear-gradient(115deg, #4338ca, #5748e9);
+  color: white;
+  font-size: 20px;
+  letter-spacing: -.02em;
+  line-height: 1.35;
+  scroll-margin-top: 90px;
+}
+.shell .mp-import-panel :is(.hint,.form-help){color:var(--mp-muted);font-size:14px;line-height:1.6;margin:0}
+.shell .mp-import-panel .hint{padding:20px var(--mp-space) 14px}
+.mp-import-panel form{padding:0 var(--mp-space) var(--mp-space);gap:16px}
+.mp-import-panel .mp-import-fields{min-width:0;padding:0;border:0;margin:0}
+.mp-import-modes{display:flex;gap:4px;background:#eef1fa;border-radius:12px;padding:4px;margin-bottom:18px}
+.mp-import-modes button{flex:1;padding:9px 12px;border-radius:9px;min-height:42px;border:0;background:transparent;font-weight:650;color:var(--mp-muted)}
+.mp-import-modes button[aria-pressed=true]{background:white;color:#4338ca;box-shadow:0 2px 5px #20274d1a}
+.mp-import-drop{border:1.5px dashed #a3ace2;background:#f7f8ff;border-radius:14px;padding:24px 14px;display:grid;justify-items:center;gap:12px;text-align:center}
+.mp-import-drop.mp-import-hover{background:#eeefff;border-color:var(--mp-accent)}
+.mp-import-drop strong{font-size:16px;color:var(--mp-ink)}
+.mp-import-drop span{font-size:13px;color:var(--mp-muted)}
+.mp-import-panel .mp-import-sample{background:none;border:0;color:#4138be;text-decoration:underline;text-underline-offset:3px;font-size:14px;font-weight:650;margin-block:4px;padding:12px 0}
+.mp-import-settings{display:grid;grid-template-columns:minmax(0,1fr) minmax(85px,.35fr) minmax(0,1.2fr);gap:14px;margin-bottom:16px}
+.shell .mp-import-panel .form label{color:var(--mp-ink)}
+.shell .mp-import-panel .form .field{border:1px solid #bac4d7;background:#fff;color:var(--mp-ink);font-size:15px;min-height:44px}
+.mp-import-panel :is(button,input,select):focus-visible{outline:3px solid #7b86f7;outline-offset:2px}
+.mp-import-panel :is(input,select){min-width:0}
+.mp-import-panel button:disabled{cursor:not-allowed;opacity:.58}
+.mp-import-count{font-weight:650;color:var(--mp-ink);font-size:14px}
+.mp-import-error{border:1px solid #fac6cf;padding:12px 14px;background:#fff3f5;border-radius:10px;color:#981731;font-size:14px}
+.mp-import-preview{margin:0;list-style:none;padding:0;border-radius:12px;border:1px solid var(--mp-line);max-height:270px;overflow:auto}
+.mp-import-preview li{padding:12px 14px;display:grid;gap:5px;background:#fbfcff;overflow-wrap:anywhere;color:var(--mp-ink)}
+.mp-import-preview li+li{border-top:1px solid var(--mp-line)}
+.mp-import-preview strong{font-size:15px}
+.mp-import-preview :is(span,small){color:var(--mp-muted);font-size:13px;line-height:1.5;white-space:pre-wrap}
+.shell .mp-import-panel .form .btn{min-height:44px;margin:0;background:var(--mp-accent);border:1px solid var(--mp-accent);color:white;box-shadow:none}
+.shell .mp-import-panel .form .btn.ghost{color:#4338ca;background:#fff;border-color:#b5bce5}
+.shell .mp-import-panel .form .btn.ghost:hover{filter:none;background:#eef0ff}
+@media(max-width:760px){
+  .mp-import-settings{grid-template-columns:minmax(0,1fr) 90px}
+  .mp-import-settings label:last-child{grid-column:1/-1}
+  .mp-import-modes button{font-size:14px;padding-inline:6px}
+  .shell .mp-import-panel .form .field{font-size:16px}
+  .mp-import-panel .actions>*{flex:1 1 145px}
+}

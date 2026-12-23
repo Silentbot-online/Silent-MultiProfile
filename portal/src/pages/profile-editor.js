@@ -5,12 +5,13 @@ function profileEditorMarkup(profile,here,selector){
       <span>${profile?profileID(profile.id):'Browser workspace'}</span>
       <button type="button" aria-label="Close editor" id="close-profile">×</button></header>
     <form class="form" id="profile-form">
-      <section class="mp-edit-card mp-edit-pair">
+      <section class="mp-edit-card mp-edit-pair" aria-labelledby="profile-general">
+        <h3 class="mp-title" id="profile-general">${svg('profiles')} General</h3>
         <label>Profile name<input class="field" name="name" required maxlength="140" autocomplete="off" placeholder="Name this workspace" value="${esc(profile?.name)}"></label>
-        <label>Homepage (optional)<input class="field" name="homepage" type="url" placeholder="https://example.com" maxlength="500" value="${esc(profile?.homepage)}"></label>
+        <label>Homepage (optional)<input class="field" name="homepage" type="url" placeholder="Default · Connection &amp; device" maxlength="500" value="${esc(profile?.homepage)}"><small>Leave empty to show this browser’s IP and device details at launch.</small></label>
       </section>
-      <section class="mp-edit-card">
-        <div class="mp-title"><strong>${svg('devices')} Browser and device</strong>
+      <section class="mp-edit-card" aria-labelledby="profile-environment">
+        <div class="mp-title"><h3 id="profile-environment">${svg('devices')} Browser and device</h3>
           <button class="mp-secondary" type="button" id="config-toggle" aria-controls="config-pool" aria-expanded="false">${svg('search')} Browse configurations</button>
         </div>
         <div id="config-pool" hidden></div>
@@ -18,7 +19,17 @@ function profileEditorMarkup(profile,here,selector){
         <div class="choices">${selector('Device type','device_type',deviceTypes,here?.kind==='Phone'?'phone':here?.kind==='Tablet'?'tablet':'desktop')}${selector('Platform','os',platforms,here?.system==='macOS'?'MacOS':here?.system)}${selector('Browser','browser',browsers,here?.browser)}</div>
         <div class="profile-recommend" id="recommend" aria-live="polite"></div>
       </section>
-      <section class="mp-edit-card mp-edit-pair">
+      ${profile?'':`<section class="mp-edit-card mp-edit-pair mp-network" aria-labelledby="profile-network-title">
+        <h3 class="mp-title" id="profile-network-title">${svg('browsers')} Connection check</h3>
+        <div><label for="create-ip">Expected IP (optional)</label>
+        <input type="text" class="field" id="create-ip" name="expectedIp" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="45" aria-describedby="create-help" placeholder="IPv4 or IPv6 address">
+        <p class="form-help" id="create-help">Save an approved address for comparison in Devices. Your connection stays the same.</p></div>
+        <div class="create-report"><div><button type="button" id="create-check">Check my IP</button>
+          <button type="button" id="create-use" hidden>Use checked IP</button></div>
+          <p id="create-result" role="status">Check what the portal sees on this device. Only the address you choose is saved.</p></div>
+      </section>`}
+      <section class="mp-edit-card mp-edit-pair" aria-labelledby="profile-organization">
+        <h3 class="mp-title" id="profile-organization">${svg('settings')} Assignment and tags</h3>
         <div><label>Assign on save<select class="field" name="assignTo"><option value="">${profile?'Keep current assignments':'Save without assigning'}</option>${deviceChoices()}</select></label>
         <p class="form-help">Refresh the selected device to see its new assignment. Only the person at that device can open a browser.</p></div>
         <div><label>Notes<textarea class="field" rows="3" maxlength="2000" name="notes" aria-describedby="profile-tag-help" placeholder="Project details or reminders">${esc(profile?.notes)}</textarea></label>
@@ -30,8 +41,8 @@ function profileEditorMarkup(profile,here,selector){
       <div class="mp-buttons"><button type="button" id="reset-profile">Reset</button>
         <button type="button" id="cancel-modal">Cancel</button>
         <button type="submit">Save profile</button>
-        <button class="mp-primary" type="submit" id="save-open">${svg('open')} Save &amp; open${desktopPortal()?' in app':''}</button></div>
-      <small>${desktopPortal()?'Save &amp; open in app uses Edge WebView2. Installed browsers are managed separately in <a href="/downloads#launcher">Windows setup</a>.':'Save &amp; open uses this window and its existing browser storage. Use Back to return. For a separate local folder, use the <a href="/downloads#launcher" rel="noopener">Windows launcher</a>.'}</small></div>
+        <button class="mp-primary" type="submit" id="save-open">${svg('open')} Save &amp; open${desktopPortal()&&!nativeLauncher()?' in app':''}</button></div>
+      <small>${nativeLauncher()?'The opening mode above the profile list applies when you save. Installed browsers open separately. This app uses WebView2. <a href="/downloads#launcher">Windows setup</a>':desktopPortal()?'Save &amp; open in app uses Edge WebView2. Installed browsers are managed separately in <a href="/downloads#launcher">Windows setup</a>.':'Save &amp; open uses this window and its existing browser storage. Use Back to return. For a separate local folder, use the <a href="/downloads#launcher" rel="noopener">Windows launcher</a>.'}</small></div>
     </form>`;
 }
 function availableConfigurations(){
@@ -48,17 +59,50 @@ function availableConfigurations(){
   }
   return results;
 }
-function configRows(items,term='',platform=''){
+function configRows(items,term='',platform='',source='',brand=''){
+  const query=term.trim().toLowerCase();
   const rows=items.map((row,i)=>{
     if(platform&&row.os!==platform)return '';
-    if(!Object.values(row).join(' ').toLowerCase().includes(term.trim().toLowerCase()))return '';
+    if(source&&row.source!==source)return '';
+    if(brand&&row.browser!==brand)return '';
+    if(!Object.values(row).join(' ').toLowerCase().includes(query))return '';
     return `<button type="button" data-config="${i}" class="mp-config-row">
       <span>${svg(row.kind)}${esc(row.label)}</span><span>${esc(row.kind)}</span><span>${esc(prettyOS(row.os))}</span>
       <span>${esc(row.browser)}</span><span>${esc(row.source)}</span></button>`;
   }).join('');
-  return rows||'<p>No matching configuration. Try a different platform or search.</p>';
+  return rows||'<p>No matching configuration. Clear the filters to see all options.</p>';
+}
+function bindCreateConnection(form){
+  const field=form.elements.expectedIp;
+  if(!field)return;
+  const check=form.querySelector('#create-check'),use=form.querySelector('#create-use');
+  const result=form.querySelector('#create-result'),initial=result.textContent;
+  let observed='',generation=0;
+  form.addEventListener('reset',()=>{
+    generation++;observed='';result.textContent=initial;use.hidden=true;check.disabled=false;
+  });
+  check.onclick=async()=>{
+    const current=++generation;
+    observed='';check.disabled=true;use.hidden=true;result.textContent='Checking this device…';
+    try{
+      const data=await api('/api/connection');
+      if(!form.isConnected||current!==generation)return;
+      if(!['peer','relay'].includes(data.source)||!data.address){
+        result.textContent='A public IP is unavailable here. You can still enter an approved address.';return;
+      }
+      observed=data.address;use.hidden=false;
+      result.textContent=observed+(data.source==='relay'?' · A relay may report the gateway address.':' · Observed by the portal.');
+    }catch(e){
+      if(!me)return flash(e.message,true);
+      if(current===generation)result.textContent=e.message;
+    }finally{
+      if(current===generation&&!form.querySelector('[type=submit]').disabled)check.disabled=false;
+    }
+  };
+  use.onclick=()=>{if(observed){field.value=observed;field.focus();}};
 }
 function bindProfileEditor(bg,form,profile,syncBrowsers,update){
+  bindCreateConnection(form);
   const pool=bg.querySelector('#config-pool'),toggle=bg.querySelector('#config-toggle');
   const {browser,device_type,os}=form.elements;
   const items=availableConfigurations();
@@ -107,28 +151,47 @@ function bindProfileEditor(bg,form,profile,syncBrowsers,update){
     bg.querySelector('#modal-error').textContent='';
     form.elements.name.focus();
   };
-  bg.querySelector('#close-profile').onclick=()=>bg.remove();
+  const closeEditor=()=>{
+    const back=document.querySelector(profile?'.pt-action[data-op="edit"][data-id="'+Number(profile.id)+'"]':'.pt-new');
+    bg.remove();back?.focus();
+  };
+  bg.querySelector('#close-profile').onclick=bg.querySelector('#cancel-modal').onclick=closeEditor;
   bg.addEventListener('keydown',e=>{
     if(e.key==='Escape'&&!reset.disabled){
-      if(!pool.hidden){hide();toggle.focus();}else bg.remove();
+      if(!pool.hidden){hide();toggle.focus();}else closeEditor();
     }
   });
   toggle.onclick=()=>{
     if(!pool.hidden){hide();return;}
     toggle.setAttribute('aria-expanded','true');
     pool.hidden=false;
-    pool.innerHTML=`<div class="mp-config-tools"><input type="search" class="field" aria-label="Search configurations" placeholder="Search devices, browsers or profiles">
-      <select class="field" aria-label="Configuration platform"><option value="">All platforms</option>${options(platforms)}</select></div>
+    const choices=key=>options([...new Set(items.map(item=>item[key]))].sort());
+    pool.innerHTML=`<div class="mp-config-tools">
+      <input type="search" class="field" aria-label="Search configurations" placeholder="Search devices, browsers or profiles">
+      <select class="field" id="config-platform" aria-label="Configuration platform"><option value="">All platforms</option>${choices('os')}</select>
+      <select class="field" id="config-browser" aria-label="Configuration browser"><option value="">All browsers</option>${choices('browser')}</select>
+      <select class="field" id="config-source" aria-label="Configuration source"><option value="">All sources</option>${choices('source')}</select>
+      <button type="button" id="config-clear">Clear filters</button></div>
+      <div id="config-count" role="status"></div>
       <div class="mp-config-row mp-head"><span>Configuration</span><span>Device</span><span>Platform</span><span>Browser</span><span>Source</span></div>
       <div class="mp-config-results"></div><p>Choose a row to copy the device type, platform and browser. Signed-in devices use information reported by the browser.</p>`;
-    const search=pool.querySelector('input'),filter=pool.querySelector('select'),rows=pool.querySelector('.mp-config-results');
+    const search=pool.querySelector('input'),rows=pool.querySelector('.mp-config-results');
+    const platform=pool.querySelector('#config-platform'),source=pool.querySelector('#config-source'),brand=pool.querySelector('#config-browser');
     search.onkeydown=e=>{if(e.key==='Enter')e.preventDefault();};
-    const refresh=()=>{rows.innerHTML=configRows(items,search.value,filter.value);};
+    const refresh=()=>{
+      rows.innerHTML=configRows(items,search.value,platform.value,source.value,brand.value);
+      rows.scrollTop=0;
+      pool.querySelector('#config-count').textContent=rows.querySelectorAll('[data-config]').length+' of '+items.length+' configurations';
+    };
+    pool.querySelector('#config-clear').onclick=()=>{
+      search.value=platform.value=source.value=brand.value='';
+      refresh();search.focus();
+    };
     rows.onclick=e=>{
       const btn=e.target.closest('[data-config]');if(!btn)return;
       const pick=items[Number(btn.dataset.config)];
       if(pick)apply(pick.kind,pick.os,pick.browser);
     };
-    filter.onchange=search.oninput=refresh;refresh();search.focus();
+    platform.onchange=source.onchange=brand.onchange=search.oninput=refresh;refresh();search.focus();
   };
 }

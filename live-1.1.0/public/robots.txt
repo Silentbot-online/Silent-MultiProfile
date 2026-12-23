@@ -1,0 +1,4 @@
+User-agent: *
+Disallow: /api/
+Disallow: /dashboard
+Sitemap: https://multiprofile.silentbot.online/sitemap.xml

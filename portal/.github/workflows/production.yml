@@ -84,7 +84,7 @@ jobs:
         uses: actions/checkout@v6
         with:
           repository: Silentbot-online/Silent-MultiProfile
-          ref: ba958615dd3b8cabdf7bbfb12aa466323edd1fa0
+          ref: d2a40a559b2fa8b9a383c727e46e2eb721f636e6
           path: baseline
           sparse-checkout: portal/downloads
           persist-credentials: false

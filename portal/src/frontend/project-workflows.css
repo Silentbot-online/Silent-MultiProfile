@@ -1,0 +1,73 @@
+/* Homepage product sections. Keep account connection controls independent. */
+.public-site :is(#network-management,#platforms){
+  scroll-margin-top:76px;padding-block:clamp(56px,7vw,96px);
+  border-block-start:1px solid #1e293b
+}
+.public-site :is(#network-management,#platforms) h2{
+  font-size:clamp(30px,3.25vw,42px);line-height:1.19;letter-spacing:-.035em;text-wrap:balance
+}
+.public-site :is(#network-management,#platforms) h2 span{color:#92dbfb}
+@supports (background-clip:text){
+  .public-site :is(#network-management,#platforms) h2 span{
+    background:linear-gradient(110deg,#afb7ff 0%,#7dd3fc 56%,#64ecd0);background-clip:text;color:transparent
+  }
+}
+.public-site :is(#network-management,#platforms) .subtitle{color:#a6afff}
+.nm-lead{font-size:16px;line-height:1.7;color:#bfcbdf;margin:18px 0 0;text-wrap:pretty}
+.nm-layout{display:grid;grid-template-columns:1.05fr 1fr;align-items:center;gap:clamp(32px,6vw,88px)}
+.nm-copy,.nm-figure,.pf-group>*{min-width:0}
+.nm-benefits,.pf-group ul{list-style:none;padding:0;margin:0}
+.nm-benefits{display:grid;gap:19px;margin-top:32px}
+.nm-benefits li{display:flex;align-items:flex-start;gap:15px;color:#b2bfd5;line-height:1.55}
+.nm-benefits strong{display:block;color:#eff5ff;font-size:15px;margin-bottom:2px}
+.public-site :is(.nm-benefits,.pf-group,.nm-links) svg{
+  fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round
+}
+.public-site .nm-benefits svg{width:22px;height:22px;color:#78dfd1;margin-top:1px}
+.nm-figure{margin:0;text-align:center}
+.public-site .nm-art{display:block;width:100%;height:auto;background:radial-gradient(ellipse at 48% 46%,#3b42aa45,transparent 65%)}
+.nm-figure figcaption{margin:14px auto 0;max-width:380px;color:#a9b8d2;line-height:1.65;font-size:13px;text-wrap:balance}
+.nm-links{display:flex;align-items:center;gap:12px 24px;flex-wrap:wrap;margin-top:32px}
+.public-site .nm-links a{display:inline-flex;align-items:center;justify-content:center;gap:10px;min-height:46px;color:#aec0ff;font-size:15px;font-weight:700}
+.public-site .nm-links a:hover{text-decoration:underline;text-underline-offset:4px;color:white}
+.public-site .nm-links .nm-primary{background:#503ee9;color:white;border-radius:11px;padding:12px 20px;box-shadow:0 8px 20px #4034e532}
+.public-site .nm-links .nm-primary:hover{background:#6151ed;text-decoration:none}
+.public-site .nm-links a:focus-visible{outline:3px solid #7dd3fc;outline-offset:5px}
+#platforms{background:#020617;text-align:center}
+#platforms .nm-lead{margin-inline:auto;max-width:690px}
+.pf-list{margin:42px auto 30px;max-width:1080px;border-block:1px solid #26334c}
+.pf-group{--ink:#afaaff;display:grid;grid-template-columns:minmax(265px,32%) 1fr;gap:30px;align-items:center;padding:25px 8px;text-align:left}
+.pf-group+.pf-group{border-top:1px solid #202b43}
+.pf-group:nth-child(2){--ink:#79dccf}
+.pf-group:nth-child(3){--ink:#79cbff}
+.pf-group:nth-child(4){--ink:#f4bf78}
+.pf-group h3{font-size:16px;line-height:1.45;letter-spacing:-.01em;margin:0;display:flex;gap:14px;align-items:center;text-wrap:balance}
+.public-site .pf-group svg{width:42px;height:42px;padding:10px;box-sizing:border-box;color:var(--ink);background:#171f38;background:color-mix(in srgb,var(--ink) 12%,#070e21);border-radius:12px}
+.pf-group ul{display:flex;flex-wrap:wrap;gap:8px 0;color:#c1cee3;font-size:15px;line-height:1.55}
+.pf-group li{display:flex;align-items:center;white-space:nowrap}
+.pf-group li:not(:last-child)::after{content:"";display:block;width:3px;height:3px;margin-inline:13px;background:#627799;border-radius:50%}
+.pf-guidance{font-size:14px;color:#abbad1;line-height:1.7;margin:0 auto;max-width:730px;text-wrap:balance}
+#platforms .nm-links{margin-top:12px;justify-content:center}
+@media(max-width:980px){
+  .public-site :is(#network-management,#platforms){scroll-margin-top:126px}
+  .public-site .nm-layout{grid-template-columns:1fr;max-width:730px;gap:30px}
+  .nm-figure{width:min(450px,100%);justify-self:center}
+  .pf-group{grid-template-columns:1fr;gap:14px}
+}
+@media(max-width:560px){
+  .public-site :is(#network-management,#platforms) h2{font-size:clamp(26px,7.6vw,34px)}
+  .nm-lead{font-size:15px}
+  .nm-benefits{gap:17px;margin-top:26px}
+  .nm-benefits li{gap:12px}
+  .nm-links{justify-content:center;gap:4px}
+  .public-site .nm-links .nm-primary{width:100%;padding-inline:12px}
+  .pf-list{margin-top:30px}
+  .pf-group{padding:22px 0}
+  .pf-group ul{font-size:14px}
+  .pf-group li:not(:last-child)::after{margin-inline:9px}
+}
+@media(forced-colors:active){
+  .public-site :is(#network-management,#platforms) h2 span{color:CanvasText}
+  .public-site .nm-links a{color:LinkText}
+  .public-site .nm-links .nm-primary{border:1px solid}
+}

@@ -1,0 +1,35 @@
+#root .shell .team-page{display:grid;gap:18px;color:var(--ink);min-width:0;grid-template-columns:minmax(0,1fr)}
+#root .shell .team-page [hidden],#team-status:empty{display:none!important}
+#root .shell .team-page :is(h2,h3,p,small){margin:0;overflow-wrap:anywhere}
+#root .shell .team-page h2{font-size:21px;line-height:1.35;letter-spacing:-.035em}
+#root .shell .team-page h3{font-size:17px;letter-spacing:-.018em}
+#root .shell .team-page p{font-size:14px;color:var(--muted);line-height:1.6;max-width:76ch}
+#root .shell .team-page small{display:block;color:var(--muted);font-size:13px;line-height:1.6}
+#root .shell .team-page .card,#team-list{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;min-width:0}
+#root .shell .team-page .team-intro{background:linear-gradient(115deg,#eeefff,#f1f9ff);border:1px solid #d6dcfb;display:flex}
+#root .shell .team-page .team-intro p{margin-top:6px;max-width:54ch}
+#root .shell .team-page :is(.team-intro,.team-bar,form[data-note],.actions){display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+#root .shell .team-page .actions{justify-content:flex-start;gap:8px}
+#root .shell .team-page .btn{font-size:14px;min-height:42px;white-space:normal}
+#root .shell .team-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(210px,100%),1fr));gap:14px}
+#root .shell .team-page label{display:grid;min-width:0;gap:7px;color:var(--ink);font-weight:600;font-size:14px}
+#root .shell .team-page .field{width:100%;min-width:0;min-height:44px;font-weight:400}
+#root .shell .team-page .team-bar input,#root .shell .team-page form[data-note] label{flex:1 1 220px}
+#root .shell .team-page .team-picks,#root .shell .team-page ul{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));list-style:none;padding:6px;gap:6px;max-height:300px;overflow:auto;overscroll-behavior:contain;border:1px solid var(--edge);border-radius:12px}
+#root .shell .team-picks label,#root .shell .team-page li{display:flex;padding:10px;gap:10px;align-items:center;cursor:pointer;background:#f6f8fc;overflow-wrap:anywhere;border-radius:8px}
+#root .shell .team-page li{display:block;cursor:auto}
+#root .shell .team-picks label:has(:checked){background:#e9ecff}
+#root .shell .team-picks input{width:18px;height:18px;accent-color:var(--accent);flex:none}
+#root .shell .team-picks span,.team-bar>div{min-width:0}
+#root .shell .team-check,#root .shell #team-code{padding:18px;background:#f3f6ff;border-radius:12px}
+#root .shell .team-check p{margin-bottom:12px}
+#root .shell .team-page summary{color:var(--accent);font-weight:650;padding:10px 0;cursor:pointer}
+#root .shell .team-page .team-role{display:inline-block;padding:6px 12px;background:#eef1ff;color:#4242a6;font-size:13px;font-weight:650;border-radius:12px}
+#root .shell .team-page [data-team=revoke],#root .shell .team-page [data-team=leave]{color:#a32a46}
+#root .shell #team-count{font-size:13px;color:var(--muted)}
+@media(max-width:540px){
+  #root .shell:has(.db-admin) .main{padding-bottom:calc(188px + env(safe-area-inset-bottom))}
+  #root .shell .team-page .card{padding:16px}
+  #root .shell .team-page .btn{min-height:44px}
+  #root .shell .team-page .field{font-size:16px}
+}

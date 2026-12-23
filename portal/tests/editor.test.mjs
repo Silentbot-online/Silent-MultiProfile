@@ -51,7 +51,8 @@ test('tag filtering intersects platform and device, and CSV includes only visibl
   assert.match(html,/data-pt-tag="qa"/);
   assert.match(html,/id="pt-bulk-tag"/);
   assert.doesNotMatch(evaluate(fixture+'archiveMode=true;profileTableState.checked.add(5);profileRows()'),/pt-bulk-tag/);
-  assert.doesNotMatch(evaluate('profileTagTools(21)'),/pt-bulk-tag/);
+  assert.match(evaluate('profileTagTools(200)'),/pt-bulk-tag/);
+  assert.doesNotMatch(evaluate('profileTagTools(201)'),/pt-bulk-tag/);
   assert.match(evaluate('profileRows()'),/id="pt-export"[^>]*disabled/);
 });
 test('session expiration clears profile filters, selection and pending confirmations',()=>{

@@ -3,6 +3,7 @@
 param([string]$LauncherPath, [string]$OutputDirectory)
 $ErrorActionPreference = 'Stop'
 $windowsDir = Split-Path -Parent $PSScriptRoot
+. (Join-Path $windowsDir 'PortalIcon.ps1')
 $project = Split-Path -Parent $windowsDir
 if (!$OutputDirectory) { $OutputDirectory = Join-Path (Split-Path -Parent $project) 'setup-output' }
 [void][IO.Directory]::CreateDirectory($ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputDirectory))
@@ -86,12 +87,21 @@ function New-SetupPackage {
     Add-MsiRow Directory 'Directory,DefaultDir' "'TARGETDIR','SourceDir'"
     Add-MsiRow Directory $columns "'LocalAppDataFolder','TARGETDIR','.'"
     Add-MsiRow Directory $columns "'ProgramsDir','LocalAppDataFolder','Programs'"
-    Add-MsiRow Directory $columns "'PortalDir','ProgramsDir','SILENTMP|Silent MultiProfile'"
+    Add-MsiRow Directory $columns "'PORTALDIR','ProgramsDir','SILENTMP|Silent MultiProfile'"
     Add-MsiRow Directory $columns "'ProgramMenuFolder','TARGETDIR','.'"
     New-MsiTable Component '@Component@ CHAR(72) NOT NULL, @ComponentId@ CHAR(38), @Directory_@ CHAR(72) NOT NULL, @Attributes@ SHORT NOT NULL, @Condition@ CHAR(255), @KeyPath@ CHAR(72)' '@Component@'
-    Add-MsiRow Component 'Component,ComponentId,Directory_,Attributes,KeyPath' "'App','{B304A5C9-5AAD-47D0-82D8-0B8E3AED55BD}','PortalDir',4,'Stamp'"
+    Add-MsiRow Component 'Component,ComponentId,Directory_,Attributes,KeyPath' "'App','{B304A5C9-5AAD-47D0-82D8-0B8E3AED55BD}','PORTALDIR',4,'Stamp'"
     New-MsiTable Registry '@Registry@ CHAR(72) NOT NULL, @Root@ SHORT NOT NULL, @Key@ CHAR(255) NOT NULL LOCALIZABLE, @Name@ CHAR(255) LOCALIZABLE, @Value@ CHAR(0) LOCALIZABLE, @Component_@ CHAR(72) NOT NULL' '@Registry@'
     Add-MsiRow Registry 'Registry,Root,Key,Name,Value,Component_' "'Stamp',1,'Software\SilentBot\Silent MultiProfile Setup','LauncherHash','$hash','App'"
+    # Read the original user location before costing for both repair and uninstall.
+    Add-MsiRow Registry 'Registry,Root,Key,Name,Value,Component_' "'Location',1,'Software\SilentBot\Silent MultiProfile Setup','InstallDirectory','[PORTALDIR]','App'"
+    # AppSearch queries Signature even for registry-only lookups (MSI error 2228 if absent).
+    # Leave it empty: a matching signature would turn a raw registry lookup into a file search.
+    New-MsiTable Signature '@Signature@ CHAR(72) NOT NULL, @FileName@ CHAR(255) NOT NULL, @MinVersion@ CHAR(20), @MaxVersion@ CHAR(20), @MinSize@ LONG, @MaxSize@ LONG, @MinDate@ LONG, @MaxDate@ LONG, @Languages@ CHAR(255)' '@Signature@'
+    New-MsiTable RegLocator '@Signature_@ CHAR(72) NOT NULL, @Root@ SHORT NOT NULL, @Key@ CHAR(255) NOT NULL, @Name@ CHAR(255), @Type@ SHORT' '@Signature_@'
+    Add-MsiRow RegLocator 'Signature_,Root,Key,Name,Type' "'SavedPortalDir',1,'Software\SilentBot\Silent MultiProfile Setup','InstallDirectory',2"
+    New-MsiTable AppSearch '@Property@ CHAR(72) NOT NULL, @Signature_@ CHAR(72) NOT NULL' '@Property@,@Signature_@'
+    Add-MsiRow AppSearch 'Property,Signature_' "'PORTALDIR','SavedPortalDir'"
     New-MsiTable Feature '@Feature@ CHAR(38) NOT NULL, @Feature_Parent@ CHAR(38), @Title@ CHAR(64) LOCALIZABLE, @Description@ CHAR(255) LOCALIZABLE, @Display@ SHORT, @Level@ SHORT NOT NULL, @Directory_@ CHAR(72), @Attributes@ SHORT NOT NULL' '@Feature@'
     Add-MsiRow Feature 'Feature,Title,Display,Level,Attributes' "'Main','Silent MultiProfile',1,1,0"
     New-MsiTable FeatureComponents '@Feature_@ CHAR(38) NOT NULL, @Component_@ CHAR(72) NOT NULL' '@Feature_@,@Component_@'
@@ -101,10 +111,10 @@ function New-SetupPackage {
     New-MsiTable Media '@DiskId@ SHORT NOT NULL, @LastSequence@ LONG NOT NULL, @DiskPrompt@ CHAR(64) LOCALIZABLE, @Cabinet@ CHAR(255), @VolumeLabel@ CHAR(32), @Source@ CHAR(72)' '@DiskId@'
     Add-MsiRow Media 'DiskId,LastSequence,Cabinet' "1,1,'#Payload.cab'"
     New-MsiTable Shortcut '@Shortcut@ CHAR(72) NOT NULL, @Directory_@ CHAR(72) NOT NULL, @Name@ CHAR(128) NOT NULL LOCALIZABLE, @Component_@ CHAR(72) NOT NULL, @Target@ CHAR(72) NOT NULL, @Arguments@ CHAR(255), @Description@ CHAR(255) LOCALIZABLE, @Hotkey@ SHORT, @Icon_@ CHAR(72), @IconIndex@ SHORT, @ShowCmd@ SHORT, @WkDir@ CHAR(72)' '@Shortcut@'
-    Add-MsiRow Shortcut 'Shortcut,Directory_,Name,Component_,Target,WkDir' "'Start','ProgramMenuFolder','SILENTMP|Silent MultiProfile','App','[#PortalExe]','PortalDir'"
+    Add-MsiRow Shortcut 'Shortcut,Directory_,Name,Component_,Target,WkDir' "'Start','ProgramMenuFolder','SILENTMP|Silent MultiProfile','App','[#PortalExe]','PORTALDIR'"
     New-MsiTable InstallExecuteSequence '@Action@ CHAR(72) NOT NULL, @Condition@ CHAR(255), @Sequence@ SHORT' '@Action@'
     $sequence = 0
-    foreach ($action in ('CostInitialize FileCost CostFinalize InstallValidate InstallInitialize ProcessComponents UnpublishFeatures RemoveShortcuts RemoveRegistryValues RemoveFiles InstallFiles CreateShortcuts WriteRegistryValues RegisterUser RegisterProduct PublishFeatures PublishProduct InstallFinalize'.Split(' '))) {
+    foreach ($action in ('AppSearch CostInitialize FileCost CostFinalize InstallValidate InstallInitialize ProcessComponents UnpublishFeatures RemoveShortcuts RemoveRegistryValues RemoveFiles InstallFiles CreateShortcuts WriteRegistryValues RegisterUser RegisterProduct PublishFeatures PublishProduct InstallFinalize'.Split(' '))) {
         $sequence += 100
         Add-MsiRow InstallExecuteSequence 'Action,Sequence' "'$action',$sequence"
     }
@@ -117,17 +127,39 @@ New-SetupPackage
 [GC]::Collect()
 [GC]::WaitForPendingFinalizers()
 
+# Ask the Windows Installer engine to resolve the package before embedding it.
+# No InstallInitialize, ExecuteAction or file/registry writes run in this preflight.
+function Test-SetupResolution {
+    $installer = New-Object -ComObject WindowsInstaller.Installer
+    $null = Invoke-MsiMember $installer UILevel @(2) SetProperty
+    $session = Invoke-MsiMember $installer OpenPackage @([string]$package,1)
+    try {
+        $null = Invoke-MsiMember $session Property @('PORTALDIR',"$work\Resolution Check") SetProperty
+        foreach ($action in 'AppSearch','CostInitialize','FileCost','CostFinalize') {
+            $status = Invoke-MsiMember $session DoAction @($action)
+            if ($status -ne 1) { throw "Windows Installer preflight failed at $action (result $status)." }
+        }
+    } finally {
+        [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($session)
+        [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($installer)
+    }
+    Write-Output 'PASS Windows Installer AppSearch and directory costing'
+}
+Test-SetupResolution
 $packageHash = (Get-FileHash -LiteralPath $package).Hash
 $constants = Join-Path $work 'Release.cs'
 [IO.File]::WriteAllText($constants,('internal static class Release { internal const string LauncherHash = "' + $hash + '", PackageHash = "' + $packageHash + '"; }'))
 $source = Join-Path $PSScriptRoot 'Setup.cs'
 $built = Join-Path $work 'Setup.exe'
-& $compiler /nologo /target:winexe /platform:anycpu /optimize+ /warnaserror+ "/out:$built" "/resource:$package,Package.msi" /reference:System.Drawing.dll /reference:System.Windows.Forms.dll /reference:Microsoft.CSharp.dll $source $constants
+$portalIcon = Join-Path $work 'portal.ico'
+New-PortalIcon $portalIcon
+& $compiler /nologo /target:winexe /platform:anycpu /optimize+ /warnaserror+ "/win32icon:$portalIcon" "/out:$built" "/resource:$package,Package.msi" /reference:System.Drawing.dll /reference:System.Windows.Forms.dll /reference:Microsoft.CSharp.dll $source $constants
 if ($LASTEXITCODE -ne 0) { throw "Compiler failed $LASTEXITCODE" }
+Assert-PortalIcon $built
 $probe = Start-Process -FilePath $built -ArgumentList '--self-test' -WindowStyle Hidden -Wait -PassThru
 if ($probe.ExitCode -ne 0) { throw 'Embedded installer package check failed' }
 Copy-Item -LiteralPath $built -Destination $output -Force
-foreach ($file in @($payload,$package,$cabinet,$constants,$built,(Join-Path $work 'check\PortalExe'))) {
+foreach ($file in @($payload,$package,$cabinet,$constants,$built,$portalIcon,(Join-Path $work 'check\PortalExe'))) {
     Remove-Item -LiteralPath $file
 }
 [IO.Directory]::Delete((Join-Path $work 'check'),$false)

@@ -50,14 +50,64 @@ function returnFromGuide(){
 }
 function launcherGuide(){
   return ['Windows browser setup',`
-    <h2>Browse inside Silent MultiProfile</h2>
+    <h2>Open a saved profile</h2>
+    <p>${nativeLauncher()?'In Profiles, choose This app or Selected browser before pressing Play. Installed browsers use their own windows. Choose Setup on any profile to see both options.':'To open the selected Windows browser, close the old app and use Repair or update in the latest 1.1.0 installer.'}</p>
     <p>Open in app uses the embedded Edge WebView2 browser. Your selected profile keeps its local data separately. Choose Workspace to return to the portal.</p>
     <h2>Set up an installed browser</h2>
     <p>Choose a browser below for installation and update instructions. Installing a browser does not change the embedded engine.</p>
     <div class="smp-setup-buttons">${nativeBrowsers.map(name=>publisherGuideButton(name,'Windows')).join('')}</div>
-    ${desktopPortal()?'':'<p>Save your edits first. On the Downloads page, verify the unsigned setup package and its SHA-256 checksum before installing. Keep Windows protections enabled.</p>'}`];
+    ${desktopPortal()?'':'<p>Save your edits first. On the Downloads page, review the unsigned Windows preview before installing. Keep Windows protections enabled.</p>'}`];
+}
+function workspaceGuide(){
+  // A guide can be opened over an edit. Never turn the guide into a way to discard it.
+  const editing=!!document.querySelector('#editor form, #mp-import-form, #team-invite:not([hidden]), #team-join:not([hidden]), #team-code:not([hidden]), #preset-panel:not([hidden]), .mfa-enrollment, .mfa-form, #net-confirm:not([hidden]), .shell .confirm, #prefs-revert:enabled')
+    ||Array.from(root.querySelectorAll('form[data-form] input, form[data-form] select, #net-expected, #pt-bulk-tag')).some(field=>{
+      if(field.type==='password')return Boolean(field.value);
+      if(field.type==='checkbox'||field.type==='radio')return field.checked!==field.defaultChecked;
+      if(field.tagName==='SELECT'){
+        const initial=Array.from(field.options).findIndex(option=>option.defaultSelected);
+        return field.selectedIndex>=0&&field.selectedIndex!==Math.max(initial,0);
+      }
+      return field.value!==field.defaultValue;
+    });
+  const entries=[
+    ['profiles','Create and organize profiles','Choose New profile. Pick a device, system and browser. You can add an expected IP for comparison. Leave the homepage blank to open Connection &amp; device.',
+      'Quick applies a preset. Multiple previews up to 200 profiles from an XLSX, CSV or JSON file. To remove one of your profiles, archive it first. In Archived, restore it or review its ID before confirming permanent deletion. This does not erase browser data saved on your devices.'],
+    ['devices','Assign a profile and check your connection','Find This device, choose a profile and save the assignment. Rename familiar sign-ins and sign out of any you no longer use.',
+      'Choose IP check, then Check my IP. Compare the address seen by the portal with your saved reference. Select up to 200 profiles to save or clear an expected IPv4 or IPv6 address. Your connection stays the same.'],
+    ['browsers','Choose how profiles open','In the Windows app choose This app for an embedded view or Selected browser for a separate window. The web portal opens the homepage in your current browser.',
+      'Use the browser catalog for setup instructions. Saving a preference does not install software. Mobile setup explains how to preview a layout and test on a device.'],
+    ['team','Share a project','Select profiles and create a seven-day invitation for one email address. Send the code privately. The recipient signs in to Team and chooses Join.',
+      'Viewers see the selected profile summaries. Contributors can also edit a shared note. Use Revoke to end access. Archiving removes that profile from all shares.'],
+    ['account','Protect your account','Use Two-factor to set up your authenticator. Store the recovery codes privately. Changing your password signs you out on every device.'],
+    ['activity','Review recent changes','Filter your history by category. Export page CSV includes only the events on the current page. Use Devices to end an unfamiliar session.'],
+    ['settings','Customize the workspace','Choose a startup page, Quick preset and layout density. Review the export privacy setting and optional tools. Save, then refresh on other signed-in devices.'],
+    ...(me?.role==='admin'?[['admin','Review administration','Check account and profile totals and review recent audit events.']]:[])
+  ];
+  return ['Workspace guide',`<section class="wb-manual">
+    <p>${editing?'Use Back to return to your work. Finish your changes before opening another section.':'Follow these steps or open a section to pick up where you left off.'}</p>
+    ${entries.map(([key,title,...paragraphs],i)=>`<details ${(view==='overview'?i===0:key===view)?'open':''}>
+      <summary><span class="db-number">${i+1}</span>${title}</summary>
+      ${paragraphs.map(t=>`<p>${t}</p>`).join('')}${editing?'':linkTo(key,'Go to '+sections[key])}</details>`).join('')}
+    <h2>Product roadmap</h2>
+    <dl class="db-roadmap">
+      <div><dt>Available now</dt><dd>Team invitations, XLSX import, 200-profile batches, IP comparisons, download checks and two-factor authentication.</dd></div>
+      <div><dt>Planned</dt><dd>Windows publisher signing and testing on more physical devices.</dd></div>
+      <div><dt>Under review</dt><dd>Shared project folders and single sign-on.</dd></div>
+    </dl>
+    ${editing?'':'<nav aria-label="More resources"><a href="/downloads">Downloads</a><a href="/start">Connection &amp; device</a><a href="/contact">Support</a></nav>'}
+  </section>`];
 }
 function bindPortalGuides(){
+  // Keep an open profile or import draft intact when a second action would replace it.
+  document.addEventListener('click',event=>{
+    const trigger=event.target.closest('button');
+    if(!trigger||!trigger.closest('.shell')||trigger.closest('#editor')||!root.querySelector('#editor form'))return;
+    if(!trigger.matches('[data-op], #pt-import, [data-pt-bulk="apply"], [data-open-profile]'))return;
+    event.preventDefault();
+    event.stopPropagation();
+    showPortalGuide(trigger,['Finish editing first','<p>Return to your draft and save or cancel it before starting another action.</p>']);
+  },true);
   window.addEventListener('popstate',closePortalGuide);
   document.addEventListener('keydown',event=>{
     if(portalGuide&&event.key==='Escape'&&!event.defaultPrevented){event.preventDefault();returnFromGuide();}
@@ -66,6 +116,7 @@ function bindPortalGuides(){
     if(event.defaultPrevented||event.button!==0||event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;
     const button=event.target.closest('button');
     if(button){
+      if(button.id==='wb-help'&&me&&button.closest('.shell')){showPortalGuide(button,workspaceGuide());return;}
       if(button.id==='smp-return'){returnFromGuide();return;}
       if(button.dataset.installGuide){
         showPortalGuide(button,publisherGuide(button.dataset.installGuide,button.dataset.platform));
@@ -73,7 +124,7 @@ function bindPortalGuides(){
       }
       if(!event.isTrusted||!desktopPortal())return;
       if(button.dataset.openProfile&&root.contains(button)){
-        void openDesktopProfile(Number(button.dataset.openProfile));
+        void openDesktopProfile(Number(button.dataset.openProfile),button.dataset.embedded==='true');
         return;
       }
       const name=button.dataset.nativeSetup;
@@ -123,11 +174,22 @@ async function operation(btn){
   const op=btn.dataset.op,id=btn.dataset.id;
   if(pending)return;
   const profile=profiles.find(p=>String(p.id)===id);
+  if(op==='delete'){requestProfileDeletion(btn,Number(id));return;}
   if(op==='new'||op==='edit'){
     if(!document.getElementById('preset-panel')?.hidden&&document.getElementById('preset-panel'))document.getElementById('preset-close').click();
     showModal(profile,op==='new'?quickProfilePreset():null);return;}
   if(op==='archive-mode'){archiveMode=!archiveMode;queryText=deviceFilter='';confirmAction='';flash('');return;}
-  if(['archive','revoke','others','cancel'].includes(op)){
+  if(op==='archive'||(op==='cancel'&&confirmAction.startsWith('archive:'))){
+    const rowId=Number(op==='archive'?id:confirmAction.slice('archive:'.length));
+    const draft=document.getElementById('pt-bulk-tag')?.value;
+    refreshRows(op==='archive'?'archive:'+rowId:'');
+    const input=document.getElementById('pt-bulk-tag');
+    if(input&&draft)input.value=draft;
+    const next=op==='archive'?'yes-archive':'archive';
+    root.querySelector('[data-op="'+next+'"][data-id="'+rowId+'"]')?.focus();
+    return;
+  }
+  if(['revoke','others','cancel'].includes(op)){
     confirmAction=op==='cancel'?'':op+':'+id;flash('');
     root.querySelector('[data-op^="yes-"]')?.focus();return;
   }
@@ -186,17 +248,18 @@ function render(){
   if(!me)return authScreen('login');
   const title=({overview:'Dashboard',profiles:'Profile management',browsers:'Browser setup',account:'Account & security'})[view]||sections[view];
   document.title=title+' | Silent MultiProfile';
-  const content={overview,profiles:profileList,account,devices:deviceList,browsers:setupPage,activity:activityView,settings:settingsPage,admin:()=>'<div id="admin-region" class="loading">Loading administration…</div>'};
-  root.innerHTML=`<div class="shell" data-density="${workspacePrefs.density}" data-motion="${workspacePrefs.motion}">${sidebar()}<main class="main"><header class="top"><div><div class="eyebrow">SILENT MULTIPROFILE / ${view.toUpperCase()}</div><h1 tabindex="-1">${title}</h1></div>
-    <div class="actions"><span class="pill">● Signed in</span>${button('logout',svg('logout')+' Sign out')}</div></header>
-    <div id="status" aria-live="polite">${notice()}</div>${content[view]()}
-    <footer class="footer"><span>© 2026 Silent MultiProfile</span><a href="/downloads">Downloads</a><a href="/privacy">Privacy</a><a href="/contact">Support</a></footer></main></div>`;
+  const content={overview,team:teamPage,profiles:profileList,account,devices:deviceList,browsers:setupPage,activity:activityView,settings:settingsPage,admin:()=>'<div id="admin-region" class="loading">Loading administration…</div>'};
+  root.innerHTML=`<div class="shell" data-density="${workspacePrefs.density}" data-motion="${workspacePrefs.motion}">${sidebar()}<main class="main" aria-labelledby="workspace-title"><header class="top"><div><div class="eyebrow">Silent MultiProfile / ${sections[view]}</div><h1 id="workspace-title" tabindex="-1">${title}</h1></div>
+    <div class="actions"><span class="pill">Signed in</span>${button('logout',svg('logout')+' Sign out')}</div></header>
+    <div id="status" aria-live="polite">${notice()}</div>${sectionLinks(view)}${content[view]()}
+    <footer class="footer"><span>&copy; 2026 Silent MultiProfile</span><a href="/downloads">Downloads</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="/contact">Support</a><a href="#workspace-title">Back to top</a></footer></main></div>`;
   root.querySelectorAll('[data-op]').forEach(b=>b.onclick=()=>operation(b));
   root.querySelectorAll('[data-form]').forEach(form=>form.addEventListener('submit',saveSettings));
-  root.querySelector('input[type=search]')?.addEventListener('input',e=>{queryText=e.target.value;refreshRows();});
+  if(view==='profiles'||view==='overview')root.querySelector('input[type=search]')?.addEventListener('input',e=>{queryText=e.target.value;refreshRows();});
   root.querySelector('#device-filter')?.addEventListener('change',e=>{deviceFilter=e.target.value;refreshRows();});
   if(view==='admin')void adminView();
   if(view==='account')bindMfaSettings();
+  if(view==='team')void bindTeam();
   if(view==='activity')bindHistory();
   if(view==='settings'){bindWorkspaceSettings();bindAddonCenter();}
   if(view==='devices'){void bindNetworkPanel();bindLayout();}
@@ -205,8 +268,8 @@ function render(){
   if(view==='browsers')bindCatalog();
   if(view==='profiles'||view==='overview')bindProfileTable();
 }
-function refreshRows(){
-  confirmAction='';
+function refreshRows(confirmation=''){
+  confirmAction=confirmation;
   const list=document.getElementById('profile-list');list.innerHTML=profileRows();
   list.querySelectorAll('[data-op]').forEach(b=>b.onclick=()=>operation(b));
 }

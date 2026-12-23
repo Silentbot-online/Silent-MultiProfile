@@ -1,0 +1,120 @@
+/* Light workbench shared by the signed-in web and installed app views. */
+.shell #profile-table-panel,
+.shell #editor {
+  --wb-gradient:linear-gradient(110deg,#303e8c,#4956bc 60%,#6560ea);
+  --wb-shadow:0 5px 18px rgb(37 50 107 / 6%);
+}
+.shell #profile-table-panel {
+  --pt-ink:#1b2649;
+  --pt-muted:#555f7b;
+  --pt-edge:#e5e9f4;
+  --pt-blue:#404fbe;
+  background:white;
+  border-color:#dfe4f1;
+  border-radius:16px;
+  box-shadow:var(--wb-shadow);
+}
+.shell .pt-panel .smp-destination {color:var(--pt-ink);background:#eef1ff;border-color:var(--pt-edge)}
+.shell .pt-panel .smp-destination .field {color:var(--pt-ink);background:#fff;border-color:#c3cdec;max-width:100%}
+.shell .pt-panel .pt-tools {background:#fff;padding:14px;gap:8px}
+.shell .pt-panel .pt-tools .pt-new {background:#404fbe;color:white;box-shadow:0 3px 8px #33419c24}
+.shell .pt-panel .pt-tools .pt-new:hover {background:#2d398e}
+.shell .pt-panel .pt-search {background:#f6f8fd;border-color:#e2e6f2;gap:8px}
+.shell .pt-panel .pt-search input {background:transparent;border:0;color:var(--pt-ink)}
+.shell .pt-panel .pt-search:focus-within {background:#fff;border-color:#626bd6;box-shadow:0 0 0 3px #464dc81a}
+.shell .pt-panel .pt-filters {background:var(--wb-gradient);gap:12px;padding:12px 14px}
+.shell .pt-panel .pt-filters label {color:#fff;min-width:0}
+.shell .pt-panel .pt-filters select {background:#22307b40;border-color:#ffffff52;min-width:0;max-width:100%;text-overflow:ellipsis}
+.shell .pt-panel .pt-filters :is(select,button):hover {background:#24307672}
+.shell .pt-panel .pt-filters button {color:white;background:#26347940;border-color:#ffffff45}
+.shell .pt-panel .pt-batch {background:#f5f7ff;border-bottom:1px solid var(--pt-edge);min-height:50px}
+.shell .pt-panel .pt-batch:has([data-pt-bulk="ask"],[data-pt-bulk="apply"]) {background:#e9edff}
+.shell .pt-panel #pt-export-scope {color:#384587;font-size:13px;font-variant-numeric:tabular-nums}
+.shell .pt-panel .pt-table thead tr {background:#f8faff}
+.shell .pt-table th {color:#515f7d;background:transparent;border-top:0;font-weight:650}
+.shell .pt-table th .pt-count {color:#394baf;background:#e3e9ff}
+.shell .pt-table th :focus-visible {outline-color:var(--pt-blue)}
+.shell .pt-table .pt-config svg {color:#4553b4;flex:none}
+.shell .pt-table .pt-meta span {color:#465697}
+.shell .pt-table .pt-play {background:white;color:#158357;border-color:#b6dcca;box-shadow:0 2px 5px #16996411}
+.shell .pt-table .pt-play:hover {background:#13764f;color:white}
+.shell .pt-panel .pt-help {background:#f8faff;padding:14px 16px}
+.shell .pt-panel .pt-blank {gap:6px;padding:30px 18px 38px}
+.shell .pt-panel .pt-blank .pt-blank-art {width:188px;max-width:100%;height:auto;background:none;border:none;padding:0;margin-bottom:8px}
+.shell .pt-panel .pt-blank strong {font-size:17px;color:var(--pt-ink)}
+.shell .pt-panel .pt-blank span {max-width:38ch}
+.shell #editor :is(.mp-edit,.mp-import-panel) {box-shadow:var(--wb-shadow);border-color:#dce2f1}
+.shell #editor :is(.mp-edit-bar,.mp-head,.mp-import-panel h2) {background:var(--wb-gradient);color:white}
+.shell #editor .mp-edit-bar h2 {color:inherit}
+.shell #editor .mp-edit {background:#f5f7fc;container-type:inline-size}
+.shell #editor .mp-edit-card {align-items:start;gap:14px}
+.shell #editor .mp-edit-card h3 {
+  display:flex;align-items:center;justify-content:flex-start;gap:9px;
+  grid-column:1/-1;margin:0;font-size:15px;font-weight:680;color:#1e2c55;letter-spacing:-.2px;
+}
+.shell .mp-edit .mp-edit-card h3 svg {color:#4b55bd}
+.shell .mp-edit .mp-edit-card label small {color:#566383;font-weight:400;line-height:1.5;font-size:12px}
+.shell #editor .mp-edit .mp-config-tools {grid-template-columns:repeat(3,minmax(0,1fr)) auto;gap:8px}
+.shell .mp-edit .mp-config-tools input {grid-column:1/-1}
+.shell .mp-edit #config-count {margin:0 0 8px;font-size:12px;color:#53617b;font-weight:600}
+.shell .mp-edit button.mp-config-row:is(:hover,:focus-visible) {background:#e7edff;color:#283682;outline-offset:-3px}
+.shell .mp-edit button.mp-config-row span:last-child {
+  color:#394592;background:#edf0ff;justify-self:start;border-radius:8px;padding:4px 7px;
+}
+.shell .mp-edit .mp-buttons #save-open {color:white;background:#404fbe;border-color:#404fbe}
+.shell .mp-edit .mp-buttons #save-open:hover {background:#303e8c}
+.shell .mp-edit #close-profile:focus-visible {outline-color:white}
+.shell .mp-edit #close-profile:hover {color:white;background:#ffffff24}
+.shell .mp-edit .mp-footer small {display:block}
+.shell .mp-import-panel .mp-import-drop {background:#f6f8ff;border-color:#8795d8}
+.shell .mp-import-panel .mp-import-drop.mp-import-hover {background:#edf0ff;border-color:#414fc0}
+@container (min-width:751px) {
+  .shell .pt-panel .pt-filters {display:grid;grid-template-columns:1.35fr .95fr 1fr 1fr 1fr auto auto;gap:10px}
+  .shell .pt-panel .pt-filters label:not(.only-pins) {display:grid;gap:5px}
+  .shell .pt-panel .pt-filters :is(.only-pins,button) {align-self:end;margin-left:0}
+  .shell .pt-panel .pt-filters select {width:100%}
+  .shell .pt-panel #pt-tag {width:100%}
+  .shell .pt-panel .pt-filters:not(:has(.only-pins)) {grid-template-columns:1.4fr repeat(4,minmax(0,1fr)) auto}
+}
+@container (max-width:960px) {
+  .shell .pt-panel .pt-filters {gap:8px}
+  .shell .pt-panel .pt-filters button {padding-inline:6px}
+}
+@container (max-width:750px) {
+  .shell .pt-panel .pt-filters {grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+  .shell .pt-panel .pt-filters label:first-child {grid-column:1/-1}
+  .shell .pt-panel .pt-filters :is(.pt-tag-label,.only-pins,button) {grid-column:auto}
+  .shell .pt-panel .pt-filters:not(:has(.only-pins)) button {grid-column:1/-1}
+  .shell .pt-panel .pt-filters .only-pins {min-height:44px}
+  .shell .pt-panel .pt-filters select {width:100%;padding-inline:5px}
+  .shell .pt-panel .pt-table tbody tr {grid-template-columns:auto minmax(0,1fr)}
+  .shell .pt-panel .pt-table .pt-play,.shell .pt-panel .pt-tools button {min-height:44px}
+  .shell .pt-panel .pt-table .pt-play {width:44px}
+  .shell #editor .mp-edit .mp-config-tools {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .shell #editor .mp-edit .mp-edit-pair,.shell .mp-edit .choices {grid-template-columns:minmax(0,1fr)}
+  .shell .mp-edit .mp-config-row {grid-template-columns:repeat(2,minmax(0,1fr));padding:10px}
+  .shell .mp-edit .mp-config-row span:first-child {grid-column:1/-1}
+  .shell .mp-edit .mp-head {display:none}
+  .shell .mp-edit .mp-buttons button {min-height:44px;flex:1 1 40%;white-space:normal}
+}
+@container (max-width:470px) {
+  .shell .pt-panel .pt-tools {padding:12px;gap:8px}
+  .shell .pt-panel .pt-tools .pt-toggle,.shell .pt-panel .pt-tools .pt-new {grid-column:auto}
+  .shell .pt-panel .pt-tools .pt-toggle {margin:0;justify-content:center}
+  .shell .pt-panel .pt-tools #preset-manage {grid-column:1/-1}
+  .shell .pt-panel .pt-tools button {white-space:normal;line-height:1.3;min-width:0}
+  .shell .pt-panel .pt-filters {padding:12px}
+  .shell #editor .mp-edit .mp-config-tools {grid-template-columns:minmax(0,1fr)}
+  .shell .mp-edit .mp-title .mp-secondary {width:100%}
+  .shell .mp-edit .mp-buttons #save-open {flex-basis:100%}
+}
+@container (max-width:300px) {
+  .shell .pt-panel .pt-filters {grid-template-columns:minmax(0,1fr)}
+  .shell .pt-panel .pt-tools .pt-new {grid-column:1/-1}
+  .shell .pt-panel .pt-tools .pt-toggle {grid-column:1/-1}
+  .shell .mp-edit .mp-buttons button {flex-basis:100%}
+}
+@media (forced-colors:active) {
+  .shell .pt-panel .pt-toggle input {appearance:auto}
+  .shell .pt-panel .pt-toggle input::before {content:none}
+}
