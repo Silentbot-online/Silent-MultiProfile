@@ -140,64 +140,7 @@ Write-Output 'PASS setup cancellation'
 $candidate = $Installer
 if ($PreviousInstaller) {
     $Installer = (Resolve-Path -LiteralPath $PreviousInstaller).Path
-    if ($ExpectedPreviousInstallerHash -notmatch '^[A-Fa-f0-9]{64} { throw 'Wrong baseline installer' }
-    Invoke-SetupCycle 'Install' 'Done'
-    Assert-Installation
-    $previousHash = (Get-FileHash -LiteralPath $application).Hash
-    $Installer = $candidate
-    Invoke-SetupCycle 'Repair or update' 'Open app'
-    if ((Get-FileHash -LiteralPath $application).Hash -eq $previousHash) { throw 'Upgrade left the previous executable in place' }
-    Write-Output 'PASS upgrade from the earlier 1.1.0 setup'
-} else {
-    Invoke-SetupCycle 'Install' 'Open app'
-}
-if ($ExpectedLauncherHash -and (Get-FileHash -LiteralPath $application).Hash -ne $ExpectedLauncherHash) { throw 'Installed payload differs from the portable app' }
-Assert-Installation
-$launcher = $null
-for ($i=0;$i -lt 35;$i++) {
-    $launcher = Get-Process -Name 'Silent-MultiProfile-Windows' -ErrorAction SilentlyContinue |
-        Where-Object { $_.Path -eq $application -and $_.MainWindowTitle -like 'Silent MultiProfile*' } | Select-Object -First 1
-    if ($launcher) { break }
-    Start-Sleep -Milliseconds 500
-}
-if (!$launcher) { throw 'No installed application window appeared.' }
-$deadline = [DateTime]::UtcNow.AddSeconds(30)
-while (!$launcher.HasExited -and [DateTime]::UtcNow -lt $deadline) {
-    $launcher.Refresh()
-    if (!$launcher.HasExited) { [void]$launcher.CloseMainWindow() }
-    if ($launcher.WaitForExit(1000)) { break }
-}
-if (!$launcher.HasExited) { throw 'Application did not close normally.' }
-Write-Output 'PASS install, shortcut, first launch and clean exit'
-$probe = Start-Process -FilePath $application -ArgumentList '--self-test' -Wait -PassThru -WindowStyle Hidden
-if ($probe.ExitCode -ne 0) { throw 'Installed launcher failed offline checks' }
-$keep = Join-Path $folder 'independent-file.txt'
-Set-Content -LiteralPath $keep -Value 'preserve'
-Invoke-SetupCycle 'Repair or update' 'Done'
-Assert-Installation
-Write-Output 'PASS repair and installed application tests'
-$uninstall = Start-Process -FilePath "$env:WINDIR\System32\msiexec.exe" -ArgumentList @('/x',$product,'/qn','/norestart') -WindowStyle Hidden -PassThru -Wait
-if ($uninstall.ExitCode -ne 0 -or (Test-Path -LiteralPath $application) -or (Test-Path -LiteralPath $link) -or (Test-Path -LiteralPath $key)) { throw "Uninstall error $($uninstall.ExitCode)" }
-if ((Get-Content -LiteralPath $keep) -ne 'preserve') { throw 'User file lost during repair or uninstall' }
-Write-Output 'PASS uninstall preserved unrelated data'
-if (!$PreviousInstaller) {
-    $defaultFile = $keep
-    $parent = Join-Path $env:RUNNER_TEMP ('Installer Test ' + [Guid]::NewGuid().ToString('N'))
-    $folder = Join-Path $parent 'Silent MultiProfile'
-    $application = Join-Path $folder 'Silent-MultiProfile-Windows.exe'
-    Invoke-SetupCycle 'Install' 'Done' 0 $parent
-    Assert-Installation
-    if ((Get-ItemProperty -LiteralPath $key).InstallDirectory.TrimEnd('\') -ne $folder) { throw 'Incorrect saved folder.' }
-    $keep = Join-Path $folder 'independent-file.txt'
-    Set-Content -LiteralPath $keep -Value 'custom'
-    Invoke-SetupCycle 'Repair or update' 'Done'
-    Assert-Installation
-    $uninstall = Start-Process -FilePath "$env:WINDIR\System32\msiexec.exe" -ArgumentList @('/x',$product,'/qn','/norestart') -WindowStyle Hidden -PassThru -Wait
-    if ($uninstall.ExitCode -ne 0 -or (Test-Path -LiteralPath $application) -or (Test-Path -LiteralPath $link) -or (Test-Path -LiteralPath $key)) { throw "Custom folder uninstall error $($uninstall.ExitCode)" }
-    if ((Get-Content -LiteralPath $keep) -ne 'custom' -or (Get-Content -LiteralPath $defaultFile) -ne 'preserve') { throw 'Unexpected loss of unrelated files' }
-    Write-Output 'PASS custom path with spaces, persistent location, shortcut, repair, uninstall and unrelated files'
-}
- -or (Get-FileHash -LiteralPath $Installer).Hash -ne $ExpectedPreviousInstallerHash) { throw 'Wrong baseline installer' }
+    if ($ExpectedPreviousInstallerHash -notmatch '\A[A-Fa-f0-9]{64}\z' -or (Get-FileHash -LiteralPath $Installer).Hash -ne $ExpectedPreviousInstallerHash) { throw 'Wrong baseline installer' }
     Invoke-SetupCycle 'Install' 'Done'
     Assert-Installation
     $previousHash = (Get-FileHash -LiteralPath $application).Hash
