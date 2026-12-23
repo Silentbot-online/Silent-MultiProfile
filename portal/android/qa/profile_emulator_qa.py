@@ -1,0 +1,266 @@
+#!/usr/bin/env python3
+"""CI-only synthetic WebView isolation acceptance. Never run on a physical device."""
+import argparse, contextlib, http.server, json, os, pathlib, queue, re, shutil
+import ssl, subprocess, tempfile, threading, time, sys, xml.etree.ElementTree as ET
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+PKG = "online.silentbot.multiprofile.qa"
+ORIG = "online.silentbot.multiprofile"
+NS = "http://schemas.android.com/apk/res/android"
+ANDROID = pathlib.Path(os.environ.get("ANDROID_HOME", os.environ.get("ANDROID_SDK_ROOT", "/invalid")))
+ADB = str(ANDROID / "platform-tools" / "adb")
+
+def cmd(*args):
+    try:
+        return subprocess.run([str(x) for x in args], check=True,text=True,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,timeout=150).stdout
+    except subprocess.CalledProcessError as exc:
+        raise RuntimeError("QA command failed: "+str(args[0])+"\n"+(exc.stdout or "")) from exc
+def adb(*args): return cmd(ADB,*args).strip()
+def put(path,text):
+    path.parent.mkdir(parents=True,exist_ok=True)
+    path.write_text(text,encoding="utf-8")
+
+def prepare_keys(work):
+    cmd("openssl","req","-x509","-newkey","rsa:2048","-nodes","-days","2",
+        "-subj","/CN=SilentBot isolated QA CA","-addext","basicConstraints=critical,CA:TRUE",
+        "-keyout",work/"ca.key","-out",work/"qa_ca.pem")
+    cmd("openssl","req","-newkey","rsa:2048","-nodes","-subj","/CN=localhost",
+        "-keyout",work/"leaf.key","-out",work/"leaf.csr")
+    put(work/"leaf.ext","subjectAltName=DNS:localhost,IP:127.0.0.1\nbasicConstraints=critical,CA:FALSE\nextendedKeyUsage=serverAuth\n")
+    cmd("openssl","x509","-req","-in",work/"leaf.csr","-CA",work/"qa_ca.pem",
+        "-CAkey",work/"ca.key","-CAcreateserial","-days","2","-extfile",work/"leaf.ext","-out",work/"leaf.pem")
+    cmd("openssl","verify","-CAfile",work/"qa_ca.pem","-verify_hostname","localhost",work/"leaf.pem")
+    cmd("openssl","verify","-CAfile",work/"qa_ca.pem","-verify_ip","127.0.0.1",work/"leaf.pem")
+    cmd("keytool","-genkeypair","-keystore",work/"qa.jks","-storepass","test-only-pass",
+        "-keypass","test-only-pass","-alias","qa","-keyalg","RSA","-validity","2","-dname","CN=CI only")
+
+def build(work,platform,tools,source,assets):
+    work.mkdir(parents=True)
+    ET.register_namespace("android",NS)
+    manifest=ET.parse(source/"AndroidManifest.xml")
+    m=manifest.getroot()
+    if m.get("package")!=ORIG: raise AssertionError("Unexpected app package")
+    m.set("package",PKG)
+    app=m.find("application")
+    app.set("{"+NS+"}networkSecurityConfig","@xml/qa_network_security")
+    app.set("{"+NS+"}label","Silent MultiProfile QA ONLY")
+    for activity in app.findall("activity"):
+        name=activity.get("{"+NS+"}name")
+        if not name or not name.startswith("."): raise AssertionError("unexpected activity name")
+        activity.set("{"+NS+"}name",ORIG+name)
+    manifest.write(work/"AndroidManifest.xml",encoding="utf-8",xml_declaration=True)
+    shutil.copytree(source/"src",work/"src")
+    f=work/"src"/"Navigation.java"
+    t=f.read_text(encoding="utf-8")
+    old='static final String HOST = "multiprofile.silentbot.online";'
+    if t.count(old)!=1: raise AssertionError("QA-only portal substitution failed")
+    put(f,t.replace(old,'static final String HOST = "127.0.0.1";'))
+    put(work/"res"/"xml"/"qa_network_security.xml",'''<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+  <base-config cleartextTrafficPermitted="false"><trust-anchors><certificates src="@raw/qa_ca"/></trust-anchors></base-config>
+</network-security-config>''')
+    raw=work/"res"/"raw";raw.mkdir();shutil.copyfile(assets/"qa_ca.pem",raw/"qa_ca.pem")
+    icon=work/"res"/"drawable-xxxhdpi";icon.mkdir()
+    shutil.copyfile(source.parent/"public"/"icon-192.png",icon/"portal_icon.png")
+    aapt=tools/"aapt2"; androidjar=platform/"android.jar"
+    cmd(aapt,"compile","--dir",work/"res","-o",work/"resources.zip")
+    cmd(aapt,"link","-o",work/"resources.apk","-I",androidjar,"--manifest",work/"AndroidManifest.xml",work/"resources.zip")
+    classes=work/"classes";classes.mkdir();dex=work/"dex";dex.mkdir()
+    cmd("javac","--release","8","-encoding","UTF-8","-classpath",androidjar,"-d",classes,*sorted((work/"src").glob("*.java")))
+    cmd("jar","cf",work/"classes.jar","-C",classes,".")
+    cmd("java","-cp",tools/"lib"/"d8.jar","com.android.tools.r8.D8","--release","--lib",androidjar,
+        "--min-api","28","--output",dex,work/"classes.jar")
+    cmd("jar","uf",work/"resources.apk","-C",dex,"classes.dex")
+    cmd(tools/"zipalign","-p","4",work/"resources.apk",work/"aligned.apk")
+    apk=work/"QA-ONLY.apk"
+    cmd(tools/"apksigner","sign","--ks",assets/"qa.jks","--ks-pass","pass:test-only-pass",
+        "--key-pass","pass:test-only-pass","--out",apk,work/"aligned.apk")
+    cmd(tools/"apksigner","verify",apk)
+    if "package: name='"+PKG+"'" not in cmd(aapt,"dump","badging",apk): raise AssertionError("Not QA package")
+    return apk
+
+class Fixture(http.server.ThreadingHTTPServer):
+    def __init__(self,work):
+        super().__init__(("127.0.0.1",0),Handler)
+        self.events=queue.Queue()
+        self.portal_events=queue.Queue()
+        self.stage=None
+        self.lock=threading.Lock()
+        ctx=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        ctx.load_cert_chain(work/"leaf.pem",work/"leaf.key")
+        self.socket=ctx.wrap_socket(self.socket,server_side=True)
+    def control(self,stage):
+        with self.lock: self.stage=dict(stage)
+    def getstage(self):
+        with self.lock: return dict(self.stage) if self.stage else None
+
+class Handler(http.server.BaseHTTPRequestHandler):
+    def log_message(self,*args): pass
+    def respond(self,body):
+        b=body.encode("utf-8")
+        self.send_response(200);self.send_header("Content-Type","text/html; charset=utf-8")
+        self.send_header("Cache-Control","no-store")
+        self.send_header("Content-Security-Policy","default-src 'none'; script-src 'unsafe-inline'; connect-src 'self'; style-src 'unsafe-inline'")
+        self.send_header("Content-Length",str(len(b)));self.end_headers();self.wfile.write(b)
+    def do_GET(self):
+        host=self.headers.get("Host","")
+        if self.path=="/login" and host in ("127.0.0.1","127.0.0.1:443"):
+            stage=self.server.getstage()
+            if not stage: return self.send_error(409)
+            data=json.dumps(stage)
+            self.respond('''<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">
+<a style="font-size:30px;display:block;padding:35px" href="https://localhost/probe">Open fixture</a>
+<script>
+const stage = '''+data+''';
+const priorCookie=(document.cookie.match(/(?:^|;\\s*)qa_portal=([^;]*)/)||[])[1]||null;
+const priorStorage=localStorage.getItem("qa_portal");
+if(stage.portalWrite){
+    document.cookie="qa_portal="+stage.portalWrite+"; Path=/; Max-Age=3600; Secure; SameSite=Strict";
+    localStorage.setItem("qa_portal",stage.portalWrite);
+}
+fetch("/portal-report",{method:"POST",headers:{"Content-Type":"application/json"},
+ body:JSON.stringify({id:stage.id,priorCookie,priorStorage,afterStorage:localStorage.getItem("qa_portal")})});
+</script>''')
+        elif self.path=="/probe" and host in ("localhost","localhost:443"):
+            stage=self.server.getstage()
+            if not stage: return self.send_error(409)
+            data=json.dumps(stage)
+            self.respond('''<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">
+<h1>Controlled local profile fixture</h1><p id="result">Checking</p><script>
+const stage = '''+data+''';
+const priorCookie=(document.cookie.match(/(?:^|;\\s*)qa_slot=([^;]*)/)||[])[1]||null;
+const priorStorage=localStorage.getItem("qa_slot");
+if(stage.write!==null){
+    document.cookie="qa_slot="+stage.write+"; Path=/; Max-Age=3600; Secure; SameSite=Strict";
+    localStorage.setItem("qa_slot",stage.write);
+}
+fetch("/report",{method:"POST",headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({id:stage.id,priorCookie,priorStorage,afterStorage:localStorage.getItem("qa_slot")})})
+    .then(r=>{if(!r.ok)throw Error("report");document.querySelector("#result").textContent="Report sent";})
+    .catch(()=>document.querySelector("#result").textContent="Report failed");
+</script>''')
+        else: self.send_error(404)
+    def do_POST(self):
+        host=self.headers.get("Host")
+        portal=self.path=="/portal-report" and host in ("127.0.0.1","127.0.0.1:443")
+        preview=self.path=="/report" and host in ("localhost","localhost:443")
+        if not (portal or preview): return self.send_error(404)
+        try:
+            n=int(self.headers["Content-Length"])
+            if not 0<n<=4000: raise ValueError("size")
+            report=json.loads(self.rfile.read(n))
+            report["headerCookie"]=dict(part.strip().split("=",1) for part in self.headers.get("Cookie","").split(";") if "=" in part).get("qa_portal" if portal else "qa_slot")
+            (self.server.portal_events if portal else self.server.events).put(report)
+        except (ValueError,KeyError,TypeError): return self.send_error(400)
+        self.respond("OK")
+
+def locate_and_tap(expected,timeout=35):
+    deadline=time.monotonic()+timeout
+    while time.monotonic()<deadline:
+        try:
+            adb("shell","uiautomator","dump","/sdcard/silent-qa-window.xml")
+            tree=ET.fromstring(adb("exec-out","cat","/sdcard/silent-qa-window.xml"))
+            nodes=[n for n in tree.iter("node") if n.get("text")==expected or n.get("content-desc")==expected]
+            if len(nodes)==1:
+                b=list(map(int,re.findall(r"\d+",nodes[0].get("bounds",""))))
+                if len(b)==4 and b[2]>b[0] and b[3]>b[1]:
+                    adb("shell","input","tap",str((b[0]+b[2])//2),str((b[1]+b[3])//2));return
+        except (RuntimeError,ET.ParseError): pass
+        time.sleep(1)
+    raise AssertionError("UI control not found: "+expected)
+
+def run(work,apk,baseline=None):
+    if adb("shell","getprop","ro.kernel.qemu")!="1": raise AssertionError("refusing physical device")
+    if PKG in adb("shell","pm","list","packages",PKG): raise AssertionError("QA package already installed")
+    server=Fixture(work);thread=threading.Thread(target=server.serve_forever,daemon=True);thread.start()
+    installed=False;reverse=False
+    try:
+        if "tcp:443" in adb("reverse","--list"): raise AssertionError("existing reverse mapping")
+        adb("reverse","tcp:443","tcp:"+str(server.server_port));reverse=True
+        adb("install",baseline or apk);installed=True
+        def report_for(events,stage):
+            deadline=time.monotonic()+45
+            while time.monotonic()<deadline:
+                report=events.get(timeout=max(.1,deadline-time.monotonic()))
+                if report.get("id")==stage: return report
+            raise AssertionError("missing stage "+stage)
+        def verify_portal(stage,prior,after):
+            report=report_for(server.portal_events,stage)
+            if (report.get("priorCookie"),report.get("priorStorage"),report.get("headerCookie"),report.get("afterStorage"))!=(prior,prior,after,after):
+                raise AssertionError("portal storage mismatch: "+json.dumps(report))
+        if baseline:
+            stage={"id":"baseline-shared","write":"legacy-shared","portalWrite":"legacy-portal"}
+            server.control(stage)
+            adb("shell","am","start","-W","-n",PKG+"/"+ORIG+".MainActivity")
+            verify_portal(stage["id"],None,"legacy-portal")
+            locate_and_tap("Open fixture")
+            report=report_for(server.events,stage["id"])
+            if (report.get("priorCookie"),report.get("priorStorage"),report.get("headerCookie"),report.get("afterStorage"))!=(None,None,"legacy-shared","legacy-shared"):
+                raise AssertionError("shared baseline marker mismatch")
+            if not adb("shell","pidof",PKG+":preview"): raise AssertionError("legacy shared process missing")
+            locate_and_tap("Close")
+            adb("shell","am","force-stop",PKG)
+            adb("install","-r",apk)  # same test key/QA application ID, increasing version.
+            print("PASS signed synthetic baseline 10102 installed, portal/shared markers written, in-place upgrade to 10103",flush=True)
+        def entry(stage,slot,expected):
+            server.control(stage)
+            adb("shell","am","start","-W","-n",PKG+"/"+ORIG+".MainActivity")
+            if baseline and stage["id"]=="write-1":
+                verify_portal(stage["id"],"legacy-portal","legacy-portal")
+                print("PASS portal fixture cookie/localStorage survived in-place upgrade",flush=True)
+            locate_and_tap("Open fixture")
+            locate_and_tap("Local profile "+str(slot))
+            report=server.events.get(timeout=45)
+            if report.get("id")!=stage["id"]: raise AssertionError("wrong stage")
+            if (report.get("priorCookie"),report.get("priorStorage"))!=(expected,expected):
+                raise AssertionError("wrong previous browser data: "+json.dumps(report))
+            after=stage["write"] if stage["write"] is not None else expected
+            if (report.get("afterStorage"),report.get("headerCookie"))!=(after,after):
+                raise AssertionError("wrong persisted browser data: "+json.dumps(report))
+            if not adb("shell","pidof",PKG+":local_profile_"+str(slot)): raise AssertionError("missing isolated process")
+            locate_and_tap("Close")
+            print("PASS",stage["id"],"slot",slot,"before",expected,"after",after,flush=True)
+        for slot in range(1,5):
+            entry({"id":"write-"+str(slot),"write":"slot"+str(slot)},slot,None)
+        adb("shell","am","force-stop",PKG)
+        for slot in (4,2,1,3):
+            entry({"id":"reopen-"+str(slot),"write":None},slot,"slot"+str(slot))
+            adb("shell","am","force-stop",PKG)
+        # Cleanup must also pass before success is reported.
+    finally:
+        failing=sys.exc_info()[0] is not None
+        errors=[]
+        if installed:
+            try:
+                if adb("uninstall",PKG)!="Success": raise AssertionError("QA uninstall failed")
+            except Exception as error: errors.append(str(error))
+        if reverse:
+            try: adb("reverse","--remove","tcp:443")
+            except Exception as error: errors.append(str(error))
+        server.shutdown();server.server_close();thread.join(timeout=5)
+        if errors and not failing: raise AssertionError("QA cleanup failed: "+str(errors))
+    print("PASS actual app entry, four isolated processes, cookies and localStorage across restart")
+
+def main():
+    parser=argparse.ArgumentParser()
+    parser.add_argument("--platform",default="android-36.1")
+    parser.add_argument("--build-tools",default="36.0.0")
+    parser.add_argument("--build-only",action="store_true")
+    parser.add_argument("--baseline",type=pathlib.Path,help="Exact read-only baseline versionCode 10102 Android source")
+    opts=parser.parse_args()
+    with tempfile.TemporaryDirectory(prefix="silent-android-qa-") as d:
+        work=pathlib.Path(d)
+        platform=ANDROID/"platforms"/opts.platform
+        tools=ANDROID/"build-tools"/opts.build_tools
+        prepare_keys(work)
+        version=ET.parse(ROOT/"AndroidManifest.xml").getroot().get("{"+NS+"}versionCode")
+        if version!="10103": raise AssertionError("candidate versionCode must be 10103")
+        apk=build(work/"candidate",platform,tools,ROOT,work)
+        baseline=None
+        if opts.baseline:
+            src=opts.baseline.resolve()
+            version=ET.parse(src/"AndroidManifest.xml").getroot().get("{"+NS+"}versionCode")
+            if version!="10102": raise AssertionError("baseline versionCode must be 10102")
+            baseline=build(work/"baseline",platform,tools,src,work)
+        if not opts.build_only: run(work,apk,baseline)
+        else: print("PASS isolated QA-only package build; no runtime claim")
+if __name__=="__main__":main()

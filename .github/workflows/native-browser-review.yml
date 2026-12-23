@@ -67,3 +67,48 @@ jobs:
           }
           & ./build.ps1 -Sdk $sdk -Jdk $env:JAVA_HOME
           # No artifact upload, distribution, signing key or release mutation.
+
+  android-isolation-emulator:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          ref: 020db89c0eba4c647ff32125c39784b233864b2b
+          path: baseline
+          sparse-checkout: |
+            portal/android
+            portal/public
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Build and execute QA-only signed upgrade and four slot fixture
+        shell: bash
+        run: |
+          set -euo pipefail
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
+          sudo apt-get -qq update
+          sudo apt-get -qq install -y libpulse0 libxkbcommon-x11-0 libxcb-cursor0 libnss3 libxcomposite1 libxcursor1 libxi6 libxtst6 libxrandr2 libgl1 libegl1
+          image='system-images;android-35;google_apis;x86_64'
+          sdkmanager --install 'platform-tools' 'emulator' 'platforms;android-36.1' 'build-tools;36.0.0' "$image"
+          echo no | avdmanager create avd --force -n silent-qa -k "$image" -d pixel_6
+          sudo chown "$(id -un)" /dev/kvm
+          emulator -accel-check
+          adb start-server
+          emulator -avd silent-qa -port 5554 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader -memory 3072 -no-metrics -feature -Vulkan > "$RUNNER_TEMP/silent-emulator.log" 2>&1 &
+          pid=$!
+          trap 'tail -12 "$RUNNER_TEMP/silent-emulator.log"; adb emu kill || true' EXIT
+          for i in {1..105}; do
+            kill -0 "$pid" || exit 1
+            if timeout 6 adb shell getprop sys.boot_completed 2>/dev/null | grep -q 1; then break; fi
+            sleep 3
+          done
+          adb shell getprop sys.boot_completed | grep -q 1
+          adb shell wm dismiss-keyguard
+          python3 portal/android/qa/profile_emulator_qa.py --baseline baseline/portal/android
+          # Test-only app, ephemeral test signer, synthetic HTTPS fixtures, no production upload.
