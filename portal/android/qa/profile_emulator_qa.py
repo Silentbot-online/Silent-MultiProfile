@@ -119,7 +119,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if not stage: return self.send_error(409)
             data=json.dumps(stage)
             self.respond('''<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">
-<a style="font-size:30px;display:block;padding:35px" href="https://localhost:8443/probe">Open fixture</a>
+<style>html,body{margin:0;width:100%;height:100%;background:#10182b}#open-fixture{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:#16436a;color:white;font:bold 30px sans-serif;text-align:center;text-decoration:underline}#open-fixture:focus{outline:4px solid #b4daff;outline-offset:-8px}</style><a id="open-fixture" aria-label="Open fixture" tabindex="0" autofocus href="https://localhost:8443/probe">Open fixture</a>
 <script>
 const stage = '''+data+''';
 const priorCookie=(document.cookie.match(/(?:^|;\\s*)qa_portal=([^;]*)/)||[])[1]||null;
@@ -128,8 +128,9 @@ if(stage.portalWrite){
     document.cookie="qa_portal="+stage.portalWrite+"; Path=/; Max-Age=3600; Secure; SameSite=Strict";
     localStorage.setItem("qa_portal",stage.portalWrite);
 }
+const fixtureLink=document.getElementById("open-fixture");fixtureLink.focus({preventScroll:true});
 fetch("/portal-report",{method:"POST",headers:{"Content-Type":"application/json"},
- body:JSON.stringify({id:stage.id,priorCookie,priorStorage,afterStorage:localStorage.getItem("qa_portal")})});
+ body:JSON.stringify({id:stage.id,priorCookie,priorStorage,afterStorage:localStorage.getItem("qa_portal"),fixtureLinkFocused:document.activeElement===fixtureLink})});
 </script>''')
         elif self.path=="/probe" and host=="localhost:8443":
             stage=self.server.getstage()
@@ -164,20 +165,73 @@ fetch("/report",{method:"POST",headers:{"Content-Type":"application/json"},
         except (ValueError,KeyError,TypeError): return self.send_error(400)
         self.respond("OK")
 
-def locate_and_tap(expected,timeout=35):
+def ui_tree():
+    adb("shell","uiautomator","dump","/sdcard/silent-qa-window.xml")
+    return ET.fromstring(adb("exec-out","cat","/sdcard/silent-qa-window.xml"))
+
+def valid_bounds(node):
+    b=list(map(int,re.findall(r"\d+",node.get("bounds",""))))
+    return b if len(b)==4 and b[2]>b[0] and b[3]>b[1] else None
+
+def tap_bounds(b):
+    adb("shell","input","tap",str((b[0]+b[2])//2),str((b[1]+b[3])//2))
+
+def matches_label(node,expected):
+    values=(node.get("text",""),node.get("content-desc",""))
+    if expected=="Open fixture":
+        return any(re.fullmatch(r"Open fixture(?:,\s*Link)?",v.strip(),re.IGNORECASE) for v in values)
+    return expected in values
+
+def safe_ui_summary(tree):
+    if tree is None: return "no readable UI tree"
+    rows=[]
+    for node in tree.iter("node"):
+        cls=node.get("class","")
+        if not cls.startswith("android."): cls="<other>"
+        b=valid_bounds(node)
+        vals=[]
+        for key in ("text","content-desc"):
+            v=node.get(key,"").strip()
+            if not v: continue
+            safe=re.fullmatch(r"(Open fixture(?:,\s*Link)?|Local profile [1-4]|Close|Back|Reload|Menu|Cancel|Choose a persistent device-only profile|Silent MultiProfile(?: QA ONLY)?|Report sent|Checking|Controlled local profile fixture)",v,re.I)
+            vals.append(v if safe else "<redacted "+str(len(v))+" chars>")
+        if b and (vals or cls=="android.webkit.WebView" or node.get("focused")=="true"):
+            rows.append({"class":cls,"bounds":b,"labels":vals,"focused":node.get("focused"),"clickable":node.get("clickable")})
+        if len(rows)>=50: break
+    return json.dumps(rows)
+
+def locate_and_tap(expected,timeout=35,fixture_report=None):
     deadline=time.monotonic()+timeout
+    tree=None
     while time.monotonic()<deadline:
         try:
-            adb("shell","uiautomator","dump","/sdcard/silent-qa-window.xml")
-            tree=ET.fromstring(adb("exec-out","cat","/sdcard/silent-qa-window.xml"))
-            nodes=[n for n in tree.iter("node") if n.get("text")==expected or n.get("content-desc")==expected]
+            tree=ui_tree()
+            nodes=[n for n in tree.iter("node") if matches_label(n,expected) and valid_bounds(n)]
             if len(nodes)==1:
-                b=list(map(int,re.findall(r"\d+",nodes[0].get("bounds",""))))
-                if len(b)==4 and b[2]>b[0] and b[3]>b[1]:
-                    adb("shell","input","tap",str((b[0]+b[2])//2),str((b[1]+b[3])//2));return
+                tap_bounds(valid_bounds(nodes[0]));return
         except (RuntimeError,ET.ParseError): pass
         time.sleep(1)
+    print("UI diagnostic",expected,safe_ui_summary(tree),flush=True)
+    if expected=="Open fixture" and fixture_report and fixture_report.get("fixtureLinkFocused") is True:
+        # Portal report proves the synthetic HTTPS page rendered and focused its one real anchor.
+        # Ensure the actual QA MainActivity is the foreground activity before sending user input.
+        activities=adb("shell","dumpsys","activity","activities")
+        foreground=any((PKG+"/"+ORIG+".MainActivity") in l and
+                       ("topResumedActivity" in l or "mResumedActivity" in l or "ResumedActivity" in l)
+                       for l in activities.splitlines())
+        if not foreground: raise AssertionError("QA portal is not foreground for fixture activation")
+        webviews=[] if tree is None else [n for n in tree.iter("node")
+                 if n.get("class")=="android.webkit.WebView" and n.get("package")==PKG and valid_bounds(n)]
+        if len(webviews)==1:
+            # The only fixture link fills the entire native WebView. Real tap, not intent injection.
+            print("Activating full-viewport fixture link using unique WebView bounds",flush=True)
+            tap_bounds(valid_bounds(webviews[0]));return
+        # Secure-window accessibility may omit web nodes. The real anchor has confirmed DOM focus.
+        # Android key event is genuine user input; subsequent HTTPS report/slot choice proves activation.
+        print("Activating focused fixture link using Android Enter key",flush=True)
+        adb("shell","input","keyevent","KEYCODE_ENTER");return
     raise AssertionError("UI control not found: "+expected)
+
 
 def run(work,apk,baseline=None):
     if adb("shell","getprop","ro.kernel.qemu")!="1": raise AssertionError("refusing physical device")
@@ -198,12 +252,13 @@ def run(work,apk,baseline=None):
             report=report_for(server.portal_events,stage)
             if (report.get("priorCookie"),report.get("priorStorage"),report.get("headerCookie"),report.get("afterStorage"))!=(prior,prior,after,after):
                 raise AssertionError("portal storage mismatch: "+json.dumps(report))
+            return report
         if baseline:
             stage={"id":"baseline-shared","write":"legacy-shared","portalWrite":"legacy-portal"}
             server.control(stage)
             adb("shell","am","start","-W","-n",PKG+"/"+ORIG+".MainActivity")
-            verify_portal(stage["id"],None,"legacy-portal")
-            locate_and_tap("Open fixture")
+            portal_report=verify_portal(stage["id"],None,"legacy-portal")
+            locate_and_tap("Open fixture",timeout=10,fixture_report=portal_report)
             report=report_for(server.events,stage["id"])
             if (report.get("priorCookie"),report.get("priorStorage"),report.get("headerCookie"),report.get("afterStorage"))!=(None,None,"legacy-shared","legacy-shared"):
                 raise AssertionError("shared baseline marker mismatch")
@@ -213,12 +268,14 @@ def run(work,apk,baseline=None):
             adb("install","-r",apk)  # same test key/QA application ID, increasing version.
             print("PASS signed synthetic baseline 10102 installed, portal/shared markers written, in-place upgrade to 10103",flush=True)
         def entry(stage,slot,expected):
+            adb("shell","am","force-stop",PKG)
             server.control(stage)
             adb("shell","am","start","-W","-n",PKG+"/"+ORIG+".MainActivity")
+            portal_expected="legacy-portal" if baseline else None
+            portal_report=verify_portal(stage["id"],portal_expected,portal_expected)
             if baseline and stage["id"]=="write-1":
-                verify_portal(stage["id"],"legacy-portal","legacy-portal")
                 print("PASS portal fixture cookie/localStorage survived in-place upgrade",flush=True)
-            locate_and_tap("Open fixture")
+            locate_and_tap("Open fixture",timeout=10,fixture_report=portal_report)
             locate_and_tap("Local profile "+str(slot))
             report=server.events.get(timeout=45)
             if report.get("id")!=stage["id"]: raise AssertionError("wrong stage")
