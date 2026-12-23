@@ -51,9 +51,20 @@ def build(work,platform,tools,source,assets):
     shutil.copytree(source/"src",work/"src")
     f=work/"src"/"Navigation.java"
     t=f.read_text(encoding="utf-8")
-    old='static final String HOST = "multiprofile.silentbot.online";'
-    if t.count(old)!=1: raise AssertionError("QA-only portal substitution failed")
-    put(f,t.replace(old,'static final String HOST = "127.0.0.1";'))
+    # Fixture-only origin/authority substitution. Refuse source drift and all nonfixture hosts/ports.
+    replacements = (
+        ('static final String HOST = "multiprofile.silentbot.online";',
+         'static final String HOST = "127.0.0.1";'),
+        ('"https://" + HOST + "/login"', '"https://" + HOST + ":8443/login"'),
+        ('"https://" + HOST + route', '"https://" + HOST + ":8443" + route'),
+        ('uri.getPort() != -1 && uri.getPort() != 443',
+         'uri.getPort() != 8443 || (!"127.0.0.1".equals(host) && !"localhost".equalsIgnoreCase(host))'),
+        ('host + (uri.getPort() == 443 ? ":443" : "")', 'host + ":8443"'),
+    )
+    for old,new in replacements:
+        if t.count(old)!=1: raise AssertionError("QA-only fixture authority substitution failed: "+old)
+        t=t.replace(old,new)
+    put(f,t)
     put(work/"res"/"xml"/"qa_network_security.xml",'''<?xml version="1.0" encoding="utf-8"?>
 <network-security-config>
   <base-config cleartextTrafficPermitted="false"><trust-anchors><certificates src="@raw/qa_ca"/></trust-anchors></base-config>
@@ -103,12 +114,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.send_header("Content-Length",str(len(b)));self.end_headers();self.wfile.write(b)
     def do_GET(self):
         host=self.headers.get("Host","")
-        if self.path=="/login" and host in ("127.0.0.1","127.0.0.1:443"):
+        if self.path=="/login" and host=="127.0.0.1:8443":
             stage=self.server.getstage()
             if not stage: return self.send_error(409)
             data=json.dumps(stage)
             self.respond('''<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">
-<a style="font-size:30px;display:block;padding:35px" href="https://localhost/probe">Open fixture</a>
+<a style="font-size:30px;display:block;padding:35px" href="https://localhost:8443/probe">Open fixture</a>
 <script>
 const stage = '''+data+''';
 const priorCookie=(document.cookie.match(/(?:^|;\\s*)qa_portal=([^;]*)/)||[])[1]||null;
@@ -120,7 +131,7 @@ if(stage.portalWrite){
 fetch("/portal-report",{method:"POST",headers:{"Content-Type":"application/json"},
  body:JSON.stringify({id:stage.id,priorCookie,priorStorage,afterStorage:localStorage.getItem("qa_portal")})});
 </script>''')
-        elif self.path=="/probe" and host in ("localhost","localhost:443"):
+        elif self.path=="/probe" and host=="localhost:8443":
             stage=self.server.getstage()
             if not stage: return self.send_error(409)
             data=json.dumps(stage)
@@ -141,8 +152,8 @@ fetch("/report",{method:"POST",headers:{"Content-Type":"application/json"},
         else: self.send_error(404)
     def do_POST(self):
         host=self.headers.get("Host")
-        portal=self.path=="/portal-report" and host in ("127.0.0.1","127.0.0.1:443")
-        preview=self.path=="/report" and host in ("localhost","localhost:443")
+        portal=self.path=="/portal-report" and host=="127.0.0.1:8443"
+        preview=self.path=="/report" and host=="localhost:8443"
         if not (portal or preview): return self.send_error(404)
         try:
             n=int(self.headers["Content-Length"])
@@ -174,8 +185,8 @@ def run(work,apk,baseline=None):
     server=Fixture(work);thread=threading.Thread(target=server.serve_forever,daemon=True);thread.start()
     installed=False;reverse=False
     try:
-        if "tcp:443" in adb("reverse","--list"): raise AssertionError("existing reverse mapping")
-        adb("reverse","tcp:443","tcp:"+str(server.server_port));reverse=True
+        if "tcp:8443" in adb("reverse","--list"): raise AssertionError("existing reverse mapping")
+        adb("reverse","tcp:8443","tcp:"+str(server.server_port));reverse=True
         adb("install",baseline or apk);installed=True
         def report_for(events,stage):
             deadline=time.monotonic()+45
@@ -234,7 +245,7 @@ def run(work,apk,baseline=None):
                 if adb("uninstall",PKG)!="Success": raise AssertionError("QA uninstall failed")
             except Exception as error: errors.append(str(error))
         if reverse:
-            try: adb("reverse","--remove","tcp:443")
+            try: adb("reverse","--remove","tcp:8443")
             except Exception as error: errors.append(str(error))
         server.shutdown();server.server_close();thread.join(timeout=5)
         if errors and not failing: raise AssertionError("QA cleanup failed: "+str(errors))
