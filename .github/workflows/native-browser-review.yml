@@ -1,0 +1,69 @@
+name: Native browser review (no release)
+on:
+  push:
+    branches: ['review/native-browser-workflows-20261223']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: portal/windows
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Build existing Windows companion from review source
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          & ./build.ps1
+      - name: Exercise real WebView2 profile storage and reopen
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $app = (Resolve-Path './dist/Silent-MultiProfile-Windows.exe').Path
+          $out = Join-Path $env:RUNNER_TEMP 'profile-test.txt'
+          $err = Join-Path $env:RUNNER_TEMP 'profile-errors.txt'
+          $p = Start-Process -FilePath $app -ArgumentList '--test-profile-storage' -RedirectStandardOutput $out -RedirectStandardError $err -PassThru
+          if (!$p.WaitForExit(180000)) { $p.Kill(); throw 'WebView2 storage test timed out' }
+          Get-Content -LiteralPath $out
+          if (Test-Path -LiteralPath $err) { Get-Content -LiteralPath $err }
+          if ($p.ExitCode -ne 0) { throw "Profile storage verification failed: $($p.ExitCode)" }
+  android:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: portal/android
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Build unsigned review APK and run platform and slot assertions
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $sdk = $env:ANDROID_HOME
+          if (!$sdk) { $sdk = $env:ANDROID_SDK_ROOT }
+          if (!$sdk -or !(Test-Path -LiteralPath $sdk -PathType Container)) { throw 'Android SDK missing' }
+          $platform = Join-Path $sdk 'platforms/android-36.1/android.jar'
+          $tools = Join-Path $sdk 'build-tools/36.0.0/aapt2.exe'
+          if (!(Test-Path -LiteralPath $platform) -or !(Test-Path -LiteralPath $tools)) {
+            $manager = Get-Command sdkmanager.bat -ErrorAction SilentlyContinue
+            if (!$manager) {
+              $path = Join-Path $sdk 'cmdline-tools/latest/bin/sdkmanager.bat'
+              if (!(Test-Path -LiteralPath $path)) { throw 'Android SDK manager missing' }
+              & $path --install 'platforms;android-36.1' 'build-tools;36.0.0'
+            } else { & $manager.Source --install 'platforms;android-36.1' 'build-tools;36.0.0' }
+            if ($LASTEXITCODE -ne 0) { throw 'SDK installation did not complete' }
+          }
+          & ./build.ps1 -Sdk $sdk -Jdk $env:JAVA_HOME
+          # No artifact upload, distribution, signing key or release mutation.

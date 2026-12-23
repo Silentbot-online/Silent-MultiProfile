@@ -133,6 +133,10 @@ internal sealed class DesktopShell : Form
     bool historyQueued, checkedTeamCancel;
     readonly List<Browser> inventory = new List<Browser>();
     readonly bool checking;
+    readonly bool localTest;
+    readonly string diagnosticRoot = Path.Combine(Path.GetTempPath(), "SMP-native-"+Guid.NewGuid().ToString("N"));
+    string bookmarkFolder;
+    Button bookmarksButton;
     Button install, download, discard, cancelDownload, check, scan;
     BrowserPackages.Downloaded staged;
     System.Threading.CancellationTokenSource activeQuery;
@@ -264,9 +268,9 @@ internal sealed class DesktopShell : Form
     {
         return QueueWorkspaceKey(keyData) || base.ProcessCmdKey(ref msg, keyData);
     }
-    internal DesktopShell(bool test)
+    internal DesktopShell(bool test, bool storageTest = false)
     {
-        checking = test;
+        checking = test; localTest=storageTest;
         Text = "Silent MultiProfile   |   Windows 1.1.0";
         Font = new Font("Segoe UI", 10);
         BackColor = Navy; ForeColor = TextInk;
@@ -308,8 +312,8 @@ internal sealed class DesktopShell : Form
         Display(workspace,"Workspace");
         Note("Starting the workspace...");
         Shown += async delegate {
-            await LoadPortal();
-            if (checking) await TestShell();
+            if (localTest) await TestProfileStorage();
+            else { await LoadPortal(); if (checking) await TestShell(); }
         };
         FormClosing += delegate(object sender, FormClosingEventArgs ev) {
             if (working && ev.CloseReason == CloseReason.UserClosing && !checking) {
@@ -531,7 +535,9 @@ internal sealed class DesktopShell : Form
         var close = Action("Close profile",()=>{ DisposeProfile(); ReturnHome(); }); close.Dock=DockStyle.Right;
         var back = Action("Back",()=>{ if (viewer!=null && viewer.CanGoBack) viewer.GoBack(); }); back.Dock=DockStyle.Left;
         var reload = Action("Reload",()=>{ if (viewer!=null && viewer.CoreWebView2!=null) viewer.Reload(); }); reload.Dock=DockStyle.Left;
-        header.Controls.AddRange(new Control[]{address,reload,back,close});
+        var forward = Action("Forward",()=>{ if (viewer!=null && viewer.CanGoForward) viewer.GoForward(); }); forward.Dock=DockStyle.Left;
+        bookmarksButton=Action("Bookmarks",ShowBookmarks); bookmarksButton.Dock=DockStyle.Right; bookmarksButton.Enabled=false;
+        header.Controls.AddRange(new Control[]{address,reload,forward,back,bookmarksButton,close});
 
         var bar = new Panel { Dock=DockStyle.Bottom,Height=42,BackColor=PanelInk,Padding=new Padding(6) };
         var field = pageInput;
@@ -647,9 +653,10 @@ internal sealed class DesktopShell : Form
             Uri.TryCreate(value,UriKind.Absolute,out u) && (u.Scheme==Uri.UriSchemeHttp || u.Scheme==Uri.UriSchemeHttps) &&
             !String.IsNullOrEmpty(u.Host) && String.IsNullOrEmpty(u.UserInfo));
     }
-    static string DataPath(string segment)
+    string DataPath(string segment)
     {
-        var path=Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        var path=checking ? diagnosticRoot : Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        if (checking) Directory.CreateDirectory(path);
         Browser.ValidatePath(path);
         foreach (string part in new[]{"SilentMultiProfile","Embedded",segment}) {
             path=Path.Combine(path,part);
@@ -657,7 +664,7 @@ internal sealed class DesktopShell : Form
         }
         return path;
     }
-    static WebView2 Create(string segment,bool inPrivate)
+    WebView2 Create(string segment,bool inPrivate)
     {
         return new WebView2 {
             CreationProperties=new CoreWebView2CreationProperties{UserDataFolder=DataPath(segment),IsInPrivateModeEnabled=inPrivate},
@@ -852,6 +859,7 @@ internal sealed class DesktopShell : Form
     void DisposeProfile()
     {
         var old=viewer; viewer=null;
+        bookmarkFolder=null; if (bookmarksButton!=null) bookmarksButton.Enabled=false;
         if (old!=null){ profileCanvas.Controls.Remove(old);old.Dispose(); }
         rotatedPreview=false;
         previewMode.SelectedIndex=0;
@@ -874,8 +882,11 @@ internal sealed class DesktopShell : Form
         try {
             DisposeProfile();
             bool privacy=preferences.Private || temporary.Checked;
-            string folder=checking ? "ShellCheck" : "A"+account.ToString(CultureInfo.InvariantCulture)+"-P"+id.ToString(CultureInfo.InvariantCulture);
-            var current=viewer=Create(folder,checking||privacy);
+            string folder="A"+account.ToString(CultureInfo.InvariantCulture)+"-P"+id.ToString(CultureInfo.InvariantCulture);
+            if (checking && !localTest) folder="ShellCheck";
+            bool privateView=(checking && !localTest)||privacy;
+            var current=viewer=Create(folder,privateView);
+            bookmarkFolder=privateView ? null : DataPath(folder);
             current.Dock=DockStyle.None;
             profileCanvas.Controls.Add(current);
             SizeProfile();
@@ -885,6 +896,7 @@ internal sealed class DesktopShell : Form
             await current.EnsureCoreWebView2Async();
             if (IsDisposed || current!=viewer)return;
             Guard(current,false);
+            bookmarksButton.Enabled=bookmarkFolder!=null;
             SizeProfile();
             var core=current.CoreWebView2;
             core.SourceChanged += delegate {
@@ -897,6 +909,121 @@ internal sealed class DesktopShell : Form
             temporary.Checked=false;
             Note("P-"+id.ToString("D4")+"    /    Edge WebView2    /    "+(privacy?"Private session":"Local profile data"));
         } finally { loadingProfile=false; }
+    }
+    // Bookmarks are explicit user saves only. Exclude query and fragments because they can contain session tokens.
+    static bool BookmarkAllowed(string value) {
+        Uri u;
+        return value!=null && value.Length<=2048 && value!="about:blank" && AllowedSite(value) &&
+            Uri.TryCreate(value,UriKind.Absolute,out u) && String.IsNullOrEmpty(u.Query) && String.IsNullOrEmpty(u.Fragment);
+    }
+    static List<string> ReadBookmarks(string folder) {
+        Browser.ValidatePath(folder); string path=Path.Combine(folder,"silent-bookmarks-v1.json");
+        if (!File.Exists(path)) return new List<string>();
+        Browser.ValidatePath(path);
+        using(var f=File.Open(path,FileMode.Open,FileAccess.Read,FileShare.Read))
+        using(var reader=new StreamReader(f)) {
+            if(f.Length>220000)throw new InvalidDataException();
+            var list=new JavaScriptSerializer {MaxJsonLength=220000,RecursionLimit=3}.Deserialize<List<string>>(reader.ReadToEnd());
+            if(list==null || list.Count>100)throw new InvalidDataException();
+            var seen=new HashSet<string>(StringComparer.Ordinal);
+            foreach(var item in list) if(!BookmarkAllowed(item)||!seen.Add(item))throw new InvalidDataException();
+            return list;
+        }
+    }
+    static void WriteBookmarks(string folder,List<string> list) {
+        Browser.ValidatePath(folder); if(list.Count>100)throw new InvalidDataException();
+        var seen=new HashSet<string>(StringComparer.Ordinal);
+        foreach(var item in list)if(!BookmarkAllowed(item)||!seen.Add(item))throw new InvalidDataException();
+        string path=Path.Combine(folder,"silent-bookmarks-v1.json"), temp=Path.Combine(folder,Guid.NewGuid().ToString("N")+".tmp");
+        bool created=false;
+        try {
+            using(var f=new FileStream(temp,FileMode.CreateNew,FileAccess.Write,FileShare.None)) {
+                created=true; using(var writer=new StreamWriter(f)) {writer.Write(new JavaScriptSerializer().Serialize(list));writer.Flush();f.Flush(true);}
+            }
+            if(File.Exists(path)){Browser.ValidatePath(path);File.Replace(temp,path,null);}else File.Move(temp,path);
+            created=false;
+        } finally {if(created)File.Delete(temp);}
+    }
+    void ShowBookmarks() {
+        if (bookmarkFolder==null || viewer==null || viewer.CoreWebView2==null) return;
+        var current=viewer; string folder=bookmarkFolder;
+        List<string> list;
+        try {list=ReadBookmarks(folder);} catch {Note("Bookmarks could not be read; no data changed.",true);return;}
+        using(var dialog=new Form {Text="Profile bookmarks",StartPosition=FormStartPosition.CenterParent,Size=new Size(640,360),BackColor=Navy,ForeColor=TextInk,MinimizeBox=false,MaximizeBox=false}) {
+            var entries=new ListBox {Dock=DockStyle.Fill, BackColor=Navy,ForeColor=TextInk,HorizontalScrollbar=true,AccessibleName="Profile bookmarks"};
+            foreach(var item in list)entries.Items.Add(item);
+            var add=Action("Save current page",()=> {
+                if(current!=viewer || folder!=bookmarkFolder)return;
+                string url=current.CoreWebView2.Source;
+                if(!BookmarkAllowed(url)){MessageBox.Show(dialog,"Only HTTP(S) pages without credentials, query or fragment can be saved.");return;}
+                if(list.Contains(url))return; if(list.Count>=100){MessageBox.Show(dialog,"Maximum of 100 bookmarks per profile.");return;}
+                var next=new List<string>(list){url};
+                try{WriteBookmarks(folder,next);list=next;entries.Items.Add(url);}catch{MessageBox.Show(dialog,"Unable to save; no bookmark changed.");}
+            });
+            var remove=Action("Remove",()=> {
+                if(current!=viewer || folder!=bookmarkFolder || entries.SelectedIndex<0)return;
+                int index=entries.SelectedIndex;var next=new List<string>(list);next.RemoveAt(index);
+                try{WriteBookmarks(folder,next);list=next;entries.Items.RemoveAt(index);}catch{MessageBox.Show(dialog,"Unable to save; no bookmark changed.");}
+            });
+            var open=Action("Open",()=> {if(current==viewer && folder==bookmarkFolder && entries.SelectedIndex>=0){string url=list[entries.SelectedIndex];if(BookmarkAllowed(url)){current.CoreWebView2.Navigate(url);dialog.Close();}}});
+            entries.DoubleClick+=delegate {open.PerformClick();};
+            var buttons=Row(add,open,remove,Action("Close",dialog.Close));buttons.Dock=DockStyle.Bottom;
+            dialog.Controls.AddRange(new Control[]{entries,buttons}); dialog.ShowDialog(this);
+        }
+    }
+    // Close and wait for the browser process to release its user data folder before testing a reopen.
+    async Task CloseDiagnosticProfile() {
+        var environment=viewer.CoreWebView2.Environment; var exited=new TaskCompletionSource<bool>();
+        EventHandler<CoreWebView2BrowserProcessExitedEventArgs> handler=(s,e)=>exited.TrySetResult(true);
+        environment.BrowserProcessExited+=handler;
+        try {DisposeProfile(); if(await Task.WhenAny(exited.Task,Task.Delay(20000))!=exited.Task)throw new TimeoutException("Browser process did not exit for fixture");}
+        finally {environment.BrowserProcessExited-=handler;}
+    }
+    void VerifyDiagnosticFolder(string expected) {
+        if(viewer.CoreWebView2.Profile.IsInPrivateModeEnabled || !String.Equals(Path.GetFullPath(viewer.CoreWebView2.Environment.UserDataFolder),Path.GetFullPath(expected),StringComparison.OrdinalIgnoreCase))throw new InvalidOperationException("Expected regular isolated user data folder");
+    }
+    async Task TestProfileStorage() {
+        string step="setup";
+        try {
+            string fixture=Path.Combine(diagnosticRoot,"fixture");Directory.CreateDirectory(fixture);
+            File.WriteAllText(Path.Combine(fixture,"index.html"),"<!doctype html><title>Storage QA</title><p id='probe'>isolated fixture</p>");
+            const string host="smp-storage-test.invalid"; string url="https://"+host+"/index.html";
+            step="first profile";await LoadProfile(777,101,"about:blank");
+            if(viewer==null||bookmarkFolder==null||viewer.CoreWebView2.Settings.IsWebMessageEnabled)throw new InvalidOperationException();
+            viewer.CoreWebView2.SetVirtualHostNameToFolderMapping(host,fixture,CoreWebView2HostResourceAccessKind.DenyCors);
+            viewer.CoreWebView2.Navigate(url);await WaitForDocument(viewer,"document.querySelector('#probe')");
+            VerifyDiagnosticFolder(bookmarkFolder);
+            await viewer.CoreWebView2.ExecuteScriptAsync("localStorage.setItem('probe','A')");
+            var cookie=viewer.CoreWebView2.CookieManager.CreateCookie("probe","A",host,"/");
+            cookie.IsSecure=true; cookie.Expires=DateTime.UtcNow.AddHours(1); cookie.SameSite=CoreWebView2CookieSameSiteKind.Strict;
+            viewer.CoreWebView2.CookieManager.AddOrUpdateCookie(cookie);
+            if(await viewer.CoreWebView2.ExecuteScriptAsync("localStorage.getItem('probe')==='A' && document.cookie.indexOf('probe=A')>=0")!="true")throw new InvalidOperationException();
+            string first=bookmarkFolder;WriteBookmarks(first,new List<string>{url});
+            await CloseDiagnosticProfile();
+            step="second profile";await LoadProfile(777,102,"about:blank");
+            viewer.CoreWebView2.SetVirtualHostNameToFolderMapping(host,fixture,CoreWebView2HostResourceAccessKind.DenyCors);
+            viewer.CoreWebView2.Navigate(url);await WaitForDocument(viewer,"document.querySelector('#probe')");
+            VerifyDiagnosticFolder(bookmarkFolder);
+            if(bookmarkFolder==first||ReadBookmarks(bookmarkFolder).Count!=0||await viewer.CoreWebView2.ExecuteScriptAsync("localStorage.getItem('probe')===null && document.cookie.indexOf('probe=A')<0")!="true")throw new InvalidOperationException();
+            Console.WriteLine("PASS separate account/profile folders, cookies, localStorage and bookmarks");
+            await CloseDiagnosticProfile();
+            step="reopen profile";await LoadProfile(777,101,"about:blank");
+            viewer.CoreWebView2.SetVirtualHostNameToFolderMapping(host,fixture,CoreWebView2HostResourceAccessKind.DenyCors);
+            viewer.CoreWebView2.Navigate(url);await WaitForDocument(viewer,"document.querySelector('#probe')");
+            VerifyDiagnosticFolder(first);
+            if(bookmarkFolder!=first || ReadBookmarks(first).Count!=1 || ReadBookmarks(first)[0]!=url) throw new InvalidOperationException("bookmark persistence");
+            bool localPersisted=(await viewer.CoreWebView2.ExecuteScriptAsync("localStorage.getItem('probe')==='A'"))=="true";
+            bool cookiePersisted=(await viewer.CoreWebView2.ExecuteScriptAsync("document.cookie.indexOf('probe=A')>=0"))=="true";
+            Console.WriteLine("Reopen fixture storage="+localPersisted+" cookie="+cookiePersisted);
+            if(!localPersisted || !cookiePersisted) throw new InvalidOperationException("profile browser state");
+            Console.WriteLine("PASS reopen retained local profile session and bookmark");
+            await CloseDiagnosticProfile();
+            step="private mode";temporary.Checked=true;await LoadProfile(777,101,"about:blank");
+            if(bookmarkFolder!=null||bookmarksButton.Enabled||!viewer.CoreWebView2.Profile.IsInPrivateModeEnabled)throw new InvalidOperationException();
+            Console.WriteLine("PASS private mode does not expose persistent bookmarks");
+            testResult=0;
+        } catch(Exception e){Console.WriteLine("FAIL profile storage "+step+" "+e.GetType().Name+" "+e.HResult);}
+        finally {DisposeProfile();Close();}
     }
     static async Task WaitForDocument(WebView2 view, string test)
     {
@@ -1082,7 +1209,7 @@ internal sealed class DesktopShell : Form
                 }
             }
         }
-        if (!DesktopPreferences.SelfTest()) return false;
+        if (!DesktopPreferences.SelfTest() || !BookmarkAllowed("https://example.org/path") || BookmarkAllowed("https://example.org/path?token=x") || BookmarkAllowed("https://user@example.org/") || BookmarkAllowed("about:blank") || BookmarkAllowed("file:///x") || BookmarkAllowed("https://example.org/#secret")) return false;
         using (var shell=new DesktopShell(true)) {
             if (!shell.tabs.ContainsKey("Team") || shell.tabs["Team"].Enabled ||
                 shell.tabs["Team"].Parent!=shell.rail || !shell.tabs["Team"].TabStop) return false;

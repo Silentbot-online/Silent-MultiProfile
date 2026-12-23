@@ -82,7 +82,7 @@ public class MainActivity extends Activity {
         hostLabel.setSingleLine(true);
         hostLabel.setEllipsize(TextUtils.TruncateAt.MIDDLE);
         hostLabel.setGravity(Gravity.CENTER);
-        hostLabel.setText(preview ? Navigation.host(start) : "Silent MultiProfile");
+        hostLabel.setText(preview ? previewTitle(start) : "Silent MultiProfile");
         bar.addView(hostLabel, new LinearLayout.LayoutParams(0, -2, 1));
         if (!preview) {
             menu = headerAction("Menu", v -> showMenu());
@@ -241,6 +241,27 @@ public class MainActivity extends Activity {
         }, "Profile-file-check").start();
     }
 
+    private String previewTitle(String url) {
+        return ProfileSlots.label(((PreviewActivity)this).slot()) + " | " + Navigation.host(url);
+    }
+
+    private void chooseLocalProfile(String target) {
+        if (preview || !Navigation.permit(target, true)) return;
+        final Class<?>[] profiles = {
+            PreviewActivity.Profile1.class, PreviewActivity.Profile2.class,
+            PreviewActivity.Profile3.class, PreviewActivity.Profile4.class
+        };
+        String[] labels = new String[ProfileSlots.COUNT];
+        for (int i=0; i<labels.length; i++) labels[i] = ProfileSlots.label(i+1);
+        new android.app.AlertDialog.Builder(this)
+            .setTitle("Choose a persistent device-only profile")
+            .setItems(labels, (dialog, which) -> {
+                if (which < 0 || which >= profiles.length) return;
+                startActivity(new Intent(MainActivity.this, profiles[which])
+                    .putExtra("site", target));
+            }).setNegativeButton("Cancel", null).show();
+    }
+
     private void download(String url) {
         final String file = "Silent-MultiProfile-1.1.0.apk";
         if (preview || !("https://" + Navigation.HOST + "/downloads/" + file).equals(url)) {
@@ -364,8 +385,7 @@ public class MainActivity extends Activity {
             if (!req.isForMainFrame()) return true;
             if (!preview && req.hasGesture() && !req.isRedirect() &&
                     "GET".equals(req.getMethod()) && Navigation.permit(target, true)) {
-                startActivity(new Intent(MainActivity.this, PreviewActivity.class)
-                    .putExtra("site", target));
+                chooseLocalProfile(target);
             } else notice("Choose an HTTPS link directly to open it.");
             return true;
         }
@@ -381,7 +401,7 @@ public class MainActivity extends Activity {
             finishImport(pending, null);
             updateMenu();
             if (!Navigation.permit(url, preview)) { failure("This address cannot open here."); return; }
-            if (preview) hostLabel.setText(Navigation.host(url));
+            if (preview) hostLabel.setText(previewTitle(url));
         }
 
         @Override public void onPageFinished(WebView view, String url) {

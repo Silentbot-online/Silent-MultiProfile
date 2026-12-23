@@ -26,9 +26,9 @@ internal static class Program
             Console.WriteLine(result.Message);
             return result.Success?0:result.Unavailable?3:1;
         }
-        if (args.Length==0 || (args.Length==1 && (args[0]=="--test-shell" || args[0]=="--self-test")))
+        if (args.Length==0 || (args.Length==1 && (args[0]=="--test-shell" || args[0]=="--self-test" || args[0]=="--test-profile-storage")))
         {
-            try { EmbeddedSdk.Initialize(); }
+            try { EmbeddedSdk.Initialize(args.Length==1); }
             catch (Exception e) {
                 Console.WriteLine("SDK initialization failed: "+e.GetType().Name+" "+e.HResult);
                 if (args.Length==0) MessageBox.Show("Could not load the verified desktop components. Check your local application data permissions and repair the installation.","Silent MultiProfile");
@@ -57,14 +57,14 @@ internal static class Program
             CheckResult ready = Probe("api/health").GetAwaiter().GetResult();
             return live.State == "available" && ready.State == "available" ? 0 : 1;
         }
-        if (args.Length != 0 && (args.Length!=1 || args[0]!="--test-shell")) return 2;
-        return StartDesktop(args.Length==1);
+        if (args.Length != 0 && (args.Length!=1 || args[0]!="--test-shell" && args[0]!="--test-profile-storage")) return 2;
+        return StartDesktop(args.Length==1,args.Length==1 && args[0]=="--test-profile-storage");
     }
 
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
-    private static int StartDesktop(bool check)
+    private static int StartDesktop(bool check,bool storageTest)
     {
-        using(var desktop=new DesktopShell(check))
+        using(var desktop=new DesktopShell(check,storageTest))
         {
             Application.Run(desktop);
             return check?desktop.TestResult:0;

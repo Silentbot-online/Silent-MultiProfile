@@ -38,9 +38,9 @@ internal static class EmbeddedSdk
             return BitConverter.ToString(sha.ComputeHash(data)).Replace("-", "");
     }
 
-    private static string CacheFolder(string version)
+    private static string CacheFolder(string version,bool diagnostic)
     {
-        string dir = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        string dir = diagnostic ? Path.GetTempPath() : Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
         Browser.ValidatePath(dir);
         foreach (string segment in new[] { "SilentBot", "MultiProfile", "WebView2Sdk", version })
         {
@@ -100,7 +100,7 @@ internal static class EmbeddedSdk
         Microsoft.Web.WebView2.Core.CoreWebView2Environment.SetLoaderDllFolderPath(directory);
     }
 
-    internal static void Initialize()
+    internal static void Initialize(bool diagnostic)
     {
         lock (Gate)
         {
@@ -115,7 +115,7 @@ internal static class EmbeddedSdk
             {
                 foreach (byte[] data in new[] { coreBytes, formsBytes, loaderBytes }) identity.Write(data, 0, data.Length);
                 identity.Position = 0;
-                directory = CacheFolder(Digest(identity).Substring(0, 24));
+                directory = CacheFolder(Digest(identity).Substring(0, 24),diagnostic);
             }
             try
             {
