@@ -9,3 +9,6 @@ On a supported Windows 10 or 11 machine with .NET Framework 4.8 enabled, run `po
 ## Distribution gate
 
 This is an unsigned preview and not a production installer. Before a public Windows release, sign the artifact using the organization's approved Authenticode identity, verify the signature and final checksum, and manually test default-browser launching, visual layout, live status, and portal login on clean Windows 10 and 11 test systems. The live web deployment and login are independent; a green gateway check does not prove database schema, sign-in, mail delivery, or profile management work.
+
+## Shared website sign-in
+Launching the companion opens the official /login in a Microsoft Edge app window when available, otherwise in the default browser. The companion never prompts for, collects, stores or submits credentials. The website serves login and authentication. Use --status for the existing service status checks. This build is an unsigned preview, not a signed installer.

@@ -1,0 +1,31 @@
+name: Verify interior portal candidate
+on:
+  push:
+    paths:
+      - 'apps/interior/**'
+      - '.github/workflows/interior-portal.yml'
+  pull_request:
+    paths:
+      - 'apps/interior/**'
+      - '.github/workflows/interior-portal.yml'
+permissions:
+  contents: read
+jobs:
+  node22:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: apps/interior
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: apps/interior/package-lock.json
+      - run: npm ci --ignore-scripts
+      - run: npm run check
+      - run: npm audit --omit=dev --audit-level=high
