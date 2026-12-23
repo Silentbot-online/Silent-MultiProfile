@@ -1,6 +1,6 @@
 # Disposable hosted Windows runner only. No credentials, account changes or remote browser actions.
 [CmdletBinding()]
-param([Parameter(Mandatory=$true)][string]$Installer, [string]$PreviousInstaller, [string]$ExpectedLauncherHash)
+param([Parameter(Mandatory=$true)][string]$Installer, [string]$PreviousInstaller, [string]$ExpectedLauncherHash, [string]$ExpectedPreviousInstallerHash = '3f8ca1fd751c23b10a20ab3475877f7906f3c3ee9fa698b942b7055c3e1eb5f9')
 $ErrorActionPreference = 'Stop'
 if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:RUNNER_OS -ne 'Windows') {
     throw 'This integration check requires a clean GitHub-hosted Windows runner.'
@@ -140,7 +140,7 @@ Write-Output 'PASS setup cancellation'
 $candidate = $Installer
 if ($PreviousInstaller) {
     $Installer = (Resolve-Path -LiteralPath $PreviousInstaller).Path
-    if ((Get-FileHash -LiteralPath $Installer).Hash -ne '3f8ca1fd751c23b10a20ab3475877f7906f3c3ee9fa698b942b7055c3e1eb5f9') { throw 'Wrong baseline installer' }
+    if ($ExpectedPreviousInstallerHash -notmatch '\A[A-Fa-f0-9]{64}\z' -or (Get-FileHash -LiteralPath $Installer).Hash -ne $ExpectedPreviousInstallerHash) { throw 'Wrong baseline installer' }
     Invoke-SetupCycle 'Install' 'Done'
     Assert-Installation
     $previousHash = (Get-FileHash -LiteralPath $application).Hash

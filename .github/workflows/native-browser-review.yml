@@ -72,7 +72,7 @@ jobs:
           $setup = (Resolve-Path './dist/Silent-MultiProfile-Setup-1.1.0.exe').Path
           $baseline = (Resolve-Path '../downloads/Silent-MultiProfile-Setup-1.1.0.exe').Path
           $hash = (Get-FileHash -LiteralPath $launcher).Hash
-          & ./setup/ci-install.ps1 -Installer $setup -PreviousInstaller $baseline -ExpectedLauncherHash $hash
+          & ./setup/ci-install.ps1 -Installer $setup -PreviousInstaller $baseline -ExpectedLauncherHash $hash -ExpectedPreviousInstallerHash '5D7FDBA38453F16F7A2950CAF8785046B0A53214E8EBC503791903E8B52B7347'
   android:
     runs-on: windows-latest
     timeout-minutes: 15
