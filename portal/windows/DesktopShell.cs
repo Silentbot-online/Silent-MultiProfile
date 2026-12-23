@@ -113,7 +113,14 @@ internal sealed class DesktopShell : Form
         ForeColor = Teal, TextAlign = ContentAlignment.MiddleLeft, AutoEllipsis = true, UseMnemonic = false };
     readonly Panel workspace = new Panel { Dock = DockStyle.Fill };
     readonly Panel session = new Panel { Dock = DockStyle.Fill };
-    readonly FlowLayoutPanel setup = Section(), settings = Section();
+    readonly FlowLayoutPanel setup = Section(), settings = Section(), profileManager=Section();
+    readonly Label managerProfile=TitleLine("No local profile running"), managerRuntime=Copy("",Teal), managerSummary=Copy("",Grey);
+    readonly ListView managerTabs=new ListView {Width=550,Height=238,View=View.Details,FullRowSelect=true,MultiSelect=false,HideSelection=false,HeaderStyle=ColumnHeaderStyle.Nonclickable,BackColor=PanelInk,ForeColor=TextInk,AccessibleName="Actual local profile browser tabs"};
+    readonly ComboBox managerPreview=new ComboBox {Width=165,DropDownStyle=ComboBoxStyle.DropDownList,BackColor=PanelInk,ForeColor=TextInk,FlatStyle=FlatStyle.Flat,AccessibleName="Resume with viewport preset"};
+    Button managerResume,managerStop,managerHome,managerSaved;
+    bool refreshingManager;
+    long runningProfileId;
+    readonly HashSet<WebView2> failedProfileViews=new HashSet<WebView2>();
     readonly ComboBox picker = new ComboBox { Width = 295, DropDownStyle = ComboBoxStyle.DropDownList,
         BackColor = PanelInk, ForeColor = TextInk, FlatStyle = FlatStyle.Flat, AccessibleName = "Browser or component" };
     readonly Label local = Copy("", Teal), available = Copy("", Grey), operation = Copy("", Teal), versions = Copy("", Grey);
@@ -205,6 +212,7 @@ internal sealed class DesktopShell : Form
         page.BringToFront();
         RefreshWorkspaceHistory();
         if (page==session) SizeProfile();
+        if (page==profileManager) {managerPreview.SelectedIndex=Math.Max(0,previewMode.SelectedIndex);RefreshProfileManager();}
     }
     Button HistoryButton(bool forward)
     {
@@ -300,6 +308,8 @@ internal sealed class DesktopShell : Form
         Tab("Team", () => NavigatePortal(TeamRoute));
         tabs["Team"].Enabled = false;
         tabs["Team"].AccessibleDescription = "Open Team in this workspace. Sign-in is required. Save any changes first.";
+        Tab("Profile manager",()=>Display(profileManager,"Profile manager"));
+        tabs["Profile manager"].AccessibleDescription="Manage the actual local profile and its open browser tabs.";
         Tab("Browser setup", () => ShowSetup(null));
         Tab("Android devices", () => AndroidDevices.Show(this));
         Tab("Settings", () => { Display(settings,"Settings"); Note("These controls apply to this app on this PC."); });
@@ -312,7 +322,8 @@ internal sealed class DesktopShell : Form
         ConstructSetup();
         ConstructSettings();
         ConstructSession();
-        content.Controls.AddRange(new Control[]{workspace,setup,settings,session});
+        ConstructProfileManager();
+        content.Controls.AddRange(new Control[]{workspace,setup,settings,session,profileManager});
         Controls.AddRange(new Control[]{content,foot,rail});
         Display(workspace,"Workspace");
         Note("Starting the workspace...");
@@ -563,6 +574,95 @@ internal sealed class DesktopShell : Form
         session.Controls.AddRange(new Control[]{profileCanvas,PreviewBar(),tabStrip,header,bar});
         RefreshProfileTabs();
     }
+    const string SavedProfilesRoute="dashboard/profiles";
+    static string ProfilesDestination(string before,string current,bool confirmed) {
+        if(!confirmed || !String.Equals(before,current,StringComparison.Ordinal) || !IsPortal(current) ||
+            new Uri(current).AbsolutePath.TrimEnd('/')=="/"+SavedProfilesRoute)return null;
+        return Program.Portal+SavedProfilesRoute;
+    }
+    void OpenSavedProfiles() {
+        // The existing signed-in workspace remains the source of saved profiles and engine selections.
+        // No new account bridge, copied session cookie or stored private profile inventory.
+        if(portal==null||portal.IsDisposed||portal.CoreWebView2==null||!IsPortal(portal.CoreWebView2.Source)) {ReturnHome();return;}
+        var core=portal.CoreWebView2;string before=core.Source;
+        if(new Uri(before).AbsolutePath.TrimEnd('/')=="/"+SavedProfilesRoute){ReturnHome();return;}
+        bool confirmed=!checking && MessageBox.Show(this,"Open saved profiles in the workspace? Unsaved changes on its current page may be lost.","Open saved profiles?",MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)==DialogResult.Yes;
+        if(IsDisposed||Disposing||portal==null||portal.IsDisposed||portal.CoreWebView2!=core)return;
+        string next=ProfilesDestination(before,core.Source,confirmed);
+        if(next!=null){ReturnHome();core.Navigate(next);}
+    }
+    void ConstructProfileManager() {
+        profileManager.Controls.Add(Copy("NATIVE WORKSPACE   /   LOCAL LIFECYCLE",Teal));
+        profileManager.Controls.Add(TitleLine("Profile manager"));
+        profileManager.Controls.Add(Copy("Saved profile names, accounts and browser choices live in the authenticated workspace. This panel shows the actual browser controllers open in this Windows app, not other devices or external windows.",Grey));
+        managerSaved=Action("Open saved profiles",OpenSavedProfiles);
+        profileManager.Controls.Add(Row(managerSaved,Action("Browser setup",()=>ShowSetup(null)),Action("Android devices",()=>AndroidDevices.Show(this))));
+        profileManager.Controls.Add(managerProfile);profileManager.Controls.Add(managerRuntime);profileManager.Controls.Add(managerSummary);
+        managerTabs.Columns.Add("Tab",45);managerTabs.Columns.Add("Site origin",255);managerTabs.Columns.Add("Runtime",105);managerTabs.Columns.Add("State",125);
+        managerTabs.SelectedIndexChanged+=delegate {if(!refreshingManager)RefreshManagerActions();};
+        managerTabs.DoubleClick+=delegate {if(managerResume.Enabled)managerResume.PerformClick();};
+        profileManager.Controls.Add(managerTabs);
+        foreach(var layout in layouts)managerPreview.Items.Add(layout.Key);
+        managerPreview.SelectedIndex=0;
+        managerResume=Action("Resume tab",ResumeManagerTab);
+        managerHome=Action("Start page in new tab",()=> {if(ManagerReady(viewer)&&profileViews.Count<ProfileTabLimit&&!openingProfileTab){Display(session,"Profile view");RequestProfileTab(viewer,Browser.StartPage);}});
+        managerStop=Action("Stop local profile",StopManagedProfile);
+        profileManager.Controls.Add(Row(Copy("Viewport",Grey),managerPreview,managerResume));
+        profileManager.Controls.Add(Row(managerHome,managerStop,Action("Maximize / restore",()=>{WindowState=WindowState==FormWindowState.Maximized?FormWindowState.Normal:FormWindowState.Maximized;})));
+        profileManager.Controls.Add(Copy("Open saved profiles to start an authorized profile. In-app browsing uses Microsoft Edge WebView2. Chrome, Firefox, Edge, Brave and Opera open separate verified installed browser windows when selected in the saved-profile workspace. Android tools use only a configured SDK and real available devices; no Android runtime is embedded here.",Grey));
+        RefreshProfileManager();
+    }
+    bool ManagerReady(WebView2 view) {
+        if(view==null||view.IsDisposed||failedProfileViews.Contains(view)||!profileViews.Contains(view))return false;
+        try{return view.CoreWebView2!=null;}catch(InvalidOperationException){return false;}catch(System.Runtime.InteropServices.COMException){return false;}
+    }
+    WebView2 ManagerSelectedTab() {
+        if(managerTabs.SelectedItems.Count!=1)return null;
+        var selected=managerTabs.SelectedItems[0].Tag as WebView2;
+        return profileViews.Contains(selected)?selected:null;
+    }
+    void RefreshManagerActions() {
+        if(managerResume==null||managerStop==null||managerHome==null||IsDisposed||Disposing)return;
+        managerResume.Enabled=!loadingProfile&&!openingProfileTab&&ManagerReady(ManagerSelectedTab());
+        managerPreview.Enabled=managerResume.Enabled;
+        managerStop.Enabled=profileViews.Count>0&&!loadingProfile&&!openingProfileTab;
+        managerHome.Enabled=!loadingProfile&&!openingProfileTab&&ManagerReady(viewer)&&profileViews.Count<ProfileTabLimit;
+    }
+    void RefreshProfileManager() {
+        if(IsDisposed||Disposing||managerResume==null||!profileManager.Visible)return;
+        WebView2 previous=ManagerSelectedTab();
+        refreshingManager=true;managerTabs.BeginUpdate();
+        try {
+            managerTabs.Items.Clear();
+            if(profileViews.Count==0 || runningProfileId<=0) {
+                managerProfile.Text="No local profile running";
+                managerRuntime.Text="Runtime: not active";managerSummary.Text="Choose Open saved profiles to start a browser.";
+            } else {
+                managerProfile.Text="P-"+runningProfileId.ToString("D4",CultureInfo.InvariantCulture)+"  /  Local profile";
+                int ready=0;string runtime="not ready",privacy="not ready";
+                foreach(var view in profileViews) {
+                    bool current=ManagerReady(view);if(current)ready++;
+                    string origin="Unavailable";
+                    try{origin=ProfileTabLabel(view);if(view==viewer&&current){runtime=view.CoreWebView2.Environment.BrowserVersionString;privacy=view.CoreWebView2.Profile.IsInPrivateModeEnabled?"Private session":"Local profile data";}}catch(InvalidOperationException){}catch(System.Runtime.InteropServices.COMException){}
+                    var item=new ListViewItem(new[]{(managerTabs.Items.Count+1).ToString(CultureInfo.InvariantCulture),origin,"WebView2",failedProfileViews.Contains(view)?"Stopped":current?(view==viewer?"Selected / ready":"Ready"):"Opening"});
+                    item.Tag=view;managerTabs.Items.Add(item);
+                    if(view==(previous??viewer))item.Selected=true;
+                }
+                managerRuntime.Text="Microsoft Edge WebView2  /  "+runtime;
+                managerSummary.Text=privacy+"   /   "+ready.ToString(CultureInfo.InvariantCulture)+" ready of "+profileViews.Count.ToString(CultureInfo.InvariantCulture)+" local tabs (controller state, not network status)";
+            }
+        } finally {managerTabs.EndUpdate();refreshingManager=false;RefreshManagerActions();}
+    }
+    void ResumeManagerTab() {
+        var selected=ManagerSelectedTab();if(!ManagerReady(selected)||openingProfileTab||loadingProfile)return;
+        int mode=managerPreview.SelectedIndex;
+        Display(session,"Profile view");SelectProfileTab(selected);previewMode.SelectedIndex=mode;SizeProfile();
+    }
+    void StopManagedProfile() {
+        if(profileViews.Count==0||loadingProfile||openingProfileTab)return;
+        if(!localTest && MessageBox.Show(this,"Close all browser tabs in this local profile? Unsaved page changes may be lost. Saved profiles and regular browsing data are not deleted.","Stop local profile?",MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
+        DisposeProfile();RefreshProfileManager();Note("Local profile closed. Saved profiles were not changed.");
+    }
     void ShowSetup(string name)
     {
         if (!working && staged==null && name != null && picker.Items.Contains(name)) picker.SelectedItem = name;
@@ -716,8 +816,10 @@ internal sealed class DesktopShell : Form
         };
         core.ProcessFailed += (s,e)=> {
             if (e.ProcessFailedKind==CoreWebView2ProcessFailedKind.BrowserProcessExited ||
-                e.ProcessFailedKind==CoreWebView2ProcessFailedKind.RenderProcessExited)
+                e.ProcessFailedKind==CoreWebView2ProcessFailedKind.RenderProcessExited) {
+                if(!trusted&&profileViews.Contains(view)){failedProfileViews.Add(view);RefreshProfileManager();}
                 Note("This view stopped. Use the workspace recovery controls in Settings.",true);
+            }
         };
         view.ZoomFactor=ReadingZoom;
     }
@@ -873,7 +975,7 @@ internal sealed class DesktopShell : Form
     }
     void DisposeProfile()
     {
-        profileGeneration++; openingProfileTab=false; viewer=null;
+        profileGeneration++; openingProfileTab=false; viewer=null;runningProfileId=0;failedProfileViews.Clear();
         bookmarkFolder=null; if (bookmarksButton!=null) bookmarksButton.Enabled=false;
         foreach(var old in profileViews) {profileCanvas.Controls.Remove(old);if(!old.IsDisposed)old.Dispose();}
         profileViews.Clear();RefreshProfileTabs();
@@ -902,7 +1004,7 @@ internal sealed class DesktopShell : Form
             if (checking && !localTest) folder="ShellCheck";
             bool privateView=(checking && !localTest)||privacy;
             var current=viewer=Create(folder,privateView);
-            profileViews.Add(current);
+            runningProfileId=id;profileViews.Add(current);
             bookmarkFolder=privateView ? null : DataPath(folder);
             current.Dock=DockStyle.None;
             profileCanvas.Controls.Add(current);
@@ -939,8 +1041,10 @@ internal sealed class DesktopShell : Form
             newProfileTabButton.Enabled=viewer!=null && viewer.CoreWebView2!=null && !loadingProfile && !openingProfileTab && profileViews.Count<ProfileTabLimit;
             closeProfileTabButton.Enabled=viewer!=null && viewer.CoreWebView2!=null && !loadingProfile && !openingProfileTab;
         } finally {changingProfileTabs=false;}
+        RefreshProfileManager();
     }
     void ObserveProfileTab(WebView2 current) {
+        current.CoreWebView2.NavigationCompleted+=(s,e)=>{if(e.IsSuccess&&profileViews.Contains(current)){failedProfileViews.Remove(current);RefreshProfileManager();}};
         current.CoreWebView2.SourceChanged+=delegate {
             if(!profileViews.Contains(current)||current.IsDisposed)return;
             if(current==viewer)address.Text=ProfileTabLabel(current);
@@ -987,7 +1091,7 @@ internal sealed class DesktopShell : Form
         if(profileViews.Count==1){DisposeProfile();ReturnHome();return;}
         var previous=viewer;int index=profileViews.IndexOf(previous);
         if(index<0)return;
-        profileViews.RemoveAt(index);profileCanvas.Controls.Remove(previous);previous.Dispose();
+        profileViews.RemoveAt(index);failedProfileViews.Remove(previous);profileCanvas.Controls.Remove(previous);previous.Dispose();
         SelectProfileTab(profileViews[Math.Min(index,profileViews.Count-1)]);
     }
     // Bookmarks are explicit user saves only. Exclude query and fragments because they can contain session tokens.
@@ -1052,11 +1156,11 @@ internal sealed class DesktopShell : Form
         }
     }
     // Close and wait for the browser process to release its user data folder before testing a reopen.
-    async Task CloseDiagnosticProfile() {
+    async Task CloseDiagnosticProfile(bool fromManager=false) {
         var environment=viewer.CoreWebView2.Environment; var exited=new TaskCompletionSource<bool>();
         EventHandler<CoreWebView2BrowserProcessExitedEventArgs> handler=(s,e)=>exited.TrySetResult(true);
         environment.BrowserProcessExited+=handler;
-        try {DisposeProfile(); if(await Task.WhenAny(exited.Task,Task.Delay(20000))!=exited.Task)throw new TimeoutException("Browser process did not exit for fixture");}
+        try {if(fromManager){Display(profileManager,"Profile manager");managerStop.PerformClick();if(profileViews.Count!=0||runningProfileId!=0||managerTabs.Items.Count!=0||managerStop.Enabled)throw new InvalidOperationException("manager stop");}else DisposeProfile(); if(await Task.WhenAny(exited.Task,Task.Delay(20000))!=exited.Task)throw new TimeoutException("Browser process did not exit for fixture");}
         finally {environment.BrowserProcessExited-=handler;}
     }
     void VerifyDiagnosticFolder(string expected) {
@@ -1087,12 +1191,19 @@ internal sealed class DesktopShell : Form
             secondView.CoreWebView2.Navigate(url);await WaitForDocument(secondView,"document.querySelector('#probe')");
             VerifyDiagnosticFolder(first);
             if(await secondView.CoreWebView2.ExecuteScriptAsync("localStorage.getItem('probe')==='A' && document.cookie.indexOf('probe=A')>=0")!="true")throw new InvalidOperationException("tabs do not share selected profile state");
-            SelectProfileTab(firstView);
-            if(viewer!=firstView||!firstView.Visible||secondView.Visible||profileViews.Count!=2)throw new InvalidOperationException("tab switch");
+            step="native profile manager";
+            Display(profileManager,"Profile manager");RefreshProfileManager();
+            if(managerTabs.Items.Count!=2 || !managerProfile.Text.StartsWith("P-0101") || !managerRuntime.Text.StartsWith("Microsoft Edge WebView2") || !managerStop.Enabled || !managerResume.Enabled)throw new InvalidOperationException("manager actual state");
+            foreach(ListViewItem item in managerTabs.Items)item.Selected=false;
+            managerTabs.Items[0].Selected=true;RefreshManagerActions();managerPreview.SelectedIndex=1;managerResume.PerformClick();
+            if(viewer!=firstView||!session.Visible||previewMode.SelectedIndex!=1||!firstView.Visible||secondView.Visible||profileViews.Count!=2)throw new InvalidOperationException("manager select/resume");
+            previewMode.SelectedIndex=0;
+            Console.WriteLine("PASS native manager actual open-tab status, selection and responsive resume");
             SelectProfileTab(secondView);CloseProfileTab();
             if(viewer!=firstView||!secondView.IsDisposed||profileViews.Count!=1)throw new InvalidOperationException("tab close");
             Console.WriteLine("PASS actual selected-profile tab open, shared state, switch and close");
-            await CloseDiagnosticProfile();
+            await CloseDiagnosticProfile(true);
+            Console.WriteLine("PASS manager stop closes all local tabs and clears status");
             step="second profile";await LoadProfile(777,102,"about:blank");
             viewer.CoreWebView2.SetVirtualHostNameToFolderMapping(host,fixture,CoreWebView2HostResourceAccessKind.DenyCors);
             viewer.CoreWebView2.Navigate(url);await WaitForDocument(viewer,"document.querySelector('#probe')");
@@ -1265,6 +1376,7 @@ internal sealed class DesktopShell : Form
     internal static bool SelfTest()
     {
         string from=Program.Portal+"dashboard/profiles",team=Program.Portal+"dashboard/team";
+        if(ProfilesDestination(team,team,true)!=from || ProfilesDestination(team,team,false)!=null || ProfilesDestination(from,from,true)!=null || ProfilesDestination(team,Program.Portal+"login",true)!=null || ProfilesDestination("https://example.org/","https://example.org/",true)!=null)return false;
         if (TeamDestination(from,from,true)!=team || TeamDestination(from,from,false)!=null ||
             TeamDestination(from,Program.Portal+"login",true)!=null ||
             TeamDestination(team,team,true)!=null || !IsTeamPage(team+"?view=members#access") ||

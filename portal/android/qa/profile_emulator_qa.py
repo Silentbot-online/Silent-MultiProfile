@@ -132,7 +132,7 @@ const fixtureLink=document.getElementById("open-fixture");fixtureLink.focus({pre
 fetch("/portal-report",{method:"POST",headers:{"Content-Type":"application/json"},
  body:JSON.stringify({id:stage.id,priorCookie,priorStorage,afterStorage:localStorage.getItem("qa_portal"),fixtureLinkFocused:document.activeElement===fixtureLink})});
 </script>''')
-        elif self.path=="/probe" and host=="localhost:8443":
+        elif self.path in ("/probe","/probe-next") and host=="localhost:8443":
             stage=self.server.getstage()
             if not stage: return self.send_error(409)
             print("Controlled HTTPS preview reached",stage["id"],flush=True)
@@ -181,6 +181,8 @@ def matches_label(node,expected):
     values=(node.get("text",""),node.get("content-desc",""))
     if expected=="Open fixture":
         return any(re.fullmatch(r"Open fixture(?:,\s*Link)?",v.strip(),re.IGNORECASE) for v in values)
+    if expected in ("Save","Return to portal"):
+        return any(v.strip().casefold()==expected.casefold() for v in values)
     return expected in values
 
 def action_node(tree,expected):
@@ -224,7 +226,7 @@ def safe_ui_summary(tree):
         for key in ("text","content-desc"):
             v=node.get(key,"").strip()
             if not v: continue
-            safe=re.fullmatch(r"(Open fixture(?:,\s*Link)?|Local profile [1-4]|Close|Back|Reload|Menu|Cancel|Choose a persistent device-only profile|Silent MultiProfile(?: QA ONLY)?|Report sent|Checking|Controlled local profile fixture)",v,re.I)
+            safe=re.fullmatch(r"(Open fixture(?:,\s*Link)?|Local profile [1-4]|Close|Back|Reload|Menu|Cancel|Choose a persistent device-only profile|Silent MultiProfile(?: QA ONLY)?|Report sent|Checking|Controlled local profile fixture|Local browser profiles|Configure local profile [1-4]|Open local profile [1-4]|Local profile name|Local profile HTTPS homepage|External HTTPS address|QA-Slot-1|Saved homepage • localhost|Save|Return to portal|Go|Forward)",v,re.I)
             vals.append(v if safe else "<redacted "+str(len(v))+" chars>")
         if b and (vals or cls=="android.webkit.WebView" or node.get("focused")=="true"):
             rows.append({"class":cls,"bounds":b,"labels":vals,"focused":node.get("focused"),"clickable":node.get("clickable")})
@@ -277,6 +279,26 @@ def close_and_wait(timeout=30):
     print("Controlled Close diagnostic",safe_ui_summary(tree),flush=True)
     raise AssertionError("controlled Close did not return to QA portal")
 
+def await_ui_label(label,timeout=25):
+    deadline=time.monotonic()+timeout
+    tree=None
+    while time.monotonic()<deadline:
+        try:
+            tree=ui_tree()
+            if any(matches_label(n,label) and valid_bounds(n) for n in tree.iter("node")): return
+        except (RuntimeError,ET.ParseError): pass
+        time.sleep(.5)
+    print("Missing native workspace UI",label,safe_ui_summary(tree),flush=True)
+    raise AssertionError("native workspace label not shown: "+label)
+
+def replace_input(label,text):
+    # Actual synthetic UI typing, not a WebView JavaScript bridge.
+    locate_and_tap(label)
+    adb("shell","input","keyevent","KEYCODE_MOVE_END")
+    adb("shell","input","keyevent",*(["KEYCODE_DEL"]*64))
+    adb("shell","input","text",text)
+    await_ui_label(text)
+
 def run(work,apk,baseline=None,diagnose_abrupt_stop=False):
     if adb("shell","getprop","ro.kernel.qemu")!="1": raise AssertionError("refusing physical device")
     if PKG in adb("shell","pm","list","packages",PKG): raise AssertionError("QA package already installed")
@@ -314,7 +336,7 @@ def run(work,apk,baseline=None,diagnose_abrupt_stop=False):
             close_and_wait()
             adb("shell","am","force-stop",PKG)
             adb("install","-r",apk)  # same test key/QA application ID, increasing version.
-            print("PASS signed synthetic baseline 10102 installed, portal/shared markers written, in-place upgrade to 10103",flush=True)
+            print("PASS signed synthetic baseline 10102 installed, portal/shared markers written, in-place upgrade to 10104",flush=True)
         def entry(stage,slot,expected,close=True,diagnostic=False):
             adb("shell","am","force-stop",PKG)
             server.control(stage)
@@ -354,6 +376,53 @@ def run(work,apk,baseline=None,diagnose_abrupt_stop=False):
             entry({"id":"reopen-"+str(slot),"write":None},slot,"slot"+str(slot))
             adb("shell","am","force-stop",PKG)
         print("PASS all four normal Close/restart persistence stages; no hard-kill durability claim",flush=True)
+
+        # New 10104 native manager UI, tested with no account or production credentials.
+        portal_expected="legacy-portal" if baseline else None
+        stage={"id":"manager-configure","write":None}
+        adb("shell","am","force-stop",PKG)
+        server.control(stage)
+        adb("shell","am","start","-W","-n",PKG+"/"+ORIG+".MainActivity")
+        verify_portal(stage["id"],portal_expected,portal_expected)
+        locate_and_tap("Local browser profiles")
+        locate_and_tap("Configure local profile 1")
+        replace_input("Local profile name","QA-Slot-1")
+        replace_input("Local profile HTTPS homepage","https://localhost:8443/probe")
+        locate_and_tap("Save")
+        await_ui_label("QA-Slot-1")
+        await_ui_label("Saved homepage • localhost")
+        locate_and_tap("Return to portal")
+        # Prove the metadata survived process restart, then open a real isolated saved homepage.
+        stage={"id":"manager-launch","write":None}
+        adb("shell","am","force-stop",PKG)
+        server.control(stage)
+        adb("shell","am","start","-W","-n",PKG+"/"+ORIG+".MainActivity")
+        verify_portal(stage["id"],portal_expected,portal_expected)
+        locate_and_tap("Local browser profiles")
+        await_ui_label("QA-Slot-1")
+        await_ui_label("Saved homepage • localhost")
+        locate_and_tap("Open local profile 1")
+        report=report_for(server.events,stage["id"])
+        if tuple(report.get(k) for k in ("priorCookie","priorStorage","headerCookie","afterStorage"))!=("slot1",)*4:
+            raise AssertionError("native manager launched wrong storage profile")
+        if not adb("shell","pidof",PKG+":local_profile_1"): raise AssertionError("native manager launched wrong process")
+        print("PASS native profile rename and saved homepage persisted after restart; Open launched actual isolated slot 1",flush=True)
+
+        # Explicit native address field and Go; actual fixture fetch verifies same WebView partition.
+        stage={"id":"manager-go","write":None}
+        server.control(stage)
+        replace_input("External HTTPS address","https://localhost:8443/probe-next")
+        locate_and_tap("Go")
+        report=report_for(server.events,stage["id"])
+        if tuple(report.get(k) for k in ("priorCookie","priorStorage","headerCookie","afterStorage"))!=("slot1",)*4:
+            raise AssertionError("native Go lost isolated slot state")
+        # History actions exercise actual native controls and visible destination, not a simulated state.
+        locate_and_tap("Back")
+        await_ui_label("https://localhost:8443/probe")
+        locate_and_tap("Forward")
+        await_ui_label("https://localhost:8443/probe-next")
+        close_and_wait()
+        print("PASS native address Go, Back, Forward and controlled Close retain actual isolated browser",flush=True)
         if diagnose_abrupt_stop:
             entry({"id":"abrupt-write","write":"abrupt1"},1,"slot1",close=False)
             # Deliberately terminate without pressing Close; distinguish from the release gate.
@@ -391,7 +460,7 @@ def main():
         tools=ANDROID/"build-tools"/opts.build_tools
         prepare_keys(work)
         version=ET.parse(ROOT/"AndroidManifest.xml").getroot().get("{"+NS+"}versionCode")
-        if version!="10103": raise AssertionError("candidate versionCode must be 10103")
+        if version!="10104": raise AssertionError("candidate versionCode must be 10104")
         apk=build(work/"candidate",platform,tools,ROOT,work)
         baseline=None
         if opts.baseline:

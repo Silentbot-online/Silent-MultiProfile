@@ -6,6 +6,36 @@ on:
 permissions:
   contents: read
 jobs:
+  portal:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: portal
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22.24.0'
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Clean install, build and regression tests
+        run: |
+          npm ci --ignore-scripts --no-fund
+          npm run check
+          node release-tools/check-views.mjs
+          npm audit --omit=dev --audit-level=high
+      - name: Real Chrome account, profile and responsive layout checks on disposable MySQL
+        env:
+          PORTAL_RUNNER_TYPE: ${{ runner.environment }}
+          SMP_BROWSER_MYSQL: '1'
+        run: |
+          python3 -m pip install playwright==1.59.0
+          sudo systemctl start mysql.service
+          node release-tools/browser-ci.mjs
   windows:
     runs-on: windows-latest
     timeout-minutes: 15
@@ -33,6 +63,16 @@ jobs:
           Get-Content -LiteralPath $out
           if (Test-Path -LiteralPath $err) { Get-Content -LiteralPath $err }
           if ($p.ExitCode -ne 0) { throw "Profile storage verification failed: $($p.ExitCode)" }
+      - name: Build candidate installer and verify upgrade, repair and uninstall
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $launcher = (Resolve-Path './dist/Silent-MultiProfile-Windows.exe').Path
+          & ./setup/build.ps1 -LauncherPath $launcher -OutputDirectory (Join-Path $PWD 'dist')
+          $setup = (Resolve-Path './dist/Silent-MultiProfile-Setup-1.1.0.exe').Path
+          $baseline = (Resolve-Path '../downloads/Silent-MultiProfile-Setup-1.1.0.exe').Path
+          $hash = (Get-FileHash -LiteralPath $launcher).Hash
+          & ./setup/ci-install.ps1 -Installer $setup -PreviousInstaller $baseline -ExpectedLauncherHash $hash
   android:
     runs-on: windows-latest
     timeout-minutes: 15
