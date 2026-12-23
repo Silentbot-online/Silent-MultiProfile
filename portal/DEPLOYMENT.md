@@ -27,14 +27,14 @@ npm run check
 python release-tools/package.py
 ```
 
-The packager writes MultiProfile-1.1.0-Browser-Center-Hostinger.zip beside the project. Compare its SHA-256 with the published list before uploading. The ZIP contains the prebuilt dist tree, runtime sources, public inputs, tests, database scripts and lockfile. It excludes environment files, .git, node_modules, unpackaged workstation binaries and test data. The release workflow can write the two ZIPs, the Windows files and checksums to the release branch after every required test passes. Publishing to Hostinger is a separate operation. Only the portal directory belongs to this web application. Never upload the repository root or the full source archive.
+The packager writes MultiProfile-1.1.0-Browser-Center-Hostinger.zip beside the project. The active repository workflow is `.github/workflows/production.yml`; it runs on `release/**` pushes or manual dispatch. It builds the Windows packages, tests the portal with Node 22.24.0, runs the database-backed browser checks, audits runtime dependencies, and publishes a `web-production-candidate` artifact containing the Hostinger ZIP, source ZIP, Windows and Android downloads, manifest, and SHA-256 list. The workflow does not deploy or access production credentials. Download the artifact and run `sha256sum -c BROWSER-CENTER-SHA256SUMS.txt` from its root before promotion. Publishing to Hostinger remains a separate, reviewed operation. Only the Hostinger ZIP belongs in the Node.js application deployment; never upload the repository root or the full source archive.
 
 ### Verify the candidate
 
 1. Download the setup file, portable ZIP and Windows source ZIP from the same release revision. Compare their hashes against the matching list or downloads/manifest.json.
 2. On a disposable Windows account, test a clean installation and **Repair or update** with the previous preview. Close all copies first. Confirm the installed executable matches launcherSha256 in downloads/manifest.json. Each updated Windows build is an unsigned preview.
 3. Exercise the installed app with --test-shell and the six read-only --check-packages checks on Windows. Test one signed-in workspace with two separate non-sensitive profiles and test a private session. Keep browser setup opt-in. Catalog queries, tests of the older native launch code and actual installation of a publisher package are separate checks. Check external installers on disposable PCs before adding platform support claims.
-4. On staging, verify the browser search, update guides, profile editing, platform restrictions, assignment, and all three downloadable files. Promote the exact same archive. Verify production checksums before pointing users to the new installer.
+4. On staging, verify the browser search, update guides, profile editing, platform restrictions, assignment, and all four downloadable files. Promote the exact same archive. Verify production checksums before pointing users to the new installer.
 
 ## Data and private configuration
 
@@ -57,7 +57,7 @@ Expect /api/live to identify 1.1.0 and /api/health to report ok. The latter veri
 
 ## Readiness and rollback
 
-On the configured live and staging hosts, startup checks the database and Windows packages. On production it also checks SMTP. One anonymous check then requests the configured HTTPS origin and compares the web bundle, release catalogue and all three downloads with local hashes. Inspect the readiness and HTTPS lines in the Node runtime log. This does not confirm delivery to an inbox.
+On the configured live and staging hosts, startup checks the database and Windows packages. On production it also checks SMTP. One anonymous check then requests the configured HTTPS origin and compares the web bundle, release catalogue and all four downloads with local hashes. Inspect the readiness and HTTPS lines in the Node runtime log. This does not confirm delivery to an inbox.
 
 Preserve the database, the MFA table and hosting settings. The rollback package is [MultiProfile-1.1.0-Browser-Center-Hostinger.zip](https://github.com/Silentbot-online/Silent-MultiProfile/raw/e04b9c8e0da51fdc6c3b4696a4f8fc57228ac3e3/MultiProfile-1.1.0-Browser-Center-Hostinger.zip) with SHA-256 d0a7325387e1215fb37eb36f77aaae8ee2f211da48e98b4979bbc8ba59ed44dc. It uses the same Node settings and supports existing authenticator enrollments. It contains the earlier setup and portable app. Rolling back the web app does not change copies already installed on a PC. Repeat health, access and download checks after reverting the web code. Never remove the MFA table, clear security flags or restore a stale database to roll code back.
 
