@@ -262,7 +262,22 @@ def locate_and_tap(expected,timeout=35,fixture_report=None):
     raise AssertionError("UI control not found: "+expected)
 
 
-def run(work,apk,baseline=None):
+def close_and_wait(timeout=30):
+    # A tap only queues UI input. Wait until the preview has actually closed and the portal resumes.
+    # Candidate Close flushes cookies synchronously before finish(); only then can a force-stop follow.
+    locate_and_tap("Close")
+    deadline=time.monotonic()+timeout
+    while time.monotonic()<deadline:
+        if portal_foreground():
+            print("PASS controlled Close returned to QA portal before restart",flush=True)
+            return
+        time.sleep(.5)
+    try: tree=ui_tree()
+    except (RuntimeError,ET.ParseError): tree=None
+    print("Controlled Close diagnostic",safe_ui_summary(tree),flush=True)
+    raise AssertionError("controlled Close did not return to QA portal")
+
+def run(work,apk,baseline=None,diagnose_abrupt_stop=False):
     if adb("shell","getprop","ro.kernel.qemu")!="1": raise AssertionError("refusing physical device")
     if PKG in adb("shell","pm","list","packages",PKG): raise AssertionError("QA package already installed")
     server=Fixture(work);thread=threading.Thread(target=server.serve_forever,daemon=True);thread.start()
@@ -296,11 +311,11 @@ def run(work,apk,baseline=None):
             if (report.get("priorCookie"),report.get("priorStorage"),report.get("headerCookie"),report.get("afterStorage"))!=(None,None,"legacy-shared","legacy-shared"):
                 raise AssertionError("shared baseline marker mismatch")
             if not adb("shell","pidof",PKG+":preview"): raise AssertionError("legacy shared process missing")
-            locate_and_tap("Close")
+            close_and_wait()
             adb("shell","am","force-stop",PKG)
             adb("install","-r",apk)  # same test key/QA application ID, increasing version.
             print("PASS signed synthetic baseline 10102 installed, portal/shared markers written, in-place upgrade to 10103",flush=True)
-        def entry(stage,slot,expected):
+        def entry(stage,slot,expected,close=True,diagnostic=False):
             adb("shell","am","force-stop",PKG)
             server.control(stage)
             adb("shell","am","start","-W","-n",PKG+"/"+ORIG+".MainActivity")
@@ -311,20 +326,39 @@ def run(work,apk,baseline=None):
             locate_and_tap("Open fixture",timeout=10,fixture_report=portal_report)
             locate_and_tap("Local profile "+str(slot))
             report=report_for(server.events,stage["id"])
-            if (report.get("priorCookie"),report.get("priorStorage"))!=(expected,expected):
-                raise AssertionError("wrong previous browser data: "+json.dumps(report))
-            after=stage["write"] if stage["write"] is not None else expected
-            if (report.get("afterStorage"),report.get("headerCookie"))!=(after,after):
-                raise AssertionError("wrong persisted browser data: "+json.dumps(report))
+            if diagnostic:
+                # Hard-kill behavior is observational, not a durability promise. Only this slot's
+                # old/new marker or absence is valid; never permit another slot's state.
+                permitted=(None,"slot1","abrupt1")
+                if report.get("priorCookie") not in permitted or report.get("priorStorage") not in permitted:
+                    raise AssertionError("unexpected marker following abrupt termination")
+                if report.get("afterStorage")!=report.get("priorStorage") or report.get("headerCookie")!=report.get("priorCookie"):
+                    raise AssertionError("inconsistent abrupt-stop observation")
+            else:
+                if (report.get("priorCookie"),report.get("priorStorage"))!=(expected,expected):
+                    raise AssertionError("wrong previous browser data: "+json.dumps(report))
+                after=stage["write"] if stage["write"] is not None else expected
+                if (report.get("afterStorage"),report.get("headerCookie"))!=(after,after):
+                    raise AssertionError("wrong persisted browser data: "+json.dumps(report))
             if not adb("shell","pidof",PKG+":local_profile_"+str(slot)): raise AssertionError("missing isolated process")
-            locate_and_tap("Close")
-            print("PASS",stage["id"],"slot",slot,"before",expected,"after",after,flush=True)
+            if close: close_and_wait()
+            if diagnostic:
+                print("DIAGNOSTIC abrupt-stop retention slot",slot,"cookie",report.get("priorCookie"),"localStorage",report.get("priorStorage"),flush=True)
+            else:
+                print("PASS",stage["id"],"slot",slot,"before",expected,"after",after,"controlledClose",close,flush=True)
+            return report
         for slot in range(1,5):
             entry({"id":"write-"+str(slot),"write":"slot"+str(slot)},slot,None)
         adb("shell","am","force-stop",PKG)
         for slot in (4,2,1,3):
             entry({"id":"reopen-"+str(slot),"write":None},slot,"slot"+str(slot))
             adb("shell","am","force-stop",PKG)
+        print("PASS all four normal Close/restart persistence stages; no hard-kill durability claim",flush=True)
+        if diagnose_abrupt_stop:
+            entry({"id":"abrupt-write","write":"abrupt1"},1,"slot1",close=False)
+            # Deliberately terminate without pressing Close; distinguish from the release gate.
+            adb("shell","am","force-stop",PKG)
+            entry({"id":"abrupt-reopen","write":None},1,None,diagnostic=True)
         # Cleanup must also pass before success is reported.
     finally:
         failing=sys.exc_info()[0] is not None
@@ -347,6 +381,7 @@ def main():
     parser.add_argument("--build-only",action="store_true")
     parser.add_argument("--baseline",type=pathlib.Path,help="Exact read-only baseline versionCode 10102 Android source")
     parser.add_argument("--self-test-action-node",action="store_true")
+    parser.add_argument("--diagnose-abrupt-stop",action="store_true",help="Observe hard-kill retention separately; not a guarantee")
     opts=parser.parse_args()
     self_test_action_node()
     if opts.self_test_action_node: return
@@ -364,6 +399,6 @@ def main():
             version=ET.parse(src/"AndroidManifest.xml").getroot().get("{"+NS+"}versionCode")
             if version!="10102": raise AssertionError("baseline versionCode must be 10102")
             baseline=build(work/"baseline",platform,tools,src,work)
-        if not opts.build_only: run(work,apk,baseline)
+        if not opts.build_only: run(work,apk,baseline,opts.diagnose_abrupt_stop)
         else: print("PASS isolated QA-only package build; no runtime claim")
 if __name__=="__main__":main()
