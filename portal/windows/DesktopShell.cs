@@ -136,7 +136,12 @@ internal sealed class DesktopShell : Form
     readonly bool localTest;
     readonly string diagnosticRoot = Path.Combine(Path.GetTempPath(), "SMP-native-"+Guid.NewGuid().ToString("N"));
     string bookmarkFolder;
-    Button bookmarksButton;
+    Button bookmarksButton, newProfileTabButton, closeProfileTabButton;
+    readonly List<WebView2> profileViews=new List<WebView2>();
+    readonly ComboBox profileTabPicker=new ComboBox {Width=300,DropDownStyle=ComboBoxStyle.DropDownList,BackColor=PanelInk,ForeColor=TextInk,FlatStyle=FlatStyle.Flat,AccessibleName="Open profile tabs"};
+    const int ProfileTabLimit=12;
+    bool changingProfileTabs, openingProfileTab;
+    int profileGeneration;
     Button install, download, discard, cancelDownload, check, scan;
     BrowserPackages.Downloaded staged;
     System.Threading.CancellationTokenSource activeQuery;
@@ -550,7 +555,13 @@ internal sealed class DesktopShell : Form
         go.Dock=DockStyle.Right;
         field.KeyDown += (sender,e)=>{ if(e.KeyCode==Keys.Enter){ e.SuppressKeyPress=true;go.PerformClick(); } };
         bar.Controls.AddRange(new Control[]{field,go});
-        session.Controls.AddRange(new Control[]{profileCanvas,PreviewBar(),header,bar});
+        var tabStrip=new FlowLayoutPanel {Dock=DockStyle.Top,AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,WrapContents=true,BackColor=PanelInk,AccessibleName="In-app browser tabs"};
+        newProfileTabButton=Action("New tab",()=>RequestProfileTab(viewer,"about:blank"));
+        closeProfileTabButton=Action("Close tab",CloseProfileTab);
+        profileTabPicker.SelectedIndexChanged+=delegate {if(!changingProfileTabs && profileTabPicker.SelectedIndex>=0 && profileTabPicker.SelectedIndex<profileViews.Count)SelectProfileTab(profileViews[profileTabPicker.SelectedIndex]);};
+        tabStrip.Controls.AddRange(new Control[]{Copy("Tabs",Grey),profileTabPicker,newProfileTabButton,closeProfileTabButton});
+        session.Controls.AddRange(new Control[]{profileCanvas,PreviewBar(),tabStrip,header,bar});
+        RefreshProfileTabs();
     }
     void ShowSetup(string name)
     {
@@ -687,14 +698,18 @@ internal sealed class DesktopShell : Form
             if (trusted ? !IsPortal(e.Uri) : !AllowedSite(e.Uri)) {
                 e.Cancel=true;
                 Note("This destination is unavailable in this view.",true);
-            } else if (!trusted) address.Text="Opening site...";
+            } else if (!trusted && viewer==view) address.Text="Opening site...";
         };
         core.NewWindowRequested += (s,e)=> {
             e.Handled=true;
-            if (e.IsUserInitiated && (trusted ? IsPortal(e.Uri) : AllowedSite(e.Uri))) {
+            if (e.IsUserInitiated && trusted && IsPortal(e.Uri)) {
                 string next=e.Uri;
-                BeginInvoke((Action)delegate { if (!view.IsDisposed && view.CoreWebView2!=null) view.CoreWebView2.Navigate(next); });
-            } else Note("The page requested a separate window. This app uses a single view.",true);
+                BeginInvoke((Action)delegate { if (!view.IsDisposed && view.CoreWebView2!=null && view==portal) view.CoreWebView2.Navigate(next); });
+            } else if(e.IsUserInitiated && !trusted && view==viewer && session.Visible && AllowedSite(e.Uri)) {
+                // Open a fresh tab from a direct user gesture only. No opener/window handle is passed to the site.
+                string next=e.Uri; int generation=profileGeneration;
+                BeginInvoke((Action)delegate {if(generation==profileGeneration && viewer==view && session.Visible)RequestProfileTab(view,next);});
+            } else Note("Unrequested or unsupported separate window blocked.",true);
         };
         core.PermissionRequested += (s,e)=> {
             if (trusted || !e.IsUserInitiated) e.State=CoreWebView2PermissionState.Deny;
@@ -858,9 +873,10 @@ internal sealed class DesktopShell : Form
     }
     void DisposeProfile()
     {
-        var old=viewer; viewer=null;
+        profileGeneration++; openingProfileTab=false; viewer=null;
         bookmarkFolder=null; if (bookmarksButton!=null) bookmarksButton.Enabled=false;
-        if (old!=null){ profileCanvas.Controls.Remove(old);old.Dispose(); }
+        foreach(var old in profileViews) {profileCanvas.Controls.Remove(old);if(!old.IsDisposed)old.Dispose();}
+        profileViews.Clear();RefreshProfileTabs();
         rotatedPreview=false;
         previewMode.SelectedIndex=0;
         SizeProfile();
@@ -886,6 +902,7 @@ internal sealed class DesktopShell : Form
             if (checking && !localTest) folder="ShellCheck";
             bool privateView=(checking && !localTest)||privacy;
             var current=viewer=Create(folder,privateView);
+            profileViews.Add(current);
             bookmarkFolder=privateView ? null : DataPath(folder);
             current.Dock=DockStyle.None;
             profileCanvas.Controls.Add(current);
@@ -899,16 +916,79 @@ internal sealed class DesktopShell : Form
             bookmarksButton.Enabled=bookmarkFolder!=null;
             SizeProfile();
             var core=current.CoreWebView2;
-            core.SourceChanged += delegate {
-                if (current!=viewer)return;
-                Uri source;
-                address.Text=Uri.TryCreate(core.Source,UriKind.Absolute,out source) && source.IsAbsoluteUri &&
-                    source.Scheme!="about" ? source.GetLeftPart(UriPartial.Authority) : "No homepage configured";
-            };
+            ObserveProfileTab(current);
+            RefreshProfileTabs();
             core.Navigate(url);
             temporary.Checked=false;
             Note("P-"+id.ToString("D4")+"    /    Edge WebView2    /    "+(privacy?"Private session":"Local profile data"));
-        } finally { loadingProfile=false; }
+        } finally { loadingProfile=false; RefreshProfileTabs(); }
+    }
+    static string ProfileTabLabel(WebView2 view) {
+        Uri source;
+        if(view!=null && !view.IsDisposed && view.CoreWebView2!=null && Uri.TryCreate(view.CoreWebView2.Source,UriKind.Absolute,out source) && (source.Scheme==Uri.UriSchemeHttp||source.Scheme==Uri.UriSchemeHttps)) return source.GetLeftPart(UriPartial.Authority);
+        return "New tab";
+    }
+    void RefreshProfileTabs() {
+        if(IsDisposed||Disposing||newProfileTabButton==null)return;
+        changingProfileTabs=true;
+        try {
+            profileTabPicker.Items.Clear();
+            for(int i=0;i<profileViews.Count;i++)profileTabPicker.Items.Add((i+1).ToString(CultureInfo.InvariantCulture)+"  "+ProfileTabLabel(profileViews[i]));
+            profileTabPicker.SelectedIndex=profileViews.IndexOf(viewer);
+            profileTabPicker.Enabled=profileViews.Count>1 && !openingProfileTab;
+            newProfileTabButton.Enabled=viewer!=null && viewer.CoreWebView2!=null && !loadingProfile && !openingProfileTab && profileViews.Count<ProfileTabLimit;
+            closeProfileTabButton.Enabled=viewer!=null && viewer.CoreWebView2!=null && !loadingProfile && !openingProfileTab;
+        } finally {changingProfileTabs=false;}
+    }
+    void ObserveProfileTab(WebView2 current) {
+        current.CoreWebView2.SourceChanged+=delegate {
+            if(!profileViews.Contains(current)||current.IsDisposed)return;
+            if(current==viewer)address.Text=ProfileTabLabel(current);
+            RefreshProfileTabs();
+        };
+    }
+    void SelectProfileTab(WebView2 chosen) {
+        if(!profileViews.Contains(chosen)||chosen.IsDisposed||chosen.CoreWebView2==null)return;
+        viewer=chosen;
+        foreach(var tab in profileViews)if(!tab.IsDisposed)tab.Visible=tab==chosen;
+        chosen.BringToFront();address.Text=ProfileTabLabel(chosen);pageInput.Clear();pageInput.ClearUndo();
+        SizeProfile();RefreshProfileTabs();chosen.Focus();
+    }
+    async void RequestProfileTab(WebView2 origin,string url) {
+        try {await OpenProfileTab(origin,url);} catch {if(!IsDisposed && session.Visible)Note("Could not open another tab. Keep using the current tab.",true);}
+    }
+    async Task<WebView2> OpenProfileTab(WebView2 origin,string url) {
+        if(origin==null || origin!=viewer || !profileViews.Contains(origin) || origin.IsDisposed || origin.CoreWebView2==null ||
+            !session.Visible || loadingProfile || openingProfileTab || profileViews.Count>=ProfileTabLimit || !AllowedSite(url))return null;
+        int generation=profileGeneration; openingProfileTab=true;
+        RefreshProfileTabs();WebView2 current=null;
+        try {
+            var environment=origin.CoreWebView2.Environment;
+            var options=environment.CreateCoreWebView2ControllerOptions();
+            options.ProfileName=origin.CoreWebView2.Profile.ProfileName;
+            options.IsInPrivateModeEnabled=origin.CoreWebView2.Profile.IsInPrivateModeEnabled;
+            current=new WebView2 {DefaultBackgroundColor=Navy,Dock=DockStyle.None};
+            current.Bounds=origin.Bounds;profileViews.Add(current);profileCanvas.Controls.Add(current);current.SendToBack();
+            await current.EnsureCoreWebView2Async(environment,options);
+            if(IsDisposed || generation!=profileGeneration || current.IsDisposed || !profileViews.Contains(current))return null;
+            var core=current.CoreWebView2;
+            if(!String.Equals(Path.GetFullPath(core.Environment.UserDataFolder),Path.GetFullPath(environment.UserDataFolder),StringComparison.OrdinalIgnoreCase) ||
+                core.Profile.IsInPrivateModeEnabled!=options.IsInPrivateModeEnabled || !String.Equals(core.Profile.ProfileName,options.ProfileName,StringComparison.OrdinalIgnoreCase))throw new InvalidOperationException("Tab outside selected profile");
+            Guard(current,false);ObserveProfileTab(current);
+            if(!session.Visible) {current.Visible=false;} else SelectProfileTab(current);
+            core.Navigate(url);return current;
+        } catch {
+            if(generation==profileGeneration && current!=null){profileViews.Remove(current);profileCanvas.Controls.Remove(current);if(!current.IsDisposed)current.Dispose();if(profileViews.Contains(origin)&&!origin.IsDisposed)SelectProfileTab(origin);}
+            throw;
+        } finally {if(generation==profileGeneration){openingProfileTab=false;RefreshProfileTabs();}}
+    }
+    void CloseProfileTab() {
+        if(openingProfileTab || loadingProfile || viewer==null)return;
+        if(profileViews.Count==1){DisposeProfile();ReturnHome();return;}
+        var previous=viewer;int index=profileViews.IndexOf(previous);
+        if(index<0)return;
+        profileViews.RemoveAt(index);profileCanvas.Controls.Remove(previous);previous.Dispose();
+        SelectProfileTab(profileViews[Math.Min(index,profileViews.Count-1)]);
     }
     // Bookmarks are explicit user saves only. Exclude query and fragments because they can contain session tokens.
     static bool BookmarkAllowed(string value) {
@@ -999,6 +1079,19 @@ internal sealed class DesktopShell : Form
             viewer.CoreWebView2.CookieManager.AddOrUpdateCookie(cookie);
             if(await viewer.CoreWebView2.ExecuteScriptAsync("localStorage.getItem('probe')==='A' && document.cookie.indexOf('probe=A')>=0")!="true")throw new InvalidOperationException();
             string first=bookmarkFolder;WriteBookmarks(first,new List<string>{url});
+            step="real tabs in one profile";
+            var firstView=viewer;var secondView=await OpenProfileTab(firstView,"about:blank");
+            if(secondView==null || viewer!=secondView || profileViews.Count!=2 || firstView.Visible || !secondView.Visible || secondView.CoreWebView2.Settings.IsWebMessageEnabled)throw new InvalidOperationException("tab open");
+            if(await OpenProfileTab(firstView,"about:blank")!=null || await OpenProfileTab(secondView,"file:///C:/invalid")!=null)throw new InvalidOperationException("inactive/disallowed tab open");
+            secondView.CoreWebView2.SetVirtualHostNameToFolderMapping(host,fixture,CoreWebView2HostResourceAccessKind.DenyCors);
+            secondView.CoreWebView2.Navigate(url);await WaitForDocument(secondView,"document.querySelector('#probe')");
+            VerifyDiagnosticFolder(first);
+            if(await secondView.CoreWebView2.ExecuteScriptAsync("localStorage.getItem('probe')==='A' && document.cookie.indexOf('probe=A')>=0")!="true")throw new InvalidOperationException("tabs do not share selected profile state");
+            SelectProfileTab(firstView);
+            if(viewer!=firstView||!firstView.Visible||secondView.Visible||profileViews.Count!=2)throw new InvalidOperationException("tab switch");
+            SelectProfileTab(secondView);CloseProfileTab();
+            if(viewer!=firstView||!secondView.IsDisposed||profileViews.Count!=1)throw new InvalidOperationException("tab close");
+            Console.WriteLine("PASS actual selected-profile tab open, shared state, switch and close");
             await CloseDiagnosticProfile();
             step="second profile";await LoadProfile(777,102,"about:blank");
             viewer.CoreWebView2.SetVirtualHostNameToFolderMapping(host,fixture,CoreWebView2HostResourceAccessKind.DenyCors);
@@ -1018,9 +1111,13 @@ internal sealed class DesktopShell : Form
             if(!localPersisted || !cookiePersisted) throw new InvalidOperationException("profile browser state");
             Console.WriteLine("PASS reopen retained local profile session and bookmark");
             await CloseDiagnosticProfile();
+            if(profileViews.Count!=0||viewer!=null||profileCanvas.Controls.Count!=0)throw new InvalidOperationException("stale tabs");
             step="private mode";temporary.Checked=true;await LoadProfile(777,101,"about:blank");
             if(bookmarkFolder!=null||bookmarksButton.Enabled||!viewer.CoreWebView2.Profile.IsInPrivateModeEnabled)throw new InvalidOperationException();
-            Console.WriteLine("PASS private mode does not expose persistent bookmarks");
+            var privateFirst=viewer;var privateSecond=await OpenProfileTab(privateFirst,"about:blank");
+            if(privateSecond==null || !privateSecond.CoreWebView2.Profile.IsInPrivateModeEnabled || bookmarksButton.Enabled || bookmarkFolder!=null)throw new InvalidOperationException("private tab");
+            CloseProfileTab();if(viewer!=privateFirst||profileViews.Count!=1)throw new InvalidOperationException("private tab close");
+            Console.WriteLine("PASS private mode tabs do not expose persistent bookmarks");
             testResult=0;
         } catch(Exception e){Console.WriteLine("FAIL profile storage "+step+" "+e.GetType().Name+" "+e.HResult);}
         finally {DisposeProfile();Close();}
