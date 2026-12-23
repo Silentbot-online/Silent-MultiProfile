@@ -99,6 +99,71 @@ internal sealed class DesktopPreferences
     }
 }
 
+// Recorder stores only explicit native QA fixture actions. No browser, OS input,
+// account, network, page content, URL, clipboard or timing replay is captured.
+internal sealed class LocalWorkflow
+{
+    internal readonly string Name;
+    internal readonly string[] Steps;
+    internal LocalWorkflow(string name, IEnumerable<string> steps)
+    {
+        if (String.IsNullOrWhiteSpace(name) || name.Length>48 || name!=name.Trim()) throw new InvalidDataException("Invalid workflow name.");
+        foreach(char c in name) if (!(Char.IsLetterOrDigit(c)||c==' '||c=='-'||c=='_')) throw new InvalidDataException("Invalid workflow name.");
+        Name=name; Steps=new List<string>(steps).ToArray();
+        if(Steps.Length<1||Steps.Length>100) throw new InvalidDataException("Invalid workflow length.");
+        foreach(string step in Steps) if(!Allowed(step)) throw new InvalidDataException("Unsupported workflow step.");
+    }
+    public override string ToString(){return Name+" ("+Steps.Length+" steps)";}
+    internal static bool Allowed(string value)
+    {
+        return value=="Desktop"||value=="Tablet"||value=="Phone"||value=="Portrait"||value=="Landscape"||value=="PanelOn"||value=="PanelOff";
+    }
+    const string FileName="local-workflows-v1.json";
+    internal static List<LocalWorkflow> Read(string folder)
+    {
+        Browser.ValidatePath(folder);
+        string path=Path.Combine(folder,FileName);
+        try {
+            Browser.ValidatePath(path);
+            using(var fs=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.Read))
+            using(var r=new StreamReader(fs)) {
+                if(fs.Length>131072)throw new InvalidDataException();
+                var serializer=new JavaScriptSerializer{MaxJsonLength=131072,RecursionLimit=5};
+                var rows=serializer.DeserializeObject(r.ReadToEnd()) as object[];
+                if(rows==null||rows.Length>50)throw new InvalidDataException();
+                var result=new List<LocalWorkflow>();
+                foreach(var raw in rows) {
+                    var row=raw as Dictionary<string,object>;object n,s;
+                    if(row==null||row.Count!=2||!row.TryGetValue("name",out n)||!(n is string)||!row.TryGetValue("steps",out s)||!(s is object[]))throw new InvalidDataException();
+                    var steps=new List<string>();
+                    foreach(object step in (object[])s){if(!(step is string))throw new InvalidDataException();steps.Add((string)step);}
+                    var workflow=new LocalWorkflow((string)n,steps);
+                    if(result.Exists(w=>String.Equals(w.Name,workflow.Name,StringComparison.OrdinalIgnoreCase)))throw new InvalidDataException();
+                    result.Add(workflow);
+                }
+                return result;
+            }
+        }catch(FileNotFoundException){return new List<LocalWorkflow>();}
+    }
+    internal static void Write(string folder,List<LocalWorkflow> workflows)
+    {
+        Browser.ValidatePath(folder);
+        if(workflows.Count>50)throw new InvalidDataException();
+        var names=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var rows=new List<object>();
+        foreach(var w in workflows){if(!names.Add(w.Name))throw new InvalidDataException();rows.Add(new {name=w.Name,steps=w.Steps});}
+        string path=Path.Combine(folder,FileName),temp=Path.Combine(folder,Guid.NewGuid().ToString("N")+".tmp");
+        bool created=false;
+        try {
+            using(var fs=new FileStream(temp,FileMode.CreateNew,FileAccess.Write,FileShare.None)){
+                created=true;
+                using(var writer=new StreamWriter(fs)){writer.Write(new JavaScriptSerializer().Serialize(rows));writer.Flush();fs.Flush(true);}
+            }
+            if(File.Exists(path)){Browser.ValidatePath(path);File.Replace(temp,path,null);}else File.Move(temp,path);
+            created=false;
+        }finally{if(created)File.Delete(temp);}
+    }
+}
 // The portal is the only trusted document. Saved sites use a different controller
 // and data directory. They never receive the app marker or the message handler.
 internal sealed class DesktopShell : Form
@@ -113,7 +178,7 @@ internal sealed class DesktopShell : Form
         ForeColor = Teal, TextAlign = ContentAlignment.MiddleLeft, AutoEllipsis = true, UseMnemonic = false };
     readonly Panel workspace = new Panel { Dock = DockStyle.Fill };
     readonly Panel session = new Panel { Dock = DockStyle.Fill };
-    readonly FlowLayoutPanel setup = Section(), settings = Section(), profileManager=Section();
+    readonly FlowLayoutPanel setup = Section(), settings = Section(), profileManager=Section(), recorder=Section();
     readonly Label managerProfile=TitleLine("No local profile running"), managerRuntime=Copy("",Teal), managerSummary=Copy("",Grey);
     readonly ListView managerTabs=new ListView {Width=550,Height=238,View=View.Details,FullRowSelect=true,MultiSelect=false,HideSelection=false,HeaderStyle=ColumnHeaderStyle.Nonclickable,BackColor=PanelInk,ForeColor=TextInk,AccessibleName="Actual local profile browser tabs"};
     readonly ComboBox managerPreview=new ComboBox {Width=165,DropDownStyle=ComboBoxStyle.DropDownList,BackColor=PanelInk,ForeColor=TextInk,FlatStyle=FlatStyle.Flat,AccessibleName="Resume with viewport preset"};
@@ -214,6 +279,7 @@ internal sealed class DesktopShell : Form
     }
     void Display(Panel page, string name)
     {
+        if(page!=recorder&&recorderState==1) RecorderPause();
         InvalidateSiteConsent();
         foreach (var pair in tabs) pair.Value.BackColor = pair.Key == name ? Accent : PanelInk;
         foreach (Control c in content.Controls) c.Visible = c == page;
@@ -318,6 +384,7 @@ internal sealed class DesktopShell : Form
         tabs["Team"].AccessibleDescription = "Open Team in this workspace. Sign-in is required. Save any changes first.";
         Tab("Profile manager",()=>Display(profileManager,"Profile manager"));
         tabs["Profile manager"].AccessibleDescription="Manage the actual local profile and its open browser tabs.";
+        Tab("Operation recorder",()=>Display(recorder,"Operation recorder"));
         Tab("Browser setup", () => ShowSetup(null));
         Tab("Android devices", () => AndroidDevices.Show(this));
         Tab("Settings", () => { Display(settings,"Settings"); Note("These controls apply to this app on this PC."); });
@@ -331,7 +398,8 @@ internal sealed class DesktopShell : Form
         ConstructSettings();
         ConstructSession();
         ConstructProfileManager();
-        content.Controls.AddRange(new Control[]{workspace,setup,settings,session,profileManager});
+        ConstructRecorder();
+        content.Controls.AddRange(new Control[]{workspace,setup,settings,session,profileManager,recorder});
         Controls.AddRange(new Control[]{content,foot,rail});
         Display(workspace,"Workspace");
         Note("Starting the workspace...");
@@ -345,6 +413,7 @@ internal sealed class DesktopShell : Form
             }
         };
         FormClosed += delegate {
+            recorderTimer.Dispose();
             if (activeQuery!=null) activeQuery.Cancel();
             if (staged!=null) { staged.Dispose(); staged=null; }
         };
@@ -382,6 +451,190 @@ internal sealed class DesktopShell : Form
         setup.Controls.Add(Copy("Safari updates with Apple devices. Samsung Browser requires manual setup. Mobile app stores and system updates cannot be controlled by this Windows app.",Grey));
         setup.Controls.Add(Action("Return to workspace", ReturnHome));
         picker.SelectedIndex = 0;
+    }
+    readonly TextBox recorderName=new TextBox {Width=240,MaxLength=48,AccessibleName="Local workflow name"};
+    readonly TextBox recorderSearch=new TextBox {Width=240,MaxLength=48,AccessibleName="Search saved workflows"};
+    readonly ListBox recorderList=new ListBox {Width=555,Height=125,AccessibleName="Saved local QA workflows"};
+    readonly Label recorderStatus=Copy("",Teal), recorderHelp=Copy("Only this synthetic native fixture is recorded. Create a named workflow, choose Record, use the fixture controls, then Stop and save. Review its steps before Play once. No websites, typing, account or OS activity is captured.",Grey);
+    readonly Label fixtureText=Copy("LOCAL QA FIXTURE",TextInk), fixtureSide=Copy("App-local detail panel",Grey);
+    readonly Panel fixtureFrame=new Panel {Size=new Size(480,260),BackColor=PanelInk,AccessibleName="Synthetic QA viewport"};
+    readonly Panel fixtureSurface=new Panel {BackColor=Navy,AccessibleName="Local fixture surface"};
+    readonly System.Windows.Forms.Timer recorderTimer=new System.Windows.Forms.Timer {Interval=500};
+    readonly System.Diagnostics.Stopwatch recorderClock=new System.Diagnostics.Stopwatch();
+    readonly List<string> recorderSteps=new List<string>();
+    List<LocalWorkflow> recorderSaved=new List<LocalWorkflow>();
+    int recorderState; // 0 idle, 1 recording, 2 paused, 3 stopped draft
+    string fixtureSize="Desktop", fixtureOrientation="Portrait";
+    bool fixturePanel=true, recorderReadFailed;
+    Button recorderStart,recorderPause,recorderStop,recorderSave,recorderPlay,recorderRename,recorderDelete,recorderNew;
+    LocalWorkflow RecorderSelected {get{return recorderList.SelectedItem as LocalWorkflow;}}
+
+    void ConstructRecorder()
+    {
+        recorder.Controls.Add(TitleLine("Operation recorder"));
+        recorder.Controls.Add(Copy("LOCAL QA WORKFLOWS / NOT WEBSITE AUTOMATION",Teal));
+        recorder.Controls.Add(recorderHelp);
+        recorder.Controls.Add(Row(Copy("Name",Grey),recorderName));
+        recorderNew=Action("New",()=>{if(recorderState==0||checking||MessageBox.Show(this,"Discard the unsaved local draft?","New workflow",MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)==DialogResult.Yes)RecorderNew();});
+        recorderStart=Action("Record",RecorderStart); recorderPause=Action("Pause",()=>{if(recorderState==1)RecorderPause();else RecorderResume();});
+        recorderStop=Action("Stop",RecorderStop);recorderSave=Action("Save",RecorderSave);
+        recorder.Controls.Add(Row(recorderNew,recorderStart,recorderPause,recorderStop,recorderSave));
+        recorder.Controls.Add(recorderStatus);
+        recorder.Controls.Add(TitleLine("Synthetic workspace fixture"));
+        recorder.Controls.Add(Row(Action("Desktop",()=>FixtureApply("Desktop",true)),Action("Tablet",()=>FixtureApply("Tablet",true)),Action("Phone",()=>FixtureApply("Phone",true))));
+        recorder.Controls.Add(Row(Action("Portrait",()=>FixtureApply("Portrait",true)),Action("Landscape",()=>FixtureApply("Landscape",true)),Action("Show panel",()=>FixtureApply("PanelOn",true)),Action("Hide panel",()=>FixtureApply("PanelOff",true))));
+        fixtureSurface.Controls.Add(fixtureText); fixtureText.Location=new Point(10,10);
+        fixtureSurface.Controls.Add(fixtureSide);fixtureSide.Location=new Point(10,40);
+        fixtureFrame.Controls.Add(fixtureSurface);recorder.Controls.Add(fixtureFrame);
+        recorder.Controls.Add(TitleLine("Saved workflows"));
+        recorder.Controls.Add(Row(Copy("Search",Grey),recorderSearch));
+        recorder.Controls.Add(recorderList);
+        recorderPlay=Action("Review / play once",()=>{var w=RecorderSelected;if(w!=null&&recorderState==0&&((checking&&localTest)||(!checking&&MessageBox.Show(this,"Reset the local fixture, then apply these steps once?\n\n"+String.Join(" > ",w.Steps),"Review local workflow",MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)==DialogResult.Yes)))RecorderReplay(w);});
+        recorderRename=Action("Rename",()=>RecorderRenameSelected());
+        recorderDelete=Action("Delete",()=>RecorderDeleteSelected());
+        recorder.Controls.Add(Row(recorderPlay,recorderRename,recorderDelete));
+        recorder.Controls.Add(Action("Settings / tutorial",()=>{recorderHelp.Visible=!recorderHelp.Visible;Note("Recorder settings: this PC only; 50 workflows, 100 explicit fixture steps each; one-pass reviewed playback; no imports or background capture.");}));
+        recorderSearch.TextChanged+=delegate{RecorderRefreshList();};
+        recorderList.SelectedIndexChanged+=delegate{RecorderUpdate();};
+        recorderTimer.Tick+=delegate{RecorderUpdate();};
+        if(!checking) {
+            try{recorderSaved=LocalWorkflow.Read(DataPath("Recorder"));}
+            catch{recorderReadFailed=true;}
+        }
+        RecorderResetFixture();RecorderRefreshList();RecorderUpdate();
+    }
+    void RecorderRefreshList()
+    {
+        recorderList.Items.Clear();
+        foreach(var w in recorderSaved)if(w.Name.IndexOf(recorderSearch.Text,StringComparison.OrdinalIgnoreCase)>=0)recorderList.Items.Add(w);
+    }
+    void RecorderUpdate()
+    {
+        if(recorderStart==null||recorderPlay==null)return;
+        recorderStatus.Text=(recorderReadFailed?"Saved workflows unavailable; changes disabled. ":String.Empty)+new[]{"Idle","Recording","Paused","Stopped draft"}[recorderState]+" | "+recorderSteps.Count+" steps | "+recorderClock.Elapsed.ToString(@"hh\:mm\:ss");
+        recorderStart.Enabled=recorderState==0&&!recorderReadFailed;
+        recorderPause.Enabled=recorderState==1||recorderState==2;recorderPause.Text=recorderState==2?"Resume":"Pause";
+        recorderStop.Enabled=recorderState==1||recorderState==2;
+        recorderSave.Enabled=recorderState==3&&recorderSteps.Count>0&&!recorderReadFailed;
+        recorderPlay.Enabled=recorderRename.Enabled=recorderDelete.Enabled=recorderState==0&&!recorderReadFailed&&RecorderSelected!=null;
+        recorderNew.Enabled=true;
+    }
+    void RecorderResetFixture(){fixtureSize="Desktop";fixtureOrientation="Portrait";fixturePanel=true;FixtureRender();}
+    void FixtureRender()
+    {
+        Size size=fixtureSize=="Phone"?new Size(115,225):fixtureSize=="Tablet"?new Size(180,235):new Size(450,220);
+        if(fixtureOrientation=="Landscape"&&fixtureSize!="Desktop")size=new Size(size.Height,size.Width);
+        fixtureSurface.Size=size;fixtureSurface.Location=new Point((fixtureFrame.Width-size.Width)/2,(fixtureFrame.Height-size.Height)/2);
+        fixtureText.Text=fixtureSize+" / "+fixtureOrientation;fixtureSide.Visible=fixturePanel;
+    }
+    void FixtureApply(string step,bool capture)
+    {
+        if(!LocalWorkflow.Allowed(step))throw new InvalidDataException();
+        if(step=="Desktop"||step=="Tablet"||step=="Phone")fixtureSize=step;
+        else if(step=="Portrait"||step=="Landscape")fixtureOrientation=step;
+        else fixturePanel=step=="PanelOn";
+        FixtureRender();
+        if(capture&&recorderState==1) {
+            if(recorderSteps.Count<100)recorderSteps.Add(step);
+            if(recorderSteps.Count==100)RecorderStop();
+        }
+        RecorderUpdate();
+    }
+    void RecorderNew(){recorderClock.Reset();recorderTimer.Stop();recorderSteps.Clear();recorderState=0;recorderName.Clear();RecorderResetFixture();RecorderUpdate();}
+    void RecorderStart(){if(recorderState!=0||recorderReadFailed)return;RecorderResetFixture();recorderSteps.Clear();recorderState=1;recorderClock.Restart();recorderTimer.Start();RecorderUpdate();}
+    void RecorderPause(){if(recorderState!=1)return;recorderClock.Stop();recorderState=2;recorderTimer.Stop();RecorderUpdate();}
+    void RecorderResume(){if(recorderState!=2)return;recorderState=1;recorderClock.Start();recorderTimer.Start();RecorderUpdate();}
+    void RecorderStop(){if(recorderState!=1&&recorderState!=2)return;recorderClock.Stop();recorderTimer.Stop();recorderState=3;RecorderUpdate();}
+    bool RecorderCommit(List<LocalWorkflow> next)
+    {
+        if(recorderReadFailed)return false;
+        try{LocalWorkflow.Write(DataPath("Recorder"),next);recorderSaved=next;RecorderRefreshList();RecorderUpdate();return true;}
+        catch {Note("Unable to save workflows. Prior saved workflows remain unchanged.",true);return false;}
+    }
+    void RecorderSave()
+    {
+        if(recorderState!=3||recorderSteps.Count==0)return;
+        try{
+            var w=new LocalWorkflow(recorderName.Text.Trim(),recorderSteps);
+            var next=new List<LocalWorkflow>(recorderSaved){w};
+            if(RecorderCommit(next)){RecorderNew();Note("Local workflow saved.");}
+        }catch{Note("Enter a unique workflow name (letters, digits, spaces, hyphens, underscores).",true);}
+    }
+    void RecorderReplay(LocalWorkflow w)
+    {
+        if(recorderState!=0||w==null)return;
+        RecorderResetFixture();
+        foreach(string step in w.Steps)FixtureApply(step,false);
+        Note("Applied "+w.Steps.Length+" recorded fixture steps once. No website or network action.");
+    }
+    void RecorderRenameSelected()
+    {
+        var w=RecorderSelected;if(recorderState!=0||w==null)return;
+        try {
+            var edited=new LocalWorkflow(recorderName.Text.Trim(),w.Steps);
+            if(!checking&&MessageBox.Show(this,"Rename the selected local workflow?","Rename workflow",MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
+            var next=new List<LocalWorkflow>(recorderSaved);next[next.IndexOf(w)]=edited;RecorderCommit(next);
+        }catch{Note("Enter the new name in the Name field first.",true);}
+    }
+    void RecorderDeleteSelected()
+    {
+        var w=RecorderSelected;if(recorderState!=0||w==null)return;
+        if(!checking&&MessageBox.Show(this,"Delete this saved local workflow?","Delete workflow",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
+        var next=new List<LocalWorkflow>(recorderSaved);next.Remove(w);RecorderCommit(next);
+    }
+    static Button RecorderButton(Control root,string label)
+    {
+        foreach(Control child in root.Controls) {
+            var b=child as Button;if(b!=null&&b.Text==label)return b;
+            var nested=RecorderButton(child,label);if(nested!=null)return nested;
+        }
+        return null;
+    }
+    void RecorderUiDiagnostic()
+    {
+        if(!checking||!localTest)throw new InvalidOperationException();
+        tabs["Operation recorder"].PerformClick();
+        if(!recorder.Visible)throw new InvalidOperationException("recorder panel hidden");
+        recorderName.Text="UI fixture";
+        recorderStart.PerformClick();RecorderButton(recorder,"Phone").PerformClick();
+        recorderPause.PerformClick();RecorderButton(recorder,"Desktop").PerformClick();
+        recorderPause.PerformClick();RecorderButton(recorder,"Landscape").PerformClick();
+        RecorderButton(recorder,"Hide panel").PerformClick();recorderStop.PerformClick();
+        if(recorderState!=3||recorderSteps.Count!=3)throw new InvalidOperationException("recorder buttons did not capture");
+        recorderSave.PerformClick();if(recorderList.Items.Count!=1)throw new InvalidOperationException("recorder save failed");
+        recorderList.SelectedIndex=0;recorderPlay.PerformClick(); // deterministic consent simulation, synthetic only
+        if(!recorder.Visible||!fixtureSurface.Visible||fixtureSize!="Phone"||fixtureOrientation!="Landscape"||fixtureSide.Visible||
+            fixtureSurface.Size!=new Size(225,115)||recorderSteps.Count!=0||
+            !foot.Text.StartsWith("Applied 3 recorded fixture steps once.",StringComparison.Ordinal))
+            throw new InvalidOperationException("visible fixture replay failed");
+        recorderDelete.PerformClick();
+        if(recorderList.Items.Count!=0||LocalWorkflow.Read(DataPath("Recorder")).Count!=0)throw new InvalidOperationException("recorder delete failed");
+        Console.WriteLine("PASS visible native recorder buttons, safe fixture replay and local persistence (synthetic review consent)");
+    }
+    bool RecorderDiagnostic()
+    {
+        RecorderNew();recorderName.Text="QA fixture";
+        RecorderStart();FixtureApply("Phone",true);RecorderPause();FixtureApply("Desktop",true);RecorderResume();
+        FixtureApply("Landscape",true);FixtureApply("PanelOff",true);RecorderStop();
+        if(recorderSteps.Count!=3||recorderSteps[0]!="Phone"||recorderSteps[1]!="Landscape"||recorderSteps[2]!="PanelOff")return false;
+        RecorderSave();
+        if(recorderSaved.Count!=1||recorderState!=0)return false;
+        var saved=LocalWorkflow.Read(DataPath("Recorder"));
+        if(saved.Count!=1||saved[0].Steps.Length!=3)return false;
+        RecorderReplay(saved[0]);
+        if(fixtureSize!="Phone"||fixtureOrientation!="Landscape"||fixturePanel||fixtureSurface.Size!=new Size(225,115)||recorderSteps.Count!=0)return false;
+        recorderSearch.Text="nomatch";if(recorderList.Items.Count!=0)return false;
+        recorderSearch.Clear();if(recorderList.Items.Count!=1)return false;
+        recorderList.SelectedIndex=0;recorderName.Text="QA renamed";RecorderRenameSelected();
+        if(LocalWorkflow.Read(DataPath("Recorder"))[0].Name!="QA renamed")return false;
+        recorderList.SelectedIndex=0;RecorderDeleteSelected();
+        if(LocalWorkflow.Read(DataPath("Recorder")).Count!=0)return false;
+        try{new LocalWorkflow("no",new[]{"https://example.org/"});return false;}catch(InvalidDataException){}
+        string path=Path.Combine(DataPath("Recorder"),"local-workflows-v1.json");
+        File.WriteAllText(path,"[{\"name\":\"QA\",\"steps\":[\"ClickWebsite\"]}]");
+        try{LocalWorkflow.Read(DataPath("Recorder"));return false;}catch(InvalidDataException){}
+        File.Delete(path);
+        return true;
     }
     void SettingsMessage(string message, bool warning = false)
     {
@@ -1341,6 +1594,7 @@ internal sealed class DesktopShell : Form
             if(privateSecond==null || !privateSecond.CoreWebView2.Profile.IsInPrivateModeEnabled || bookmarksButton.Enabled || bookmarkFolder!=null)throw new InvalidOperationException("private tab");
             CloseProfileTab();if(viewer!=privateFirst||profileViews.Count!=1)throw new InvalidOperationException("private tab close");
             Console.WriteLine("PASS private mode tabs do not expose persistent bookmarks");
+            step="native recorder UI";RecorderUiDiagnostic();
             testResult=0;
         } catch(Exception e){Console.WriteLine("FAIL profile storage "+step+" "+e.GetType().Name+" "+e.HResult);}
         finally {DisposeProfile();Close();}
@@ -1566,6 +1820,7 @@ internal sealed class DesktopShell : Form
             shell.ShowDraft(new DesktopPreferences());
             shell.SavePreferences();
             if (shell.ReadingZoom!=1 || shell.preferences.Private || shell.preferences.CloseOnReturn || !shell.temporary.Enabled) return false;
+            if(!shell.RecorderDiagnostic())return false;
             return shell.tabs.ContainsKey("Android devices") && shell.rail.Controls.Contains(shell.tabs["Android devices"]) &&
                 shell.picker.Items.Count==6 && shell.previewMode.Items.Count==layouts.Length && shell.previewMode.SelectedIndex==0 && !shell.rotatePreview.Enabled && !shell.resetPreview.Enabled && shell.viewer==null && shell.portal==null &&
                 !shell.install.Enabled && !shell.download.Enabled && !shell.check.Enabled && !shell.temporary.Checked;

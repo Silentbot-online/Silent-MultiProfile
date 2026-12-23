@@ -43,3 +43,24 @@
 .screen-compare [aria-pressed="true"]{color:#122137;background:#9de8dc}
 .screen-compare output{display:block;color:#9de8dc;font-weight:650;margin-top:18px;overflow-wrap:anywhere}
 @media(max-width:500px){.screen-compare{padding:16px}.screen-compare select{font-size:16px;width:100%}}
+
+.local-recorder .recorder-bar{display:flex;flex-wrap:wrap;gap:10px;align-items:end;margin:16px 0}
+.local-recorder .recorder-bar label{display:grid;gap:5px;min-width:0;flex:1 1 180px}
+.local-recorder input{max-width:100%;min-width:0;padding:10px;border:1px solid #49638c;border-radius:10px;background:#172643;color:#eef6ff;font:inherit}
+.local-recorder button{min-height:44px;padding:7px 14px;border-radius:10px;border:1px solid #49638c;color:#eef6ff;background:#1b2841;font:inherit;cursor:pointer}
+.local-recorder button:disabled{opacity:.5;cursor:default}.local-recorder #rec-start:enabled{background:#78e6d4;color:#082528}
+.local-recorder #rec-status{min-height:24px;color:#9de8dc;font-weight:650;overflow-wrap:anywhere}
+.local-recorder #rec-list{padding:0;list-style:none;margin:10px 0;display:grid;gap:7px}
+.local-recorder #rec-list li{display:flex;flex-wrap:wrap;align-items:center;gap:7px 16px;border:1px solid #33435f;padding:9px 12px;border-radius:11px;background:#151f35;overflow-wrap:anywhere}
+.local-recorder #rec-list strong{flex:1 1 110px;min-width:0}.local-recorder #rec-list small{color:#bac9de}
+.local-recorder #rec-list li>div{display:flex;gap:6px;flex-wrap:wrap}
+.local-recorder #rec-review{padding:14px;border:1px solid #49638c;border-radius:12px;background:#172643;margin:12px 0;overflow-wrap:anywhere}
+.local-recorder #rec-review button{margin:6px 6px 0 0}.local-recorder #rec-review ol{max-height:200px;overflow:auto;margin:8px 0}
+.local-recorder details{margin-top:10px;padding:10px;border-top:1px solid #33435f}
+.local-recorder :focus-visible{outline:2px solid #78e6d4;outline-offset:2px}
+
+.local-recorder{margin-top:20px;min-width:0;text-align:left;background:#111b31;border:1px solid #33435f;border-radius:18px;padding:20px 24px;font-size:14px}
+.local-recorder summary{cursor:pointer;font-size:16px;font-weight:650;color:#9de8dc}
+.local-recorder p{padding-top:10px}
+.local-recorder select{padding:9px 10px;color:#eef6ff;border-radius:10px;border:1px solid #49638c;font:inherit;max-width:100%;background:#172643;min-height:44px}
+@media(max-width:500px){.local-recorder{padding:16px}.local-recorder input,.local-recorder select{font-size:16px;width:100%}}
