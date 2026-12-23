@@ -1,0 +1,780 @@
+using System;
+using System.Windows.Forms;
+using System.Drawing;
+using System.IO;
+using System.Globalization;
+using System.Collections.Generic;
+using System.Threading.Tasks;
+using System.Web.Script.Serialization;
+using Microsoft.Web.WebView2.Core;
+using Microsoft.Web.WebView2.WinForms;
+
+// Only native UI controls can change these three per-Windows-user preferences.
+// No URLs, sign-in details, portal identifiers or browsing data are serialized.
+internal sealed class DesktopPreferences
+{
+    internal readonly int Percent;
+    internal readonly bool Private, CloseOnReturn;
+
+    internal DesktopPreferences(int percent = 100, bool usePrivate = false, bool close = false)
+    {
+        if (percent < 75 || percent > 150) throw new ArgumentOutOfRangeException("percent");
+        Percent = percent; Private = usePrivate; CloseOnReturn = close;
+    }
+
+    const string Name = "preferences-v1.json";
+    internal static DesktopPreferences Read(string folder)
+    {
+        Browser.ValidatePath(folder);
+        string path = Path.Combine(folder,Name);
+        try {
+            Browser.ValidatePath(path);
+            using (var input = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
+            using (var reader = new StreamReader(input)) {
+                if (input.Length > 1024) throw new InvalidDataException();
+                var serializer = new JavaScriptSerializer { MaxJsonLength = 1024, RecursionLimit = 3 };
+                var data = serializer.DeserializeObject(reader.ReadToEnd()) as Dictionary<string,object>;
+                object percent, isPrivate, close;
+                if (data == null || data.Count != 3 ||
+                    !data.TryGetValue("zoomPercent",out percent) || !(percent is int) ||
+                    !data.TryGetValue("privateByDefault",out isPrivate) || !(isPrivate is bool) ||
+                    !data.TryGetValue("closeOnReturn",out close) || !(close is bool))
+                    throw new InvalidDataException();
+                return new DesktopPreferences((int)percent,(bool)isPrivate,(bool)close);
+            }
+        } catch (FileNotFoundException) { return new DesktopPreferences(); }
+    }
+
+    internal void Write(string folder)
+    {
+        Browser.ValidatePath(folder);
+        string path = Path.Combine(folder,Name);
+        string temp = Path.Combine(folder,Guid.NewGuid().ToString("N")+".tmp");
+        var data = new {zoomPercent=Percent, privateByDefault=Private, closeOnReturn=CloseOnReturn};
+        bool created = false;
+        try {
+            using (var file = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None)) {
+                created = true;
+                using (var writer = new StreamWriter(file)) {
+                    writer.Write(new JavaScriptSerializer().Serialize(data));
+                    writer.Flush(); file.Flush(true);
+                }
+            }
+            if (File.Exists(path)) {
+                Browser.ValidatePath(path);
+                File.Replace(temp,path,null);
+            } else File.Move(temp,path);
+            created = false;
+        } finally { if (created) File.Delete(temp); }
+    }
+
+    internal static bool SelfTest()
+    {
+        string folder = Path.Combine(Path.GetTempPath(),"SMP-prefs-"+Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(folder);
+        string path = Path.Combine(folder,Name);
+        try {
+            var defaults = Read(folder);
+            if (defaults.Percent != 100 || defaults.Private || defaults.CloseOnReturn || File.Exists(path)) return false;
+            new DesktopPreferences(125,true,true).Write(folder);
+            var saved = Read(folder);
+            if (saved.Percent != 125 || !saved.Private || !saved.CloseOnReturn) return false;
+            foreach (string invalid in new[]{"{}","[]",new string('x',1025),
+                "{\"zoomPercent\":151,\"privateByDefault\":true,\"closeOnReturn\":false}",
+                "{\"zoomPercent\":74,\"privateByDefault\":true,\"closeOnReturn\":false}",
+                "{\"zoomPercent\":100,\"privateByDefault\":\"false\",\"closeOnReturn\":true}"}) {
+                File.WriteAllText(path,invalid);
+                try { Read(folder); return false; }
+                catch (InvalidDataException) { }
+                catch (ArgumentOutOfRangeException) { }
+            }
+            defaults.Write(folder);
+            var restored = Read(folder);
+            return restored.Percent == 100 && !restored.Private && !restored.CloseOnReturn &&
+                Directory.GetFiles(folder).Length == 1;
+        } finally {
+            if (File.Exists(path)) File.Delete(path);
+            Directory.Delete(folder,false);
+        }
+    }
+}
+
+// The portal is the only trusted document. Saved sites use a different controller
+// and data directory. They never receive the app marker or the message handler.
+internal sealed class DesktopShell : Form
+{
+    static readonly Color Navy = Color.FromArgb(10, 16, 31), PanelInk = Color.FromArgb(19, 30, 50),
+        TextInk = Color.FromArgb(237, 243, 254), Grey = Color.FromArgb(179, 194, 218),
+        Teal = Color.FromArgb(103, 227, 200), Accent = Color.FromArgb(75, 62, 222);
+    readonly Panel content = new Panel { Dock = DockStyle.Fill };
+    readonly FlowLayoutPanel rail = new FlowLayoutPanel { Dock = DockStyle.Left, Width = 193,
+        BackColor = PanelInk, Padding = new Padding(14, 23, 12, 12), FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoScroll = true };
+    readonly Label foot = new Label { Dock = DockStyle.Bottom, Height = 43, Padding = new Padding(15,0,8,0),
+        ForeColor = Teal, TextAlign = ContentAlignment.MiddleLeft, AutoEllipsis = true, UseMnemonic = false };
+    readonly Panel workspace = new Panel { Dock = DockStyle.Fill };
+    readonly Panel session = new Panel { Dock = DockStyle.Fill };
+    readonly FlowLayoutPanel setup = Section(), settings = Section();
+    readonly ComboBox picker = new ComboBox { Width = 295, DropDownStyle = ComboBoxStyle.DropDownList,
+        BackColor = PanelInk, ForeColor = TextInk, FlatStyle = FlatStyle.Flat, AccessibleName = "Browser or component" };
+    readonly Label local = Copy("", Teal), available = Copy("", Grey), operation = Copy("", Teal), versions = Copy("", Grey);
+    readonly CheckBox temporary = new CheckBox { Text = "Use private browsing for the next profile", AutoSize = true, ForeColor = TextInk };
+    readonly CheckBox privateDefault = new CheckBox { Text = "Always open profiles in private mode", AutoSize = true, ForeColor = TextInk };
+    readonly CheckBox closeDefault = new CheckBox { Text = "Close profile when returning to Workspace", AutoSize = true, ForeColor = TextInk };
+    readonly Label readingSize = Copy("", Teal), settingsStatus = Copy("", Grey);
+    DesktopPreferences preferences = new DesktopPreferences();
+    int draftPercent;
+    bool unreadableSettings;
+    readonly TextBox pageInput = new TextBox { Dock=DockStyle.Fill, BackColor=Navy, ForeColor=TextInk, MaxLength=2048, AccessibleName="Enter a web address" };
+    readonly Label address = new Label { Dock = DockStyle.Fill, ForeColor = TextInk, Padding = new Padding(9,0,0,0),
+        TextAlign = ContentAlignment.MiddleLeft, AutoEllipsis = true, UseMnemonic = false, AccessibleName = "Current site" };
+    readonly Dictionary<string,Button> tabs = new Dictionary<string,Button>();
+    readonly List<Browser> inventory = new List<Browser>();
+    readonly bool checking;
+    Button install, update, check, scan;
+    WebView2 portal, viewer;
+    bool working, starting, loadingProfile;
+    double ReadingZoom { get { return preferences.Percent / 100.0; } }
+    int testResult = 1;
+    internal int TestResult { get { return testResult; } }
+
+    static FlowLayoutPanel Section()
+    {
+        return new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false,
+            Padding = new Padding(27, 18, 16, 24), AutoScroll = true, BackColor = Navy };
+    }
+    static Label Copy(string message, Color color)
+    {
+        return new Label { AutoSize = true, UseMnemonic = false, Text = message, ForeColor = color,
+            MaximumSize = new Size(630, 0), Margin = new Padding(4,6,4,7) };
+    }
+    static Label TitleLine(string message)
+    {
+        var l = Copy(message, TextInk);
+        l.Font = new Font("Segoe UI", 17, FontStyle.Bold);
+        l.Margin = new Padding(4,14,4,6);
+        return l;
+    }
+    static Button Action(string text, Action onClick)
+    {
+        var b = new Button { Text = text, AutoSize = true, MinimumSize = new Size(70,37),
+            ForeColor = TextInk, BackColor = PanelInk, FlatStyle = FlatStyle.Flat, Padding = new Padding(7,2,7,2),
+            Margin = new Padding(3,4,3,5), UseMnemonic = false, AccessibleName = text };
+        b.FlatAppearance.BorderSize = 0;
+        b.FlatAppearance.MouseOverBackColor = Color.FromArgb(58,69,112);
+        b.Click += delegate { try { onClick(); } catch { System.Media.SystemSounds.Beep.Play(); } };
+        return b;
+    }
+    static FlowLayoutPanel Row(params Control[] group)
+    {
+        var box = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = Padding.Empty };
+        box.Controls.AddRange(group);
+        return box;
+    }
+    void Tab(string label, Action onClick)
+    {
+        var b = Action(label, onClick);
+        b.AutoSize = false; b.Width = 155; b.Height = 42;
+        b.TextAlign = ContentAlignment.MiddleLeft;
+        tabs.Add(label, b);
+        rail.Controls.Add(b);
+    }
+    void Note(string text, bool error = false)
+    {
+        foot.Text = text;
+        foot.ForeColor = error ? Color.FromArgb(255,177,168) : Teal;
+    }
+    void Display(Panel page, string name)
+    {
+        foreach (var pair in tabs) pair.Value.BackColor = pair.Key == name ? Accent : PanelInk;
+        foreach (Control c in content.Controls) c.Visible = c == page;
+        page.BringToFront();
+        if (page==session) SizeProfile();
+    }
+    internal DesktopShell(bool test)
+    {
+        checking = test;
+        Text = "Silent MultiProfile   |   Windows 1.1.0";
+        Font = new Font("Segoe UI", 10);
+        BackColor = Navy; ForeColor = TextInk;
+        AutoScaleMode = AutoScaleMode.Dpi;
+        AutoScaleDimensions = new SizeF(96F,96F);
+        StartPosition = FormStartPosition.CenterScreen;
+        Icon = System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+        var size = Screen.PrimaryScreen.WorkingArea.Size;
+        MinimumSize = new Size(825, 530);
+        Size = new Size(Math.Min(1360, size.Width), Math.Min(900, size.Height));
+        var brand = Copy("Silent\nMultiProfile", TextInk);
+        brand.Font = new Font("Segoe UI", 16, FontStyle.Bold);
+        rail.Controls.Add(brand);
+        rail.Controls.Add(Copy("DESKTOP   /   1.1.0", Teal));
+        Tab("Workspace", ReturnHome);
+        Tab("Browser setup", () => ShowSetup(null));
+        Tab("Settings", () => { Display(settings,"Settings"); Note("These controls apply to this app on this PC."); });
+        Tab("Profile view", () => { if (viewer != null) Display(session,"Profile view"); });
+        tabs["Profile view"].Visible = false;
+        rail.Controls.Add(Copy("Unsigned preview", Grey));
+        var engineLabel=Copy("Pages use Microsoft Edge WebView2.", Grey);
+        engineLabel.MaximumSize=new Size(155,0);
+        rail.Controls.Add(engineLabel);
+        ConstructSetup();
+        ConstructSettings();
+        ConstructSession();
+        content.Controls.AddRange(new Control[]{workspace,setup,settings,session});
+        Controls.AddRange(new Control[]{content,foot,rail});
+        Display(workspace,"Workspace");
+        Note("Starting the workspace...");
+        Shown += async delegate {
+            await LoadPortal();
+            if (checking) await TestShell();
+        };
+        FormClosing += delegate(object sender, FormClosingEventArgs ev) {
+            if (working && ev.CloseReason == CloseReason.UserClosing && !checking) {
+                ev.Cancel = true; Note("Finish or cancel the current Windows package operation first.", true);
+            }
+        };
+    }
+    void ConstructSetup()
+    {
+        setup.Controls.Add(Copy("WINDOWS   /   SOFTWARE", Teal));
+        setup.Controls.Add(TitleLine("Browser setup"));
+        setup.Controls.Add(Copy("Choose a browser to check its installed version or request a Windows package. Installing another browser does not switch the engine used inside the workspace.", Grey));
+        foreach (var guide in Browser.Guides) if (guide.CanLaunch) picker.Items.Add(guide.Name);
+        picker.Items.Add("WebView2");
+        picker.SelectedIndexChanged += delegate { operation.Text = ""; RefreshDetails(); };
+        scan = Action("Rescan PC", () => { if (!working) Scan(); });
+        setup.Controls.Add(Row(picker,scan));
+        setup.Controls.Add(local);
+        setup.Controls.Add(available);
+        check = Action("Check version", () => Package("Check"));
+        install = Action("Download and install", () => Package("Install"));
+        update = Action("Update", () => Package("Update"));
+        install.BackColor = Accent; update.BackColor = Accent;
+        setup.Controls.Add(Row(check,install,update));
+        setup.Controls.Add(operation);
+        setup.Controls.Add(Copy("WinGet uses the Microsoft package source. Close the selected browser before updating. Windows or the publisher may ask you to confirm installation. If a package is unavailable, this app will not fetch a substitute.",Grey));
+        setup.Controls.Add(TitleLine("Verified on this PC"));
+        setup.Controls.Add(versions);
+        setup.Controls.Add(Copy("Safari updates with Apple devices. Samsung Browser requires manual setup. Mobile app stores and system updates cannot be controlled by this Windows app.",Grey));
+        setup.Controls.Add(Action("Return to workspace", ReturnHome));
+        picker.SelectedIndex = 0;
+    }
+    void SettingsMessage(string message, bool warning = false)
+    {
+        settingsStatus.Text = message;
+        settingsStatus.ForeColor = warning ? Color.FromArgb(255,196,158) : Teal;
+    }
+    void UpdateDraft(int percent)
+    {
+        draftPercent = Math.Max(75, Math.Min(150, percent));
+        readingSize.Text = draftPercent.ToString(CultureInfo.InvariantCulture)+"%";
+        bool changed = draftPercent != preferences.Percent || privateDefault.Checked != preferences.Private ||
+            closeDefault.Checked != preferences.CloseOnReturn;
+        if (changed) SettingsMessage("Changes pending. Choose Save settings to apply them.",true);
+        else if (unreadableSettings) SettingsMessage("Settings could not be read. Private mode is on for safety. Save to replace the unreadable settings.",true);
+        else SettingsMessage("No pending changes.");
+    }
+    void ShowDraft(DesktopPreferences values)
+    {
+        privateDefault.Checked = values.Private;
+        closeDefault.Checked = values.CloseOnReturn;
+        UpdateDraft(values.Percent);
+    }
+    void SavePreferences()
+    {
+        var next = new DesktopPreferences(draftPercent,privateDefault.Checked,closeDefault.Checked);
+        try {
+            if (!checking) next.Write(DataPath("Settings"));
+        } catch {
+            SettingsMessage("Unable to save. Check disk space and local folder permissions. Previous settings remain in use.",true);
+            return;
+        }
+        preferences = next;
+        unreadableSettings = false;
+        if (preferences.Private) temporary.Checked = false;
+        temporary.Enabled = !preferences.Private;
+        try {
+            if (portal != null && portal.CoreWebView2 != null) portal.ZoomFactor = ReadingZoom;
+            if (viewer != null && viewer.CoreWebView2 != null) viewer.ZoomFactor = ReadingZoom;
+            SettingsMessage("Saved for this Windows user. Privacy changes apply to newly opened profiles.");
+        } catch { SettingsMessage("Saved. Restart the app to apply reading size.",true); }
+    }
+    void ConstructSettings()
+    {
+        if (!checking) {
+            try { preferences = DesktopPreferences.Read(DataPath("Settings")); }
+            catch {
+                preferences = new DesktopPreferences(100,true,false);
+                unreadableSettings = true;
+            }
+        }
+        settings.Controls.Add(Copy("SETTINGS   /   THIS WINDOWS USER", Teal));
+        settings.Controls.Add(TitleLine("Reading size"));
+        settings.Controls.Add(Row(Action("Smaller",()=>UpdateDraft(draftPercent-5)),readingSize,Action("Larger",()=>UpdateDraft(draftPercent+5)),Action("Reset",()=>UpdateDraft(100))));
+        settings.Controls.Add(TitleLine("Profile defaults"));
+        settings.Controls.Add(privateDefault);
+        settings.Controls.Add(closeDefault);
+        settings.Controls.Add(Copy("Private mode leaves existing local data and downloads in place. Closing a profile can discard unsaved work on that site.",Grey));
+        var save = Action("Save settings",SavePreferences);
+        save.BackColor = Accent;
+        settings.Controls.Add(Row(save,Action("Revert",()=>ShowDraft(preferences)),Action("Restore defaults",()=>ShowDraft(new DesktopPreferences()))));
+        settings.Controls.Add(settingsStatus);
+        settings.Controls.Add(TitleLine("One-time privacy"));
+        settings.Controls.Add(temporary);
+        settings.Controls.Add(Copy("This choice applies immediately to the next profile only. It is unavailable when private mode is already the default. The workspace always uses a private sign-in session.",Grey));
+        privateDefault.CheckedChanged += delegate { UpdateDraft(draftPercent); };
+        closeDefault.CheckedChanged += delegate { UpdateDraft(draftPercent); };
+        temporary.Enabled = !preferences.Private;
+        ShowDraft(preferences);
+        settings.Controls.Add(TitleLine("Application"));
+        settings.Controls.Add(Row(Action("Check services",CheckServices),Action("Updates and source",()=>NavigatePortal("downloads")),Action("Runtime setup",()=>ShowSetup("WebView2"))));
+        settings.Controls.Add(Action("Reload workspace",()=>{ ReturnHome(); if (portal!=null && portal.CoreWebView2!=null) portal.Reload(); }));
+        var notice = new TextBox { ReadOnly=true, Multiline=true, ScrollBars=ScrollBars.Vertical, Width=547, Height=220, BackColor=PanelInk, ForeColor=TextInk,
+            Visible=false, AccessibleName="WebView2 SDK license and notices" };
+        settings.Controls.Add(Action("SDK license and notices",()=>{ notice.Text=EmbeddedSdk.Notices(); notice.Visible=!notice.Visible; }));
+        settings.Controls.Add(notice);
+        settings.Controls.Add(Copy("Close your profile view and sign out in the workspace before leaving a shared PC. The embedded browser cannot use installed browser extensions.",Grey));
+    }
+    async void CheckServices()
+    {
+        try {
+            Note("Checking the portal...");
+            var result = await Task.WhenAll(Program.Probe("api/live"),Program.Probe("api/health"));
+            if (!IsDisposed) Note("Portal: "+result[0].Summary+"     Account services: "+result[1].Summary);
+        } catch { if (!IsDisposed) Note("Unable to check the portal right now.",true); }
+    }
+    // Responsive layout only. Do not replace the active control or its browser state.
+    readonly Panel profileCanvas=new Panel {Dock=DockStyle.Fill,BackColor=Navy,AccessibleName="Profile page"};
+    readonly ComboBox previewMode=new ComboBox {Width=118, DropDownStyle=ComboBoxStyle.DropDownList,
+        BackColor=PanelInk, ForeColor=TextInk, FlatStyle=FlatStyle.Flat, Margin=new Padding(4,8,4,4),
+        AccessibleName="Page width preview",AccessibleDescription="Resize this view only. Browser and device stay the same."};
+    readonly Label previewSize=Copy("",Teal);
+    Button rotatePreview, resetPreview;
+    bool widePreview;
+
+    static Rectangle PageBounds(Size area,int mode,bool wide)
+    {
+        int limit=mode==1 ? (wide?844:390) : mode==2 ? (wide?1024:768) : area.Width;
+        int width=Math.Min(area.Width,limit);
+        return new Rectangle((area.Width-width)/2,0,width,area.Height);
+    }
+    void SizeProfile()
+    {
+        if (IsDisposed || Disposing || profileCanvas.IsDisposed || rotatePreview==null) return;
+        int mode=previewMode.SelectedIndex;
+        Size area=profileCanvas.ClientSize;
+        bool active=viewer!=null && !viewer.IsDisposed && viewer.Parent==profileCanvas;
+        previewMode.Enabled=active;
+        resetPreview.Enabled=active && mode>0;
+        rotatePreview.Enabled=active && mode>0 && (widePreview || PageBounds(area,mode,false).Width!=PageBounds(area,mode,true).Width);
+        if (!active || area.Width<1 || area.Height<1) { previewSize.Text=""; return; }
+        Rectangle frame=PageBounds(area,mode,widePreview);
+        if (viewer.Bounds!=frame) viewer.Bounds=frame;
+        previewSize.Text=frame.Width.ToString(CultureInfo.InvariantCulture)+" px"+(mode<=0?"":widePreview?" landscape":" portrait");
+    }
+    FlowLayoutPanel PreviewBar()
+    {
+        var strip=new FlowLayoutPanel { Dock=DockStyle.Top, AutoSize=true, WrapContents=true,
+            AutoSizeMode=AutoSizeMode.GrowAndShrink, BackColor=PanelInk, AccessibleName="Responsive preview" };
+        previewMode.Items.AddRange(new object[]{"Full width","Phone","Tablet"});
+        rotatePreview=Action("Rotate",()=>{ widePreview=!widePreview; SizeProfile(); });
+        resetPreview=Action("Reset width",()=>{ previewMode.SelectedIndex=0; previewMode.Focus(); });
+        previewMode.SelectedIndexChanged+=delegate { widePreview=false; SizeProfile(); };
+        profileCanvas.ClientSizeChanged+=delegate { SizeProfile(); };
+        strip.Controls.AddRange(new Control[]{Copy("Preview",Grey),previewMode,rotatePreview,resetPreview,previewSize});
+        previewMode.SelectedIndex=0;
+        return strip;
+    }
+    void ConstructSession()
+    {
+        var header = new Panel { Dock=DockStyle.Top, Height=50, BackColor=PanelInk };
+        var close = Action("Close profile",()=>{ DisposeProfile(); ReturnHome(); }); close.Dock=DockStyle.Right;
+        var back = Action("Back",()=>{ if (viewer!=null && viewer.CanGoBack) viewer.GoBack(); }); back.Dock=DockStyle.Left;
+        var reload = Action("Reload",()=>{ if (viewer!=null && viewer.CoreWebView2!=null) viewer.Reload(); }); reload.Dock=DockStyle.Left;
+        header.Controls.AddRange(new Control[]{address,reload,back,close});
+
+        var bar = new Panel { Dock=DockStyle.Bottom,Height=42,BackColor=PanelInk,Padding=new Padding(6) };
+        var field = pageInput;
+        var go = Action("Go",()=> {
+            if (viewer==null || viewer.CoreWebView2==null || !AllowedSite(field.Text.Trim())) {
+                Note("Enter an address starting with https:// or http://",true);return;
+            }
+            viewer.CoreWebView2.Navigate(field.Text.Trim());field.Clear();
+        });
+        go.Dock=DockStyle.Right;
+        field.KeyDown += (sender,e)=>{ if(e.KeyCode==Keys.Enter){ e.SuppressKeyPress=true;go.PerformClick(); } };
+        bar.Controls.AddRange(new Control[]{field,go});
+        session.Controls.AddRange(new Control[]{profileCanvas,PreviewBar(),header,bar});
+    }
+    void ShowSetup(string name)
+    {
+        if (!working && name != null && picker.Items.Contains(name)) picker.SelectedItem = name;
+        Display(setup,"Browser setup");
+        Note("Choose a package action here. A web page cannot install software.");
+        if (!working) Scan();
+    }
+    bool scanned;
+    string runtime;
+    void RefreshDetails()
+    {
+        string name = picker.Text;
+        var active = inventory.Find(b => b.Name == name);
+        string version = name == "WebView2" ? runtime : active == null ? null : active.Version;
+        local.Text = !scanned ? "Scanning your PC..." : version == null ? "No verified installation found." : "Installed   /   " + version;
+        available.Text = "Package   /   " + BrowserPackages.PackageId(name) + (name == "WebView2" ? "    •    Restart the app after installation." : "");
+        install.Enabled = scanned && !working && version == null;
+        update.Enabled = scanned && !working && version != null;
+        check.Enabled = scanned && !working;
+        picker.Enabled = scan.Enabled = !working;
+        var lines = inventory.ConvertAll(b=>b.ToString());
+        if (runtime != null) lines.Add("WebView2 Runtime   "+runtime);
+        versions.Text = !scanned ? "" : lines.Count==0 ? "No supported installations verified." : String.Join(Environment.NewLine, lines.ToArray());
+    }
+    async Task RefreshSoftware()
+    {
+        var list = await Task.Run(()=>Browser.Detect());
+        var installedRuntime = await Task.Run(()=>BrowserPackages.WebView2Version());
+        if (IsDisposed) return;
+        inventory.Clear(); inventory.AddRange(list); runtime = installedRuntime;
+        scanned = true;
+    }
+    async void Scan()
+    {
+        if (working) return;
+        working=true; scanned=false; RefreshDetails();
+        try { await RefreshSoftware(); }
+        catch { operation.Text = "Could not scan installed browsers. Check access and try Rescan PC."; }
+        finally { working=false; if (!IsDisposed) RefreshDetails(); }
+    }
+    async void Package(string action)
+    {
+        if (working || !scanned) return;
+        string name = picker.Text;
+        if (BrowserPackages.PackageId(name)==null) return;
+        working=true; RefreshDetails();
+        operation.Text = action=="Check" ? "Checking the Windows package catalog..." : "Waiting for Windows to complete the "+action.ToLowerInvariant()+". Keep this window open.";
+        operation.ForeColor=Teal;
+        try {
+            var result=await BrowserPackages.Run(name,action);
+            await RefreshSoftware();
+            if (!IsDisposed) {
+                operation.Text=result.Message;
+                operation.ForeColor=result.Success ? Teal : Color.FromArgb(255,196,158);
+            }
+        }
+        catch { operation.Text="Windows could not complete this request. Check App Installer and rescan."; }
+        finally { working=false; if (!IsDisposed) RefreshDetails(); }
+    }
+    internal static bool IsPortal(string value)
+    {
+        Uri u;
+        return Uri.TryCreate(value,UriKind.Absolute,out u) && u.Scheme==Uri.UriSchemeHttps && u.IsDefaultPort &&
+            u.IdnHost=="multiprofile.silentbot.online" && String.IsNullOrEmpty(u.UserInfo);
+    }
+    static bool AllowedSite(string value)
+    {
+        Uri u;
+        return value=="about:blank" || (!String.IsNullOrWhiteSpace(value) && value.Length<=8192 &&
+            Uri.TryCreate(value,UriKind.Absolute,out u) && (u.Scheme==Uri.UriSchemeHttp || u.Scheme==Uri.UriSchemeHttps) &&
+            !String.IsNullOrEmpty(u.Host) && String.IsNullOrEmpty(u.UserInfo));
+    }
+    static string DataPath(string segment)
+    {
+        var path=Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        Browser.ValidatePath(path);
+        foreach (string part in new[]{"SilentMultiProfile","Embedded",segment}) {
+            path=Path.Combine(path,part);
+            Directory.CreateDirectory(path); Browser.ValidatePath(path);
+        }
+        return path;
+    }
+    static WebView2 Create(string segment,bool inPrivate)
+    {
+        return new WebView2 {
+            CreationProperties=new CoreWebView2CreationProperties{UserDataFolder=DataPath(segment),IsInPrivateModeEnabled=inPrivate},
+            DefaultBackgroundColor=Navy, Dock=DockStyle.Fill
+        };
+    }
+    void Guard(WebView2 view,bool trusted)
+    {
+        var core=view.CoreWebView2;
+        core.Settings.AreHostObjectsAllowed=false;
+        core.Settings.IsWebMessageEnabled=trusted;
+        core.Settings.AreDevToolsEnabled=false;
+        core.Settings.AreDefaultContextMenusEnabled=false;
+        core.Settings.IsPasswordAutosaveEnabled=false;
+        core.Settings.IsGeneralAutofillEnabled=false;
+        core.Settings.IsStatusBarEnabled=false;
+        core.Settings.IsZoomControlEnabled=false;
+        core.LaunchingExternalUriScheme += (s,e)=> { e.Cancel=true; Note("External apps cannot be opened from this view.",true); };
+        core.NavigationStarting += (s,e)=> {
+            if (trusted ? !IsPortal(e.Uri) : !AllowedSite(e.Uri)) {
+                e.Cancel=true;
+                Note("This destination is unavailable in this view.",true);
+            } else if (!trusted) address.Text="Opening site...";
+        };
+        core.NewWindowRequested += (s,e)=> {
+            e.Handled=true;
+            if (e.IsUserInitiated && (trusted ? IsPortal(e.Uri) : AllowedSite(e.Uri))) {
+                string next=e.Uri;
+                BeginInvoke((Action)delegate { if (!view.IsDisposed && view.CoreWebView2!=null) view.CoreWebView2.Navigate(next); });
+            } else Note("The page requested a separate window. This app uses a single view.",true);
+        };
+        core.PermissionRequested += (s,e)=> {
+            if (trusted || !e.IsUserInitiated) e.State=CoreWebView2PermissionState.Deny;
+        };
+        core.ProcessFailed += (s,e)=> {
+            if (e.ProcessFailedKind==CoreWebView2ProcessFailedKind.BrowserProcessExited ||
+                e.ProcessFailedKind==CoreWebView2ProcessFailedKind.RenderProcessExited)
+                Note("This view stopped. Use the workspace recovery controls in Settings.",true);
+        };
+        view.ZoomFactor=ReadingZoom;
+    }
+    void ReturnHome()
+    {
+        if (viewer != null && preferences.CloseOnReturn) DisposeProfile();
+        Display(workspace,"Workspace");
+        if (portal==null) { if (!starting) StartPortal(); return; }
+        Note("Workspace    /    multiprofile.silentbot.online");
+        portal.Focus();
+    }
+    void NavigatePortal(string route)
+    {
+        ReturnHome();
+        if (portal!=null && portal.CoreWebView2!=null && route=="downloads")
+            portal.CoreWebView2.Navigate(Program.Portal+"downloads");
+    }
+    async void StartPortal() { await LoadPortal(); }
+    async Task LoadPortal()
+    {
+        if (starting || portal!=null || IsDisposed) return;
+        starting=true;
+        try {
+            workspace.Controls.Clear();
+            portal=Create("Portal",true);
+            workspace.Controls.Add(portal);
+            await portal.EnsureCoreWebView2Async();
+            if (IsDisposed || portal==null) return;
+            Guard(portal,true);
+            var core=portal.CoreWebView2;
+            core.WebMessageReceived += PortalMessage;
+            await core.AddScriptToExecuteOnDocumentCreatedAsync(
+                "if(window===window.top&&location.origin==='https://multiprofile.silentbot.online'){Object.defineProperty(window,'__SMP_DESKTOP__',{value:true});Object.defineProperty(window,'__SMP_NATIVE_LAUNCH__',{value:true});}");
+            if (IsDisposed || portal==null) return;
+            core.NavigationCompleted += (s,e)=> {
+                if (e.IsSuccess && IsPortal(core.Source)) Note("Workspace    /    multiprofile.silentbot.online");
+                else Note("Page unavailable. Check the connection, then use Settings to reload.",true);
+            };
+            core.Navigate(Program.Portal+"login");
+        } catch (Exception e) {
+            if (!IsDisposed) {
+                if (portal!=null) { portal.Dispose(); portal=null; }
+                var pane=Section();
+                pane.Controls.Add(TitleLine("Workspace could not start"));
+                pane.Controls.Add(Copy("This app needs Microsoft Edge WebView2 Runtime and a writable local profile folder. Use Browser setup to check the runtime and retry.",Grey));
+                pane.Controls.Add(Row(Action("Runtime setup",()=>ShowSetup("WebView2")),Action("Retry",StartPortal)));
+                workspace.Controls.Add(pane);
+                Note("WebView2 unavailable: "+e.GetType().Name,true);
+                if (checking) Console.WriteLine("SHELL init "+e.GetType().Name+" "+e.HResult);
+            }
+        } finally { starting=false; }
+    }
+    static bool ParseProfile(string value,out long account,out long profile,out string url)
+    {
+        account=profile=0;url="";
+        if (String.IsNullOrEmpty(value) || value.Length>2100) return false;
+        var fields=value.Split(new[]{':'},4);
+        if (fields.Length!=4 || fields[0]!="profile" ||
+            !long.TryParse(fields[1],NumberStyles.None,CultureInfo.InvariantCulture,out account) || account<=0 ||
+            !long.TryParse(fields[2],NumberStyles.None,CultureInfo.InvariantCulture,out profile) || profile<=0 ||
+            !AllowedSite(fields[3]))return false;
+        url=fields[3];return true;
+    }
+    void PortalMessage(object sender,CoreWebView2WebMessageReceivedEventArgs e)
+    {
+        if (portal==null || !IsPortal(e.Source) || !IsPortal(portal.CoreWebView2.Source))return;
+        string value;
+        try {value=e.TryGetWebMessageAsString();} catch {return;}
+        if (String.IsNullOrEmpty(value) || value.Length>2100) return;
+        if (value=="signed-out") { DisposeProfile(); ReturnHome(); return; }
+        if (!workspace.Visible || starting) return;
+        if (value.StartsWith("setup:",StringComparison.Ordinal)) {
+            string name=value.Substring(6);
+            if (picker.Items.Contains(name)) ShowSetup(name);
+            return;
+        }
+        long account,id;string url;
+        if (value.StartsWith("open:",StringComparison.Ordinal)) {
+            var f=value.Split(new[]{':'},5);
+            if (f.Length==5 && ParseProfile("profile:"+f[1]+":"+f[2]+":"+f[4],out account,out id,out url)) OpenInstalled(f[3],account,id,url);
+            return;
+        }
+        if (ParseProfile(value,out account,out id,out url)) ShowProfile(account,id,url);
+    }
+    void OpenInstalled(string name,long account,long id,string url)
+    {
+        try {
+            var found=Browser.Detect().Find(b=>b.Name==name);
+            if (found==null) { Note(name+" was not found on this PC. Install it or choose another browser.",true); return; }
+            found.Launch(account,id,url=="about:blank"?"":url,0,0);
+            Note("Opened the profile in "+name+".",false);
+        }
+        catch { Note("Unable to open "+name+". Refresh the browser list and try again.",true); }
+    }
+    void DisposeProfile()
+    {
+        var old=viewer; viewer=null;
+        if (old!=null){ profileCanvas.Controls.Remove(old);old.Dispose(); }
+        widePreview=false;
+        previewMode.SelectedIndex=0;
+        SizeProfile();
+        tabs["Profile view"].Visible=false;
+        address.Text=""; pageInput.Clear();pageInput.ClearUndo();
+    }
+    async void ShowProfile(long account,long id,string url)
+    {
+        try { await LoadProfile(account,id,url); }
+        catch {
+            DisposeProfile(); ReturnHome();
+            Note("Unable to open this profile. Check local storage and the WebView2 runtime.",true);
+        }
+    }
+    async Task LoadProfile(long account,long id,string url)
+    {
+        if (loadingProfile || account<=0 || id<=0 || !AllowedSite(url))return;
+        loadingProfile=true;
+        try {
+            DisposeProfile();
+            bool privacy=preferences.Private || temporary.Checked;
+            string folder=checking ? "ShellCheck" : "A"+account.ToString(CultureInfo.InvariantCulture)+"-P"+id.ToString(CultureInfo.InvariantCulture);
+            var current=viewer=Create(folder,checking||privacy);
+            current.Dock=DockStyle.None;
+            profileCanvas.Controls.Add(current);
+            SizeProfile();
+            address.Text="Opening profile...";
+            Display(session,"Profile view");
+            tabs["Profile view"].Visible=true;
+            await current.EnsureCoreWebView2Async();
+            if (IsDisposed || current!=viewer)return;
+            Guard(current,false);
+            var core=current.CoreWebView2;
+            core.SourceChanged += delegate {
+                if (current!=viewer)return;
+                Uri source;
+                address.Text=Uri.TryCreate(core.Source,UriKind.Absolute,out source) && source.IsAbsoluteUri &&
+                    source.Scheme!="about" ? source.GetLeftPart(UriPartial.Authority) : "No homepage configured";
+            };
+            core.Navigate(url);
+            temporary.Checked=false;
+            Note("P-"+id.ToString("D4")+"    /    Edge WebView2    /    "+(privacy?"Private session":"Local profile data"));
+        } finally { loadingProfile=false; }
+    }
+    static async Task WaitForDocument(WebView2 view, string test)
+    {
+        for (int i=0;i<120;i++) {
+            if (await view.CoreWebView2.ExecuteScriptAsync("Boolean("+test+")")=="true") return;
+            await Task.Delay(250);
+        }
+        throw new TimeoutException("Document did not become ready");
+    }
+    async Task TestShell()
+    {
+        // Diagnostic route uses no credentials or live writes.
+        string step="launch";
+        try {
+            if (portal==null)throw new InvalidOperationException();
+            step="login";
+            await WaitForDocument(portal,"window.__SMP_DESKTOP__===true && document.querySelector('#auth-form')");
+            Console.WriteLine("PASS WebView2 portal startup");
+            step="navigation";
+            NavigatePortal("downloads");
+            await WaitForDocument(portal,"window.__SMP_DESKTOP__===true && document.querySelector('#browser-search')");
+            if (!portal.CoreWebView2.Profile.IsInPrivateModeEnabled)throw new InvalidOperationException();
+            step="setup";
+            await portal.CoreWebView2.ExecuteScriptAsync("window.chrome.webview.postMessage('setup:Firefox')");
+            for(int i=0;i<80 && (working || !setup.Visible);i++) await Task.Delay(250);
+            if (!setup.Visible || picker.Text!="Firefox" || working || !scanned || !check.Enabled)throw new InvalidOperationException();
+            ReturnHome();
+            if (!workspace.Visible || !portal.CoreWebView2.Source.StartsWith(Program.Portal+"downloads",StringComparison.Ordinal))throw new InvalidOperationException();
+            Console.WriteLine("PASS workspace, software setup, verified scan and return");
+            step="profile";
+            await LoadProfile(1,1,Program.Portal+"login");
+            if (viewer==null || viewer.CoreWebView2.Settings.IsWebMessageEnabled ||
+                viewer.CoreWebView2.Environment.UserDataFolder==portal.CoreWebView2.Environment.UserDataFolder)throw new InvalidOperationException();
+            await WaitForDocument(viewer,"document.querySelector('#auth-form') && window.__SMP_DESKTOP__===undefined");
+            if (!viewer.CoreWebView2.Profile.IsInPrivateModeEnabled || !session.Visible || !IsPortal(viewer.CoreWebView2.Source)) throw new InvalidOperationException();
+            step="responsive preview";
+            var page=viewer.CoreWebView2;
+            string before=page.Source;
+            int full=int.Parse(await page.ExecuteScriptAsync("window.innerWidth"),CultureInfo.InvariantCulture);
+            if (full<1 || viewer.Bounds!=profileCanvas.ClientRectangle) throw new InvalidOperationException();
+            previewMode.SelectedIndex=1;
+            if (viewer.Bounds!=PageBounds(profileCanvas.ClientSize,1,false)) throw new InvalidOperationException();
+            if (profileCanvas.ClientSize.Width>390) {
+                await WaitForDocument(viewer,"window.innerWidth>0 && window.innerWidth<"+full.ToString(CultureInfo.InvariantCulture));
+                rotatePreview.PerformClick();
+                if (!widePreview || viewer.Bounds!=PageBounds(profileCanvas.ClientSize,1,true)) throw new InvalidOperationException();
+            }
+            previewMode.SelectedIndex=2;
+            if (widePreview || viewer.Bounds!=PageBounds(profileCanvas.ClientSize,2,false)) throw new InvalidOperationException();
+            resetPreview.PerformClick();
+            await WaitForDocument(viewer,"window.innerWidth==="+full.ToString(CultureInfo.InvariantCulture));
+            if (viewer.Bounds!=profileCanvas.ClientRectangle || previewMode.SelectedIndex!=0 || page.Source!=before || viewer.CoreWebView2!=page) throw new InvalidOperationException();
+            Console.WriteLine("PASS WebView2 phone, tablet, fitted width and reset without navigation");
+            previewMode.SelectedIndex=1;
+            step="return and close";
+
+            ReturnHome();
+            if (viewer == null || !workspace.Visible || previewMode.SelectedIndex!=1) throw new InvalidOperationException();
+            ShowDraft(new DesktopPreferences(115,true,true));
+            SavePreferences();
+            if (Math.Abs(viewer.ZoomFactor-1.15) > 0.01 || Math.Abs(portal.ZoomFactor-1.15) > 0.01 || temporary.Enabled)
+                throw new InvalidOperationException();
+            ReturnHome();
+            if (viewer != null || !workspace.Visible || previewMode.SelectedIndex!=0 || widePreview || profileCanvas.Controls.Count!=0) throw new InvalidOperationException();
+            Console.WriteLine("PASS reading size, privacy defaults and optional close on return");
+            Console.WriteLine("PASS isolated unprivileged WebView2 profile and close");
+            testResult=0;
+        }
+        catch(Exception e) { Console.WriteLine("FAIL desktop "+step+" "+e.GetType().Name+" "+e.HResult); }
+        finally { Close(); }
+    }
+    internal static bool SelfTest()
+    {
+        long a,p;string link;
+        if (!ParseProfile("profile:31:17:https://example.org/a:b",out a,out p,out link) ||
+            a!=31 || p!=17 || link!="https://example.org/a:b" ||
+            !IsPortal(Program.Portal+"dashboard") || IsPortal("https://multiprofile.silentbot.online.invalid/") ||
+            IsPortal("https://multiprofile.silentbot.online:444/") || IsPortal("http://multiprofile.silentbot.online/")) return false;
+        foreach (string bad in new[]{"profile:0:1:about:blank","profile:1:-1:about:blank","profile:1:2:file:///C:/invalid",
+            "profile:1:2:javascript:test","profile:2:7:https://user@example.org/","setup:Chrome"}) {
+            if (ParseProfile(bad,out a,out p,out link))return false;
+        }
+        var area=new Size(1200,600);
+        if (PageBounds(area,0,false)!=new Rectangle(0,0,1200,600) ||
+            PageBounds(area,1,false)!=new Rectangle(405,0,390,600) ||
+            PageBounds(area,1,true)!=new Rectangle(178,0,844,600) ||
+            PageBounds(area,2,false)!=new Rectangle(216,0,768,600) ||
+            PageBounds(area,2,true)!=new Rectangle(88,0,1024,600) ||
+            PageBounds(new Size(331,220),2,true)!=new Rectangle(0,0,331,220) ||
+            PageBounds(Size.Empty,1,false)!=Rectangle.Empty) return false;
+        if (!DesktopPreferences.SelfTest()) return false;
+        using (var shell=new DesktopShell(true)) {
+            shell.ShowDraft(new DesktopPreferences(120,true,true));
+            if (shell.ReadingZoom!=1 || shell.preferences.Private || shell.preferences.CloseOnReturn) return false;
+            shell.ShowDraft(shell.preferences);
+            if (shell.draftPercent!=100 || shell.privateDefault.Checked || shell.closeDefault.Checked) return false;
+            shell.UpdateDraft(200);
+            if (shell.draftPercent!=150) return false;
+            shell.UpdateDraft(20);
+            if (shell.draftPercent!=75) return false;
+            shell.ShowDraft(new DesktopPreferences(110,true,true));
+            shell.SavePreferences();
+            if (shell.ReadingZoom!=1.1 || !shell.preferences.Private || !shell.preferences.CloseOnReturn || shell.temporary.Enabled) return false;
+            shell.ShowDraft(new DesktopPreferences());
+            shell.SavePreferences();
+            if (shell.ReadingZoom!=1 || shell.preferences.Private || shell.preferences.CloseOnReturn || !shell.temporary.Enabled) return false;
+            return shell.picker.Items.Count==6 && shell.previewMode.SelectedIndex==0 && !shell.rotatePreview.Enabled && !shell.resetPreview.Enabled && shell.viewer==null && shell.portal==null &&
+                !shell.install.Enabled && !shell.update.Enabled && !shell.check.Enabled && !shell.temporary.Checked;
+        }
+    }
+}

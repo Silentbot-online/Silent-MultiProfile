@@ -1,0 +1,53 @@
+name: Verify Windows setup candidate without release
+on:
+  push:
+    branches: ['review/windows-setup-check-20261223']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  setup:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [clean, upgrade]
+    defaults:
+      run:
+        working-directory: portal/windows
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        if: matrix.mode == 'upgrade'
+        with:
+          persist-credentials: false
+          ref: 020db89c0eba4c647ff32125c39784b233864b2b
+          path: baseline
+          sparse-checkout: portal/downloads
+      - name: Compile the real updated Windows launcher and setup
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          & ./build.ps1
+          $launcher = (Resolve-Path './dist/Silent-MultiProfile-Windows.exe').Path
+          & ./setup/build.ps1 -LauncherPath $launcher -OutputDirectory (Join-Path $PWD 'dist')
+          Get-FileHash -Algorithm SHA256 -LiteralPath './dist/Silent-MultiProfile-Setup-1.1.0.exe'
+          Get-AuthenticodeSignature -LiteralPath './dist/Silent-MultiProfile-Setup-1.1.0.exe' | Select-Object Status
+      - name: Run real clean or current-release upgrade install, repair and remove
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $installer = (Resolve-Path './dist/Silent-MultiProfile-Setup-1.1.0.exe').Path
+          $launcherHash = (Get-FileHash -LiteralPath './dist/Silent-MultiProfile-Windows.exe' -Algorithm SHA256).Hash
+          $options = @{Installer=$installer; ExpectedLauncherHash=$launcherHash}
+          if ('${{ matrix.mode }}' -eq 'upgrade') {
+            $prior = Join-Path $env:GITHUB_WORKSPACE 'baseline/portal/downloads/Silent-MultiProfile-Setup-1.1.0.exe'
+            if ((Get-FileHash -LiteralPath $prior -Algorithm SHA256).Hash -ne '5D7FDBA38453F16F7A2950CAF8785046B0A53214E8EBC503791903E8B52B7347') { throw 'Wrong live baseline' }
+            $options.PreviousInstaller = $prior
+            $options.ExpectedPreviousInstallerHash = '5D7FDBA38453F16F7A2950CAF8785046B0A53214E8EBC503791903E8B52B7347'
+          }
+          & ./setup/ci-install.ps1 @options
+          # Host is disposable; no public download, no publisher credentials, no deployment.

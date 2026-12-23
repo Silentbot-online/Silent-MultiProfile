@@ -12,8 +12,17 @@ web = Path('../MultiProfile-1.1.0-Browser-Center-Hostinger.zip')
 src = Path('../Silent-MultiProfile-Browser-Center-Source.zip')
 prefix = 'Silent-MultiProfile-Production/'
 manifest = json.loads(Path('downloads/manifest.json').read_bytes())
-tracked = subprocess.check_output(['git', 'ls-files', '--cached', '-z']).decode().split('\0')
-names = {n for n in tracked if n}
+repo = Path(subprocess.check_output(
+    ['git', 'rev-parse', '--show-toplevel'], cwd=base
+).decode().strip()).resolve()
+source = (repo / 'portal').resolve()
+if not source.is_dir():
+    raise RuntimeError('Expected the checked-out portal source directory')
+source_prefix = source.relative_to(repo).as_posix() + '/'
+tracked = subprocess.check_output(
+    ['git', '-C', str(repo), 'ls-files', '--cached', '-z', '--', 'portal']
+).decode().split('\0')
+names = {n[len(source_prefix):] for n in tracked if n.startswith(source_prefix)}
 names.update(f.as_posix() for f in Path('dist').rglob('*') if f.is_file())
 names.update(f.as_posix() for f in Path('downloads').iterdir())
 def check(n):

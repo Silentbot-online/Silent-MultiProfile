@@ -11,6 +11,7 @@ using System.Windows.Forms;
 internal static class Program
 {
     internal const string Portal = "https://multiprofile.silentbot.online/";
+    internal const string LoginPage = Portal + "login";
     [STAThread] static int Main(string[] args)
     {
         ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12;
@@ -24,9 +25,25 @@ internal static class Program
             CheckResult ready = Probe("api/health").GetAwaiter().GetResult();
             return live.State == "available" && ready.State == "available" ? 0 : 1;
         }
+        if (args.Length == 1 && args[0] == "--status")
+        {
+            Application.Run(new PortalWindow());
+            return 0;
+        }
         if (args.Length != 0) return 2;
-        Application.Run(new PortalWindow());
-        return 0;
+        try { Process.Start(BrowserStart()); return 0; }
+        catch (Exception ex)
+        {
+            if (!(ex is System.ComponentModel.Win32Exception || ex is InvalidOperationException)) throw;
+            try { Process.Start(DefaultBrowserStart()); return 0; }
+            catch (Exception fallback)
+            {
+                if (!(fallback is System.ComponentModel.Win32Exception || fallback is InvalidOperationException)) throw;
+                MessageBox.Show("Could not open the Silent MultiProfile sign-in page: " + LoginPage,
+                    "Silent MultiProfile", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return 1;
+            }
+        }
     }
 
     internal sealed class CheckResult
@@ -120,9 +137,27 @@ internal static class Program
         });
     }
 
+    internal static ProcessStartInfo DefaultBrowserStart()
+    {
+        return new ProcessStartInfo { FileName = LoginPage, UseShellExecute = true };
+    }
+
+    internal static ProcessStartInfo LoginAppStart(string edge)
+    {
+        return new ProcessStartInfo { FileName = edge, Arguments = "--app=\"" + LoginPage + "\"", UseShellExecute = false };
+    }
+
     internal static ProcessStartInfo BrowserStart()
     {
-        return new ProcessStartInfo { FileName = Portal, UseShellExecute = true };
+        foreach (string root in new[] {
+            Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86),
+            Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles) })
+        {
+            if (string.IsNullOrWhiteSpace(root)) continue;
+            string edge = Path.Combine(root, "Microsoft", "Edge", "Application", "msedge.exe");
+            if (File.Exists(edge)) return LoginAppStart(edge);
+        }
+        return DefaultBrowserStart();
     }
 
     private static bool Verify()
@@ -137,7 +172,8 @@ internal static class Program
             return window.Controls.Count == 1 &&
                 Endpoint("api/live").AbsoluteUri == Portal + "api/live" &&
                 Endpoint("api/health").AbsoluteUri == Portal + "api/health" &&
-                BrowserStart().FileName == Portal && BrowserStart().UseShellExecute &&
+                LoginPage == Portal + "login" && DefaultBrowserStart().FileName == LoginPage && DefaultBrowserStart().UseShellExecute &&
+                LoginAppStart("edge.exe").Arguments == "--app=\"" + LoginPage + "\"" && !LoginAppStart("edge.exe").UseShellExecute &&
                 Classify("api/live", 200, "application/json; charset=utf-8", "{\"status\":\"alive\"}").State == "available" &&
                 Classify("api/health", 200, "application/json", "{\"status\":\"ok\"}").State == "available" &&
                 Classify("api/health", 503, "application/json", "{\"status\":\"unavailable\"}").State == "unavailable" &&
@@ -168,14 +204,14 @@ internal static class Program
                 Font = new Font(SystemFonts.MessageBoxFont.FontFamily, 16, FontStyle.Bold) });
             stack.Controls.Add(new Label { Text = "Windows companion for the Silent MultiProfile web portal.",
                 MaximumSize = new Size(420, 0), AutoSize = true });
-            var open = new Button { Text = "Open web portal", AutoSize = true };
+            var open = new Button { Text = "Open sign-in page", AutoSize = true };
             open.Click += delegate
             {
                 try { Process.Start(BrowserStart()); }
                 catch (Exception ex)
                 {
                     if (!(ex is System.ComponentModel.Win32Exception || ex is InvalidOperationException)) throw;
-                    MessageBox.Show(this, "Windows could not open your default browser. Use " + Portal,
+                    MessageBox.Show(this, "Windows could not open your default browser. Use " + LoginPage,
                         Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 }
             };
