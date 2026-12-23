@@ -99,6 +99,71 @@ internal sealed class DesktopPreferences
     }
 }
 
+// Recorder stores only explicit native QA fixture actions. No browser, OS input,
+// account, network, page content, URL, clipboard or timing replay is captured.
+internal sealed class LocalWorkflow
+{
+    internal readonly string Name;
+    internal readonly string[] Steps;
+    internal LocalWorkflow(string name, IEnumerable<string> steps)
+    {
+        if (String.IsNullOrWhiteSpace(name) || name.Length>48 || name!=name.Trim()) throw new InvalidDataException("Invalid workflow name.");
+        foreach(char c in name) if (!(Char.IsLetterOrDigit(c)||c==' '||c=='-'||c=='_')) throw new InvalidDataException("Invalid workflow name.");
+        Name=name; Steps=new List<string>(steps).ToArray();
+        if(Steps.Length<1||Steps.Length>100) throw new InvalidDataException("Invalid workflow length.");
+        foreach(string step in Steps) if(!Allowed(step)) throw new InvalidDataException("Unsupported workflow step.");
+    }
+    public override string ToString(){return Name+" ("+Steps.Length+" steps)";}
+    internal static bool Allowed(string value)
+    {
+        return value=="Desktop"||value=="Tablet"||value=="Phone"||value=="Portrait"||value=="Landscape"||value=="PanelOn"||value=="PanelOff";
+    }
+    const string FileName="local-workflows-v1.json";
+    internal static List<LocalWorkflow> Read(string folder)
+    {
+        Browser.ValidatePath(folder);
+        string path=Path.Combine(folder,FileName);
+        try {
+            Browser.ValidatePath(path);
+            using(var fs=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.Read))
+            using(var r=new StreamReader(fs)) {
+                if(fs.Length>131072)throw new InvalidDataException();
+                var serializer=new JavaScriptSerializer{MaxJsonLength=131072,RecursionLimit=5};
+                var rows=serializer.DeserializeObject(r.ReadToEnd()) as object[];
+                if(rows==null||rows.Length>50)throw new InvalidDataException();
+                var result=new List<LocalWorkflow>();
+                foreach(var raw in rows) {
+                    var row=raw as Dictionary<string,object>;object n,s;
+                    if(row==null||row.Count!=2||!row.TryGetValue("name",out n)||!(n is string)||!row.TryGetValue("steps",out s)||!(s is object[]))throw new InvalidDataException();
+                    var steps=new List<string>();
+                    foreach(object step in (object[])s){if(!(step is string))throw new InvalidDataException();steps.Add((string)step);}
+                    var workflow=new LocalWorkflow((string)n,steps);
+                    if(result.Exists(w=>String.Equals(w.Name,workflow.Name,StringComparison.OrdinalIgnoreCase)))throw new InvalidDataException();
+                    result.Add(workflow);
+                }
+                return result;
+            }
+        }catch(FileNotFoundException){return new List<LocalWorkflow>();}
+    }
+    internal static void Write(string folder,List<LocalWorkflow> workflows)
+    {
+        Browser.ValidatePath(folder);
+        if(workflows.Count>50)throw new InvalidDataException();
+        var names=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var rows=new List<object>();
+        foreach(var w in workflows){if(!names.Add(w.Name))throw new InvalidDataException();rows.Add(new {name=w.Name,steps=w.Steps});}
+        string path=Path.Combine(folder,FileName),temp=Path.Combine(folder,Guid.NewGuid().ToString("N")+".tmp");
+        bool created=false;
+        try {
+            using(var fs=new FileStream(temp,FileMode.CreateNew,FileAccess.Write,FileShare.None)){
+                created=true;
+                using(var writer=new StreamWriter(fs)){writer.Write(new JavaScriptSerializer().Serialize(rows));writer.Flush();fs.Flush(true);}
+            }
+            if(File.Exists(path)){Browser.ValidatePath(path);File.Replace(temp,path,null);}else File.Move(temp,path);
+            created=false;
+        }finally{if(created)File.Delete(temp);}
+    }
+}
 // The portal is the only trusted document. Saved sites use a different controller
 // and data directory. They never receive the app marker or the message handler.
 internal sealed class DesktopShell : Form
@@ -113,7 +178,14 @@ internal sealed class DesktopShell : Form
         ForeColor = Teal, TextAlign = ContentAlignment.MiddleLeft, AutoEllipsis = true, UseMnemonic = false };
     readonly Panel workspace = new Panel { Dock = DockStyle.Fill };
     readonly Panel session = new Panel { Dock = DockStyle.Fill };
-    readonly FlowLayoutPanel setup = Section(), settings = Section();
+    readonly FlowLayoutPanel setup = Section(), settings = Section(), profileManager=Section(), recorder=Section();
+    readonly Label managerProfile=TitleLine("No local profile running"), managerRuntime=Copy("",Teal), managerSummary=Copy("",Grey);
+    readonly ListView managerTabs=new ListView {Width=550,Height=238,View=View.Details,FullRowSelect=true,MultiSelect=false,HideSelection=false,HeaderStyle=ColumnHeaderStyle.Nonclickable,BackColor=PanelInk,ForeColor=TextInk,AccessibleName="Actual local profile browser tabs"};
+    readonly ComboBox managerPreview=new ComboBox {Width=165,DropDownStyle=ComboBoxStyle.DropDownList,BackColor=PanelInk,ForeColor=TextInk,FlatStyle=FlatStyle.Flat,AccessibleName="Resume with viewport preset"};
+    Button managerResume,managerStop,managerHome,managerSaved;
+    bool refreshingManager;
+    long runningProfileId;
+    readonly HashSet<WebView2> failedProfileViews=new HashSet<WebView2>();
     readonly ComboBox picker = new ComboBox { Width = 295, DropDownStyle = ComboBoxStyle.DropDownList,
         BackColor = PanelInk, ForeColor = TextInk, FlatStyle = FlatStyle.Flat, AccessibleName = "Browser or component" };
     readonly Label local = Copy("", Teal), available = Copy("", Grey), operation = Copy("", Teal), versions = Copy("", Grey);
@@ -142,6 +214,13 @@ internal sealed class DesktopShell : Form
     const int ProfileTabLimit=12;
     bool changingProfileTabs, openingProfileTab;
     int profileGeneration;
+    long permissionEpoch;
+    bool permissionPromptPending;
+    WebView2 notificationConsentView;
+    string notificationConsentOrigin;
+    long notificationConsentEpoch;
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    static extern IntPtr GetForegroundWindow();
     Button install, download, discard, cancelDownload, check, scan;
     BrowserPackages.Downloaded staged;
     System.Threading.CancellationTokenSource activeQuery;
@@ -200,11 +279,14 @@ internal sealed class DesktopShell : Form
     }
     void Display(Panel page, string name)
     {
+        if(page!=recorder&&recorderState==1) RecorderPause();
+        InvalidateSiteConsent();
         foreach (var pair in tabs) pair.Value.BackColor = pair.Key == name ? Accent : PanelInk;
         foreach (Control c in content.Controls) c.Visible = c == page;
         page.BringToFront();
         RefreshWorkspaceHistory();
         if (page==session) SizeProfile();
+        if (page==profileManager) {managerPreview.SelectedIndex=Math.Max(0,previewMode.SelectedIndex);RefreshProfileManager();}
     }
     Button HistoryButton(bool forward)
     {
@@ -300,6 +382,9 @@ internal sealed class DesktopShell : Form
         Tab("Team", () => NavigatePortal(TeamRoute));
         tabs["Team"].Enabled = false;
         tabs["Team"].AccessibleDescription = "Open Team in this workspace. Sign-in is required. Save any changes first.";
+        Tab("Profile manager",()=>Display(profileManager,"Profile manager"));
+        tabs["Profile manager"].AccessibleDescription="Manage the actual local profile and its open browser tabs.";
+        Tab("Operation recorder",()=>Display(recorder,"Operation recorder"));
         Tab("Browser setup", () => ShowSetup(null));
         Tab("Android devices", () => AndroidDevices.Show(this));
         Tab("Settings", () => { Display(settings,"Settings"); Note("These controls apply to this app on this PC."); });
@@ -312,7 +397,9 @@ internal sealed class DesktopShell : Form
         ConstructSetup();
         ConstructSettings();
         ConstructSession();
-        content.Controls.AddRange(new Control[]{workspace,setup,settings,session});
+        ConstructProfileManager();
+        ConstructRecorder();
+        content.Controls.AddRange(new Control[]{workspace,setup,settings,session,profileManager,recorder});
         Controls.AddRange(new Control[]{content,foot,rail});
         Display(workspace,"Workspace");
         Note("Starting the workspace...");
@@ -326,6 +413,7 @@ internal sealed class DesktopShell : Form
             }
         };
         FormClosed += delegate {
+            recorderTimer.Dispose();
             if (activeQuery!=null) activeQuery.Cancel();
             if (staged!=null) { staged.Dispose(); staged=null; }
         };
@@ -363,6 +451,190 @@ internal sealed class DesktopShell : Form
         setup.Controls.Add(Copy("Safari updates with Apple devices. Samsung Browser requires manual setup. Mobile app stores and system updates cannot be controlled by this Windows app.",Grey));
         setup.Controls.Add(Action("Return to workspace", ReturnHome));
         picker.SelectedIndex = 0;
+    }
+    readonly TextBox recorderName=new TextBox {Width=240,MaxLength=48,AccessibleName="Local workflow name"};
+    readonly TextBox recorderSearch=new TextBox {Width=240,MaxLength=48,AccessibleName="Search saved workflows"};
+    readonly ListBox recorderList=new ListBox {Width=555,Height=125,AccessibleName="Saved local QA workflows"};
+    readonly Label recorderStatus=Copy("",Teal), recorderHelp=Copy("Only this synthetic native fixture is recorded. Create a named workflow, choose Record, use the fixture controls, then Stop and save. Review its steps before Play once. No websites, typing, account or OS activity is captured.",Grey);
+    readonly Label fixtureText=Copy("LOCAL QA FIXTURE",TextInk), fixtureSide=Copy("App-local detail panel",Grey);
+    readonly Panel fixtureFrame=new Panel {Size=new Size(480,260),BackColor=PanelInk,AccessibleName="Synthetic QA viewport"};
+    readonly Panel fixtureSurface=new Panel {BackColor=Navy,AccessibleName="Local fixture surface"};
+    readonly System.Windows.Forms.Timer recorderTimer=new System.Windows.Forms.Timer {Interval=500};
+    readonly System.Diagnostics.Stopwatch recorderClock=new System.Diagnostics.Stopwatch();
+    readonly List<string> recorderSteps=new List<string>();
+    List<LocalWorkflow> recorderSaved=new List<LocalWorkflow>();
+    int recorderState; // 0 idle, 1 recording, 2 paused, 3 stopped draft
+    string fixtureSize="Desktop", fixtureOrientation="Portrait";
+    bool fixturePanel=true, recorderReadFailed;
+    Button recorderStart,recorderPause,recorderStop,recorderSave,recorderPlay,recorderRename,recorderDelete,recorderNew;
+    LocalWorkflow RecorderSelected {get{return recorderList.SelectedItem as LocalWorkflow;}}
+
+    void ConstructRecorder()
+    {
+        recorder.Controls.Add(TitleLine("Operation recorder"));
+        recorder.Controls.Add(Copy("LOCAL QA WORKFLOWS / NOT WEBSITE AUTOMATION",Teal));
+        recorder.Controls.Add(recorderHelp);
+        recorder.Controls.Add(Row(Copy("Name",Grey),recorderName));
+        recorderNew=Action("New",()=>{if(recorderState==0||checking||MessageBox.Show(this,"Discard the unsaved local draft?","New workflow",MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)==DialogResult.Yes)RecorderNew();});
+        recorderStart=Action("Record",RecorderStart); recorderPause=Action("Pause",()=>{if(recorderState==1)RecorderPause();else RecorderResume();});
+        recorderStop=Action("Stop",RecorderStop);recorderSave=Action("Save",RecorderSave);
+        recorder.Controls.Add(Row(recorderNew,recorderStart,recorderPause,recorderStop,recorderSave));
+        recorder.Controls.Add(recorderStatus);
+        recorder.Controls.Add(TitleLine("Synthetic workspace fixture"));
+        recorder.Controls.Add(Row(Action("Desktop",()=>FixtureApply("Desktop",true)),Action("Tablet",()=>FixtureApply("Tablet",true)),Action("Phone",()=>FixtureApply("Phone",true))));
+        recorder.Controls.Add(Row(Action("Portrait",()=>FixtureApply("Portrait",true)),Action("Landscape",()=>FixtureApply("Landscape",true)),Action("Show panel",()=>FixtureApply("PanelOn",true)),Action("Hide panel",()=>FixtureApply("PanelOff",true))));
+        fixtureSurface.Controls.Add(fixtureText); fixtureText.Location=new Point(10,10);
+        fixtureSurface.Controls.Add(fixtureSide);fixtureSide.Location=new Point(10,40);
+        fixtureFrame.Controls.Add(fixtureSurface);recorder.Controls.Add(fixtureFrame);
+        recorder.Controls.Add(TitleLine("Saved workflows"));
+        recorder.Controls.Add(Row(Copy("Search",Grey),recorderSearch));
+        recorder.Controls.Add(recorderList);
+        recorderPlay=Action("Review / play once",()=>{var w=RecorderSelected;if(w!=null&&recorderState==0&&((checking&&localTest)||(!checking&&MessageBox.Show(this,"Reset the local fixture, then apply these steps once?\n\n"+String.Join(" > ",w.Steps),"Review local workflow",MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)==DialogResult.Yes)))RecorderReplay(w);});
+        recorderRename=Action("Rename",()=>RecorderRenameSelected());
+        recorderDelete=Action("Delete",()=>RecorderDeleteSelected());
+        recorder.Controls.Add(Row(recorderPlay,recorderRename,recorderDelete));
+        recorder.Controls.Add(Action("Settings / tutorial",()=>{recorderHelp.Visible=!recorderHelp.Visible;Note("Recorder settings: this PC only; 50 workflows, 100 explicit fixture steps each; one-pass reviewed playback; no imports or background capture.");}));
+        recorderSearch.TextChanged+=delegate{RecorderRefreshList();};
+        recorderList.SelectedIndexChanged+=delegate{RecorderUpdate();};
+        recorderTimer.Tick+=delegate{RecorderUpdate();};
+        if(!checking) {
+            try{recorderSaved=LocalWorkflow.Read(DataPath("Recorder"));}
+            catch{recorderReadFailed=true;}
+        }
+        RecorderResetFixture();RecorderRefreshList();RecorderUpdate();
+    }
+    void RecorderRefreshList()
+    {
+        recorderList.Items.Clear();
+        foreach(var w in recorderSaved)if(w.Name.IndexOf(recorderSearch.Text,StringComparison.OrdinalIgnoreCase)>=0)recorderList.Items.Add(w);
+    }
+    void RecorderUpdate()
+    {
+        if(recorderStart==null||recorderPlay==null)return;
+        recorderStatus.Text=(recorderReadFailed?"Saved workflows unavailable; changes disabled. ":String.Empty)+new[]{"Idle","Recording","Paused","Stopped draft"}[recorderState]+" | "+recorderSteps.Count+" steps | "+recorderClock.Elapsed.ToString(@"hh\:mm\:ss");
+        recorderStart.Enabled=recorderState==0&&!recorderReadFailed;
+        recorderPause.Enabled=recorderState==1||recorderState==2;recorderPause.Text=recorderState==2?"Resume":"Pause";
+        recorderStop.Enabled=recorderState==1||recorderState==2;
+        recorderSave.Enabled=recorderState==3&&recorderSteps.Count>0&&!recorderReadFailed;
+        recorderPlay.Enabled=recorderRename.Enabled=recorderDelete.Enabled=recorderState==0&&!recorderReadFailed&&RecorderSelected!=null;
+        recorderNew.Enabled=true;
+    }
+    void RecorderResetFixture(){fixtureSize="Desktop";fixtureOrientation="Portrait";fixturePanel=true;FixtureRender();}
+    void FixtureRender()
+    {
+        Size size=fixtureSize=="Phone"?new Size(115,225):fixtureSize=="Tablet"?new Size(180,235):new Size(450,220);
+        if(fixtureOrientation=="Landscape"&&fixtureSize!="Desktop")size=new Size(size.Height,size.Width);
+        fixtureSurface.Size=size;fixtureSurface.Location=new Point((fixtureFrame.Width-size.Width)/2,(fixtureFrame.Height-size.Height)/2);
+        fixtureText.Text=fixtureSize+" / "+fixtureOrientation;fixtureSide.Visible=fixturePanel;
+    }
+    void FixtureApply(string step,bool capture)
+    {
+        if(!LocalWorkflow.Allowed(step))throw new InvalidDataException();
+        if(step=="Desktop"||step=="Tablet"||step=="Phone")fixtureSize=step;
+        else if(step=="Portrait"||step=="Landscape")fixtureOrientation=step;
+        else fixturePanel=step=="PanelOn";
+        FixtureRender();
+        if(capture&&recorderState==1) {
+            if(recorderSteps.Count<100)recorderSteps.Add(step);
+            if(recorderSteps.Count==100)RecorderStop();
+        }
+        RecorderUpdate();
+    }
+    void RecorderNew(){recorderClock.Reset();recorderTimer.Stop();recorderSteps.Clear();recorderState=0;recorderName.Clear();RecorderResetFixture();RecorderUpdate();}
+    void RecorderStart(){if(recorderState!=0||recorderReadFailed)return;RecorderResetFixture();recorderSteps.Clear();recorderState=1;recorderClock.Restart();recorderTimer.Start();RecorderUpdate();}
+    void RecorderPause(){if(recorderState!=1)return;recorderClock.Stop();recorderState=2;recorderTimer.Stop();RecorderUpdate();}
+    void RecorderResume(){if(recorderState!=2)return;recorderState=1;recorderClock.Start();recorderTimer.Start();RecorderUpdate();}
+    void RecorderStop(){if(recorderState!=1&&recorderState!=2)return;recorderClock.Stop();recorderTimer.Stop();recorderState=3;RecorderUpdate();}
+    bool RecorderCommit(List<LocalWorkflow> next)
+    {
+        if(recorderReadFailed)return false;
+        try{LocalWorkflow.Write(DataPath("Recorder"),next);recorderSaved=next;RecorderRefreshList();RecorderUpdate();return true;}
+        catch {Note("Unable to save workflows. Prior saved workflows remain unchanged.",true);return false;}
+    }
+    void RecorderSave()
+    {
+        if(recorderState!=3||recorderSteps.Count==0)return;
+        try{
+            var w=new LocalWorkflow(recorderName.Text.Trim(),recorderSteps);
+            var next=new List<LocalWorkflow>(recorderSaved){w};
+            if(RecorderCommit(next)){RecorderNew();Note("Local workflow saved.");}
+        }catch{Note("Enter a unique workflow name (letters, digits, spaces, hyphens, underscores).",true);}
+    }
+    void RecorderReplay(LocalWorkflow w)
+    {
+        if(recorderState!=0||w==null)return;
+        RecorderResetFixture();
+        foreach(string step in w.Steps)FixtureApply(step,false);
+        Note("Applied "+w.Steps.Length+" recorded fixture steps once. No website or network action.");
+    }
+    void RecorderRenameSelected()
+    {
+        var w=RecorderSelected;if(recorderState!=0||w==null)return;
+        try {
+            var edited=new LocalWorkflow(recorderName.Text.Trim(),w.Steps);
+            if(!checking&&MessageBox.Show(this,"Rename the selected local workflow?","Rename workflow",MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
+            var next=new List<LocalWorkflow>(recorderSaved);next[next.IndexOf(w)]=edited;RecorderCommit(next);
+        }catch{Note("Enter the new name in the Name field first.",true);}
+    }
+    void RecorderDeleteSelected()
+    {
+        var w=RecorderSelected;if(recorderState!=0||w==null)return;
+        if(!checking&&MessageBox.Show(this,"Delete this saved local workflow?","Delete workflow",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
+        var next=new List<LocalWorkflow>(recorderSaved);next.Remove(w);RecorderCommit(next);
+    }
+    static Button RecorderButton(Control root,string label)
+    {
+        foreach(Control child in root.Controls) {
+            var b=child as Button;if(b!=null&&b.Text==label)return b;
+            var nested=RecorderButton(child,label);if(nested!=null)return nested;
+        }
+        return null;
+    }
+    void RecorderUiDiagnostic()
+    {
+        if(!checking||!localTest)throw new InvalidOperationException();
+        tabs["Operation recorder"].PerformClick();
+        if(!recorder.Visible)throw new InvalidOperationException("recorder panel hidden");
+        recorderName.Text="UI fixture";
+        recorderStart.PerformClick();RecorderButton(recorder,"Phone").PerformClick();
+        recorderPause.PerformClick();RecorderButton(recorder,"Desktop").PerformClick();
+        recorderPause.PerformClick();RecorderButton(recorder,"Landscape").PerformClick();
+        RecorderButton(recorder,"Hide panel").PerformClick();recorderStop.PerformClick();
+        if(recorderState!=3||recorderSteps.Count!=3)throw new InvalidOperationException("recorder buttons did not capture");
+        recorderSave.PerformClick();if(recorderList.Items.Count!=1)throw new InvalidOperationException("recorder save failed");
+        recorderList.SelectedIndex=0;recorderPlay.PerformClick(); // deterministic consent simulation, synthetic only
+        if(!recorder.Visible||!fixtureSurface.Visible||fixtureSize!="Phone"||fixtureOrientation!="Landscape"||fixtureSide.Visible||
+            fixtureSurface.Size!=new Size(225,115)||recorderSteps.Count!=0||
+            !foot.Text.StartsWith("Applied 3 recorded fixture steps once.",StringComparison.Ordinal))
+            throw new InvalidOperationException("visible fixture replay failed");
+        recorderDelete.PerformClick();
+        if(recorderList.Items.Count!=0||LocalWorkflow.Read(DataPath("Recorder")).Count!=0)throw new InvalidOperationException("recorder delete failed");
+        Console.WriteLine("PASS visible native recorder buttons, safe fixture replay and local persistence (synthetic review consent)");
+    }
+    bool RecorderDiagnostic()
+    {
+        RecorderNew();recorderName.Text="QA fixture";
+        RecorderStart();FixtureApply("Phone",true);RecorderPause();FixtureApply("Desktop",true);RecorderResume();
+        FixtureApply("Landscape",true);FixtureApply("PanelOff",true);RecorderStop();
+        if(recorderSteps.Count!=3||recorderSteps[0]!="Phone"||recorderSteps[1]!="Landscape"||recorderSteps[2]!="PanelOff")return false;
+        RecorderSave();
+        if(recorderSaved.Count!=1||recorderState!=0)return false;
+        var saved=LocalWorkflow.Read(DataPath("Recorder"));
+        if(saved.Count!=1||saved[0].Steps.Length!=3)return false;
+        RecorderReplay(saved[0]);
+        if(fixtureSize!="Phone"||fixtureOrientation!="Landscape"||fixturePanel||fixtureSurface.Size!=new Size(225,115)||recorderSteps.Count!=0)return false;
+        recorderSearch.Text="nomatch";if(recorderList.Items.Count!=0)return false;
+        recorderSearch.Clear();if(recorderList.Items.Count!=1)return false;
+        recorderList.SelectedIndex=0;recorderName.Text="QA renamed";RecorderRenameSelected();
+        if(LocalWorkflow.Read(DataPath("Recorder"))[0].Name!="QA renamed")return false;
+        recorderList.SelectedIndex=0;RecorderDeleteSelected();
+        if(LocalWorkflow.Read(DataPath("Recorder")).Count!=0)return false;
+        try{new LocalWorkflow("no",new[]{"https://example.org/"});return false;}catch(InvalidDataException){}
+        string path=Path.Combine(DataPath("Recorder"),"local-workflows-v1.json");
+        File.WriteAllText(path,"[{\"name\":\"QA\",\"steps\":[\"ClickWebsite\"]}]");
+        try{LocalWorkflow.Read(DataPath("Recorder"));return false;}catch(InvalidDataException){}
+        File.Delete(path);
+        return true;
     }
     void SettingsMessage(string message, bool warning = false)
     {
@@ -563,6 +835,95 @@ internal sealed class DesktopShell : Form
         session.Controls.AddRange(new Control[]{profileCanvas,PreviewBar(),tabStrip,header,bar});
         RefreshProfileTabs();
     }
+    const string SavedProfilesRoute="dashboard/profiles";
+    static string ProfilesDestination(string before,string current,bool confirmed) {
+        if(!confirmed || !String.Equals(before,current,StringComparison.Ordinal) || !IsPortal(current) ||
+            new Uri(current).AbsolutePath.TrimEnd('/')=="/"+SavedProfilesRoute)return null;
+        return Program.Portal+SavedProfilesRoute;
+    }
+    void OpenSavedProfiles() {
+        // The existing signed-in workspace remains the source of saved profiles and engine selections.
+        // No new account bridge, copied session cookie or stored private profile inventory.
+        if(portal==null||portal.IsDisposed||portal.CoreWebView2==null||!IsPortal(portal.CoreWebView2.Source)) {ReturnHome();return;}
+        var core=portal.CoreWebView2;string before=core.Source;
+        if(new Uri(before).AbsolutePath.TrimEnd('/')=="/"+SavedProfilesRoute){ReturnHome();return;}
+        bool confirmed=!checking && MessageBox.Show(this,"Open saved profiles in the workspace? Unsaved changes on its current page may be lost.","Open saved profiles?",MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)==DialogResult.Yes;
+        if(IsDisposed||Disposing||portal==null||portal.IsDisposed||portal.CoreWebView2!=core)return;
+        string next=ProfilesDestination(before,core.Source,confirmed);
+        if(next!=null){ReturnHome();core.Navigate(next);}
+    }
+    void ConstructProfileManager() {
+        profileManager.Controls.Add(Copy("NATIVE WORKSPACE   /   LOCAL LIFECYCLE",Teal));
+        profileManager.Controls.Add(TitleLine("Profile manager"));
+        profileManager.Controls.Add(Copy("Saved profile names, accounts and browser choices live in the authenticated workspace. This panel shows the actual browser controllers open in this Windows app, not other devices or external windows.",Grey));
+        managerSaved=Action("Open saved profiles",OpenSavedProfiles);
+        profileManager.Controls.Add(Row(managerSaved,Action("Browser setup",()=>ShowSetup(null)),Action("Android devices",()=>AndroidDevices.Show(this))));
+        profileManager.Controls.Add(managerProfile);profileManager.Controls.Add(managerRuntime);profileManager.Controls.Add(managerSummary);
+        managerTabs.Columns.Add("Tab",45);managerTabs.Columns.Add("Site origin",255);managerTabs.Columns.Add("Runtime",105);managerTabs.Columns.Add("State",125);
+        managerTabs.SelectedIndexChanged+=delegate {if(!refreshingManager)RefreshManagerActions();};
+        managerTabs.DoubleClick+=delegate {if(managerResume.Enabled)managerResume.PerformClick();};
+        profileManager.Controls.Add(managerTabs);
+        foreach(var layout in layouts)managerPreview.Items.Add(layout.Key);
+        managerPreview.SelectedIndex=0;
+        managerResume=Action("Resume tab",ResumeManagerTab);
+        managerHome=Action("Start page in new tab",()=> {if(ManagerReady(viewer)&&profileViews.Count<ProfileTabLimit&&!openingProfileTab){Display(session,"Profile view");RequestProfileTab(viewer,Browser.StartPage);}});
+        managerStop=Action("Stop local profile",StopManagedProfile);
+        profileManager.Controls.Add(Row(Copy("Viewport",Grey),managerPreview,managerResume));
+        profileManager.Controls.Add(Row(managerHome,managerStop,Action("Maximize / restore",()=>{WindowState=WindowState==FormWindowState.Maximized?FormWindowState.Normal:FormWindowState.Maximized;})));
+        profileManager.Controls.Add(Copy("Open saved profiles to start an authorized profile. In-app browsing uses Microsoft Edge WebView2. Chrome, Firefox, Edge, Brave and Opera open separate verified installed browser windows when selected in the saved-profile workspace. Android tools use only a configured SDK and real available devices; no Android runtime is embedded here.",Grey));
+        RefreshProfileManager();
+    }
+    bool ManagerReady(WebView2 view) {
+        if(view==null||view.IsDisposed||failedProfileViews.Contains(view)||!profileViews.Contains(view))return false;
+        try{return view.CoreWebView2!=null;}catch(InvalidOperationException){return false;}catch(System.Runtime.InteropServices.COMException){return false;}
+    }
+    WebView2 ManagerSelectedTab() {
+        if(managerTabs.SelectedItems.Count!=1)return null;
+        var selected=managerTabs.SelectedItems[0].Tag as WebView2;
+        return profileViews.Contains(selected)?selected:null;
+    }
+    void RefreshManagerActions() {
+        if(managerResume==null||managerStop==null||managerHome==null||IsDisposed||Disposing)return;
+        managerResume.Enabled=!loadingProfile&&!openingProfileTab&&ManagerReady(ManagerSelectedTab());
+        managerPreview.Enabled=managerResume.Enabled;
+        managerStop.Enabled=profileViews.Count>0&&!loadingProfile&&!openingProfileTab;
+        managerHome.Enabled=!loadingProfile&&!openingProfileTab&&ManagerReady(viewer)&&profileViews.Count<ProfileTabLimit;
+    }
+    void RefreshProfileManager() {
+        if(IsDisposed||Disposing||managerResume==null||!profileManager.Visible)return;
+        WebView2 previous=ManagerSelectedTab();
+        refreshingManager=true;managerTabs.BeginUpdate();
+        try {
+            managerTabs.Items.Clear();
+            if(profileViews.Count==0 || runningProfileId<=0) {
+                managerProfile.Text="No local profile running";
+                managerRuntime.Text="Runtime: not active";managerSummary.Text="Choose Open saved profiles to start a browser.";
+            } else {
+                managerProfile.Text="P-"+runningProfileId.ToString("D4",CultureInfo.InvariantCulture)+"  /  Local profile";
+                int ready=0;string runtime="not ready",privacy="not ready";
+                foreach(var view in profileViews) {
+                    bool current=ManagerReady(view);if(current)ready++;
+                    string origin="Unavailable";
+                    try{origin=ProfileTabLabel(view);if(view==viewer&&current){runtime=view.CoreWebView2.Environment.BrowserVersionString;privacy=view.CoreWebView2.Profile.IsInPrivateModeEnabled?"Private session":"Local profile data";}}catch(InvalidOperationException){}catch(System.Runtime.InteropServices.COMException){}
+                    var item=new ListViewItem(new[]{(managerTabs.Items.Count+1).ToString(CultureInfo.InvariantCulture),origin,"WebView2",failedProfileViews.Contains(view)?"Stopped":current?(view==viewer?"Selected / ready":"Ready"):"Opening"});
+                    item.Tag=view;managerTabs.Items.Add(item);
+                    if(view==(previous??viewer))item.Selected=true;
+                }
+                managerRuntime.Text="Microsoft Edge WebView2  /  "+runtime;
+                managerSummary.Text=privacy+"   /   "+ready.ToString(CultureInfo.InvariantCulture)+" ready of "+profileViews.Count.ToString(CultureInfo.InvariantCulture)+" local tabs (controller state, not network status)";
+            }
+        } finally {managerTabs.EndUpdate();refreshingManager=false;RefreshManagerActions();}
+    }
+    void ResumeManagerTab() {
+        var selected=ManagerSelectedTab();if(!ManagerReady(selected)||openingProfileTab||loadingProfile)return;
+        int mode=managerPreview.SelectedIndex;
+        Display(session,"Profile view");SelectProfileTab(selected);previewMode.SelectedIndex=mode;SizeProfile();
+    }
+    void StopManagedProfile() {
+        if(profileViews.Count==0||loadingProfile||openingProfileTab)return;
+        if(!localTest && MessageBox.Show(this,"Close all browser tabs in this local profile? Unsaved page changes may be lost. Saved profiles and regular browsing data are not deleted.","Stop local profile?",MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
+        DisposeProfile();RefreshProfileManager();Note("Local profile closed. Saved profiles were not changed.");
+    }
     void ShowSetup(string name)
     {
         if (!working && staged==null && name != null && picker.Items.Contains(name)) picker.SelectedItem = name;
@@ -695,6 +1056,7 @@ internal sealed class DesktopShell : Form
         core.Settings.IsZoomControlEnabled=false;
         core.LaunchingExternalUriScheme += (s,e)=> { e.Cancel=true; Note("External apps cannot be opened from this view.",true); };
         core.NavigationStarting += (s,e)=> {
+            if(!trusted&&view==viewer)InvalidateSiteConsent();
             if (trusted ? !IsPortal(e.Uri) : !AllowedSite(e.Uri)) {
                 e.Cancel=true;
                 Note("This destination is unavailable in this view.",true);
@@ -711,15 +1073,101 @@ internal sealed class DesktopShell : Form
                 BeginInvoke((Action)delegate {if(generation==profileGeneration && viewer==view && session.Visible)RequestProfileTab(view,next);});
             } else Note("Unrequested or unsupported separate window blocked.",true);
         };
-        core.PermissionRequested += (s,e)=> {
-            if (trusted || !e.IsUserInitiated) e.State=CoreWebView2PermissionState.Deny;
+        core.PermissionRequested += (s,e)=> HandleSitePermission(view,trusted,e);
+        core.NotificationReceived += (s,e)=> {
+            // Only a matching, foreground notification can use a previously approved one-shot request.
+            bool allowed=false;
+            try {allowed=!checking&&!trusted&&notificationConsentView==view&&notificationConsentEpoch==permissionEpoch&&
+                SiteForeground(view)&&String.Equals(SecureOrigin(e.SenderOrigin),notificationConsentOrigin,StringComparison.Ordinal)&&
+                SameSecureOrigin(e.SenderOrigin,core.Source);}
+            catch {allowed=false;}
+            finally {if(notificationConsentView==view){notificationConsentView=null;notificationConsentOrigin=null;}}
+            if(!allowed)e.Handled=true; // Suppressed: do not falsely report that it was shown.
         };
         core.ProcessFailed += (s,e)=> {
             if (e.ProcessFailedKind==CoreWebView2ProcessFailedKind.BrowserProcessExited ||
-                e.ProcessFailedKind==CoreWebView2ProcessFailedKind.RenderProcessExited)
+                e.ProcessFailedKind==CoreWebView2ProcessFailedKind.RenderProcessExited) {
+                if(!trusted&&profileViews.Contains(view)){failedProfileViews.Add(view);RefreshProfileManager();}
                 Note("This view stopped. Use the workspace recovery controls in Settings.",true);
+            }
         };
         view.ZoomFactor=ReadingZoom;
+    }
+    // Only the app-owned expected WebView2 directory is eligible for permission migration.
+    // Prior versions could save an Allow through the engine default. Clear just those states;
+    // deny entries, cookies, site data and browser settings are not touched.
+    static async Task ResetPersistedAllows(CoreWebView2 core,string expectedFolder) {
+        if(!String.Equals(Path.GetFullPath(core.Environment.UserDataFolder),Path.GetFullPath(expectedFolder),StringComparison.OrdinalIgnoreCase))throw new InvalidOperationException("Unexpected permission profile directory");
+        var profile=core.Profile;
+        var before=await profile.GetNonDefaultPermissionSettingsAsync();
+        if(before==null)throw new InvalidOperationException("Unable to inspect site permissions");
+        foreach(var setting in before) if(setting.PermissionState==CoreWebView2PermissionState.Allow)
+            await profile.SetPermissionStateAsync(setting.PermissionKind,setting.PermissionOrigin,CoreWebView2PermissionState.Default);
+        var after=await profile.GetNonDefaultPermissionSettingsAsync();
+        if(after==null)throw new InvalidOperationException("Unable to verify site permissions");
+        foreach(var setting in after) if(setting.PermissionState==CoreWebView2PermissionState.Allow)throw new InvalidOperationException("Persisted site permission still allows access");
+    }
+    void InvalidateSiteConsent() {
+        unchecked {permissionEpoch++;}notificationConsentView=null;notificationConsentOrigin=null;
+    }
+    bool SiteForeground(WebView2 view) {
+        try {return !IsDisposed&&!Disposing&&Visible&&WindowState!=FormWindowState.Minimized&&IsHandleCreated&&GetForegroundWindow()==Handle&&
+            session.Visible&&view!=null&&viewer==view&&!view.IsDisposed&&view.Visible&&profileViews.Contains(view)&&!failedProfileViews.Contains(view)&&view.CoreWebView2!=null;}
+        catch(InvalidOperationException){return false;}catch(System.Runtime.InteropServices.COMException){return false;}
+    }
+    static string SecureOrigin(string value) {
+        Uri u;
+        if(String.IsNullOrWhiteSpace(value)||value.Length>8192||!Uri.TryCreate(value,UriKind.Absolute,out u)||u.Scheme!=Uri.UriSchemeHttps||
+            String.IsNullOrEmpty(u.IdnHost)||!String.IsNullOrEmpty(u.UserInfo))return null;
+        string host=u.IdnHost.ToLowerInvariant();
+        if(u.HostNameType==UriHostNameType.IPv6&&!host.StartsWith("["))host="["+host+"]";
+        return "https://"+host+(u.IsDefaultPort?"":":"+u.Port.ToString(CultureInfo.InvariantCulture));
+    }
+    static bool SameSecureOrigin(string requesting,string top) {
+        string a=SecureOrigin(requesting),b=SecureOrigin(top);
+        return a!=null&&b!=null&&String.Equals(a,b,StringComparison.Ordinal)&&!IsPortal(top);
+    }
+    static string SitePermissionName(CoreWebView2PermissionKind kind) {
+        switch(kind) {
+            case CoreWebView2PermissionKind.Notifications:return "display a site notification";
+            case CoreWebView2PermissionKind.Camera:return "use your camera";
+            case CoreWebView2PermissionKind.Microphone:return "use your microphone";
+            case CoreWebView2PermissionKind.Geolocation:return "request your location";
+            default:return null;
+        }
+    }
+    static bool EligibleSitePermission(bool trusted,bool foreground,bool userInitiated,CoreWebView2PermissionKind kind,string requesting,string top) {
+        return !trusted&&foreground&&userInitiated&&SitePermissionName(kind)!=null&&SameSecureOrigin(requesting,top);
+    }
+    static bool AllowSitePermission(bool eligible,bool affirmative,long capturedEpoch,long currentEpoch) {
+        return eligible&&affirmative&&capturedEpoch==currentEpoch;
+    }
+    void HandleSitePermission(WebView2 view,bool trusted,CoreWebView2PermissionRequestedEventArgs e) {
+        // Never allow the engine default or persisted grants from this event. If this runtime
+        // cannot set nonpersistent consent, err on denial without any automatic device access.
+        try {e.SavesInProfile=false;e.State=CoreWebView2PermissionState.Deny;e.Handled=true;}
+        catch {try{e.State=CoreWebView2PermissionState.Deny;e.Handled=true;}catch{}return;}
+        if(checking||permissionPromptPending||!SiteForeground(view)||!EligibleSitePermission(trusted,true,e.IsUserInitiated,e.PermissionKind,e.Uri,view.CoreWebView2.Source))return;
+        var core=view.CoreWebView2;long epoch=permissionEpoch;int generation=profileGeneration;
+        string requesting=e.Uri,origin=SecureOrigin(requesting),source=core.Source;var kind=e.PermissionKind;
+        var deferral=e.GetDeferral();permissionPromptPending=true;
+        try {
+            BeginInvoke((Action)delegate {
+                try {
+                    bool current=generation==profileGeneration&&SiteForeground(view)&&view.CoreWebView2==core&&String.Equals(core.Source,source,StringComparison.Ordinal)&&
+                        EligibleSitePermission(trusted,true,e.IsUserInitiated,kind,requesting,core.Source);
+                    if(!AllowSitePermission(current,true,epoch,permissionEpoch))return;
+                    bool answer=MessageBox.Show(this,"Site origin: "+origin+"\n\nThis site asks to "+SitePermissionName(kind)+".\nAllow this one request? Your choice is not saved. Windows privacy settings still apply.\nCamera or microphone use may continue until the site stops or its tab is closed.",
+                        "Site permission",MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)==DialogResult.Yes;
+                    current=generation==profileGeneration&&SiteForeground(view)&&view.CoreWebView2==core&&String.Equals(core.Source,source,StringComparison.Ordinal)&&
+                        EligibleSitePermission(trusted,true,e.IsUserInitiated,kind,requesting,core.Source);
+                    if(!AllowSitePermission(current,answer,epoch,permissionEpoch))return;
+                    if(kind==CoreWebView2PermissionKind.Notifications){notificationConsentView=view;notificationConsentOrigin=origin;notificationConsentEpoch=epoch;}
+                    e.State=CoreWebView2PermissionState.Allow;
+                } catch {notificationConsentView=null;notificationConsentOrigin=null;try{e.State=CoreWebView2PermissionState.Deny;}catch{}}
+                finally {permissionPromptPending=false;try {deferral.Complete();}catch{}}
+            });
+        } catch {permissionPromptPending=false;try{deferral.Complete();}catch{}}
     }
     void ReturnHome()
     {
@@ -782,6 +1230,8 @@ internal sealed class DesktopShell : Form
             workspace.Controls.Add(portal);
             await portal.EnsureCoreWebView2Async();
             if (IsDisposed || portal==null) return;
+            await ResetPersistedAllows(portal.CoreWebView2,DataPath("Portal"));
+            if(IsDisposed || portal==null || portal.IsDisposed)return;
             Guard(portal,true);
             var core=portal.CoreWebView2;
             portal.KeyDown += (sender,e) => {
@@ -873,7 +1323,7 @@ internal sealed class DesktopShell : Form
     }
     void DisposeProfile()
     {
-        profileGeneration++; openingProfileTab=false; viewer=null;
+        InvalidateSiteConsent();profileGeneration++; openingProfileTab=false; viewer=null;runningProfileId=0;failedProfileViews.Clear();
         bookmarkFolder=null; if (bookmarksButton!=null) bookmarksButton.Enabled=false;
         foreach(var old in profileViews) {profileCanvas.Controls.Remove(old);if(!old.IsDisposed)old.Dispose();}
         profileViews.Clear();RefreshProfileTabs();
@@ -902,7 +1352,7 @@ internal sealed class DesktopShell : Form
             if (checking && !localTest) folder="ShellCheck";
             bool privateView=(checking && !localTest)||privacy;
             var current=viewer=Create(folder,privateView);
-            profileViews.Add(current);
+            runningProfileId=id;profileViews.Add(current);
             bookmarkFolder=privateView ? null : DataPath(folder);
             current.Dock=DockStyle.None;
             profileCanvas.Controls.Add(current);
@@ -912,6 +1362,8 @@ internal sealed class DesktopShell : Form
             tabs["Profile view"].Visible=true;
             await current.EnsureCoreWebView2Async();
             if (IsDisposed || current!=viewer)return;
+            await ResetPersistedAllows(current.CoreWebView2,DataPath(folder));
+            if(IsDisposed || current!=viewer || current.IsDisposed)return;
             Guard(current,false);
             bookmarksButton.Enabled=bookmarkFolder!=null;
             SizeProfile();
@@ -939,8 +1391,10 @@ internal sealed class DesktopShell : Form
             newProfileTabButton.Enabled=viewer!=null && viewer.CoreWebView2!=null && !loadingProfile && !openingProfileTab && profileViews.Count<ProfileTabLimit;
             closeProfileTabButton.Enabled=viewer!=null && viewer.CoreWebView2!=null && !loadingProfile && !openingProfileTab;
         } finally {changingProfileTabs=false;}
+        RefreshProfileManager();
     }
     void ObserveProfileTab(WebView2 current) {
+        current.CoreWebView2.NavigationCompleted+=(s,e)=>{if(e.IsSuccess&&profileViews.Contains(current)){failedProfileViews.Remove(current);RefreshProfileManager();}};
         current.CoreWebView2.SourceChanged+=delegate {
             if(!profileViews.Contains(current)||current.IsDisposed)return;
             if(current==viewer)address.Text=ProfileTabLabel(current);
@@ -949,7 +1403,7 @@ internal sealed class DesktopShell : Form
     }
     void SelectProfileTab(WebView2 chosen) {
         if(!profileViews.Contains(chosen)||chosen.IsDisposed||chosen.CoreWebView2==null)return;
-        viewer=chosen;
+        if(viewer!=chosen)InvalidateSiteConsent();viewer=chosen;
         foreach(var tab in profileViews)if(!tab.IsDisposed)tab.Visible=tab==chosen;
         chosen.BringToFront();address.Text=ProfileTabLabel(chosen);pageInput.Clear();pageInput.ClearUndo();
         SizeProfile();RefreshProfileTabs();chosen.Focus();
@@ -987,7 +1441,7 @@ internal sealed class DesktopShell : Form
         if(profileViews.Count==1){DisposeProfile();ReturnHome();return;}
         var previous=viewer;int index=profileViews.IndexOf(previous);
         if(index<0)return;
-        profileViews.RemoveAt(index);profileCanvas.Controls.Remove(previous);previous.Dispose();
+        profileViews.RemoveAt(index);failedProfileViews.Remove(previous);profileCanvas.Controls.Remove(previous);previous.Dispose();
         SelectProfileTab(profileViews[Math.Min(index,profileViews.Count-1)]);
     }
     // Bookmarks are explicit user saves only. Exclude query and fragments because they can contain session tokens.
@@ -1052,11 +1506,11 @@ internal sealed class DesktopShell : Form
         }
     }
     // Close and wait for the browser process to release its user data folder before testing a reopen.
-    async Task CloseDiagnosticProfile() {
+    async Task CloseDiagnosticProfile(bool fromManager=false) {
         var environment=viewer.CoreWebView2.Environment; var exited=new TaskCompletionSource<bool>();
         EventHandler<CoreWebView2BrowserProcessExitedEventArgs> handler=(s,e)=>exited.TrySetResult(true);
         environment.BrowserProcessExited+=handler;
-        try {DisposeProfile(); if(await Task.WhenAny(exited.Task,Task.Delay(20000))!=exited.Task)throw new TimeoutException("Browser process did not exit for fixture");}
+        try {if(fromManager){Display(profileManager,"Profile manager");managerStop.PerformClick();if(profileViews.Count!=0||runningProfileId!=0||managerTabs.Items.Count!=0||managerStop.Enabled)throw new InvalidOperationException("manager stop");}else DisposeProfile(); if(await Task.WhenAny(exited.Task,Task.Delay(20000))!=exited.Task)throw new TimeoutException("Browser process did not exit for fixture");}
         finally {environment.BrowserProcessExited-=handler;}
     }
     void VerifyDiagnosticFolder(string expected) {
@@ -1070,6 +1524,21 @@ internal sealed class DesktopShell : Form
             const string host="smp-storage-test.invalid"; string url="https://"+host+"/index.html";
             step="first profile";await LoadProfile(777,101,"about:blank");
             if(viewer==null||bookmarkFolder==null||viewer.CoreWebView2.Settings.IsWebMessageEnabled)throw new InvalidOperationException();
+            step="synthetic permission migration";
+            string testOrigin="https://"+host;
+            var permissionProfile=viewer.CoreWebView2.Profile;
+            await permissionProfile.SetPermissionStateAsync(CoreWebView2PermissionKind.Notifications,testOrigin,CoreWebView2PermissionState.Allow);
+            await permissionProfile.SetPermissionStateAsync(CoreWebView2PermissionKind.Camera,testOrigin,CoreWebView2PermissionState.Deny);
+            bool seededAllow=false;foreach(var setting in await permissionProfile.GetNonDefaultPermissionSettingsAsync())if(setting.PermissionKind==CoreWebView2PermissionKind.Notifications&&setting.PermissionState==CoreWebView2PermissionState.Allow&&SameSecureOrigin(setting.PermissionOrigin,testOrigin))seededAllow=true;
+            if(!seededAllow)throw new InvalidOperationException("synthetic stale grant not seeded");
+            await ResetPersistedAllows(viewer.CoreWebView2,bookmarkFolder);
+            bool keptDeny=false;foreach(var setting in await permissionProfile.GetNonDefaultPermissionSettingsAsync()){
+                if(setting.PermissionState==CoreWebView2PermissionState.Allow)throw new InvalidOperationException("synthetic stale grant remained");
+                if(setting.PermissionKind==CoreWebView2PermissionKind.Camera&&setting.PermissionState==CoreWebView2PermissionState.Deny&&SameSecureOrigin(setting.PermissionOrigin,testOrigin))keptDeny=true;
+            }
+            if(!keptDeny)throw new InvalidOperationException("synthetic deny lost");
+            Console.WriteLine("PASS synthetic persisted allow reset and deny preservation without device access");
+            step="first profile fixture";
             viewer.CoreWebView2.SetVirtualHostNameToFolderMapping(host,fixture,CoreWebView2HostResourceAccessKind.DenyCors);
             viewer.CoreWebView2.Navigate(url);await WaitForDocument(viewer,"document.querySelector('#probe')");
             VerifyDiagnosticFolder(bookmarkFolder);
@@ -1087,12 +1556,19 @@ internal sealed class DesktopShell : Form
             secondView.CoreWebView2.Navigate(url);await WaitForDocument(secondView,"document.querySelector('#probe')");
             VerifyDiagnosticFolder(first);
             if(await secondView.CoreWebView2.ExecuteScriptAsync("localStorage.getItem('probe')==='A' && document.cookie.indexOf('probe=A')>=0")!="true")throw new InvalidOperationException("tabs do not share selected profile state");
-            SelectProfileTab(firstView);
-            if(viewer!=firstView||!firstView.Visible||secondView.Visible||profileViews.Count!=2)throw new InvalidOperationException("tab switch");
+            step="native profile manager";
+            Display(profileManager,"Profile manager");RefreshProfileManager();
+            if(managerTabs.Items.Count!=2 || !managerProfile.Text.StartsWith("P-0101") || !managerRuntime.Text.StartsWith("Microsoft Edge WebView2") || !managerStop.Enabled || !managerResume.Enabled)throw new InvalidOperationException("manager actual state");
+            foreach(ListViewItem item in managerTabs.Items)item.Selected=false;
+            managerTabs.Items[0].Selected=true;RefreshManagerActions();managerPreview.SelectedIndex=1;managerResume.PerformClick();
+            if(viewer!=firstView||!session.Visible||previewMode.SelectedIndex!=1||!firstView.Visible||secondView.Visible||profileViews.Count!=2)throw new InvalidOperationException("manager select/resume");
+            previewMode.SelectedIndex=0;
+            Console.WriteLine("PASS native manager actual open-tab status, selection and responsive resume");
             SelectProfileTab(secondView);CloseProfileTab();
             if(viewer!=firstView||!secondView.IsDisposed||profileViews.Count!=1)throw new InvalidOperationException("tab close");
             Console.WriteLine("PASS actual selected-profile tab open, shared state, switch and close");
-            await CloseDiagnosticProfile();
+            await CloseDiagnosticProfile(true);
+            Console.WriteLine("PASS manager stop closes all local tabs and clears status");
             step="second profile";await LoadProfile(777,102,"about:blank");
             viewer.CoreWebView2.SetVirtualHostNameToFolderMapping(host,fixture,CoreWebView2HostResourceAccessKind.DenyCors);
             viewer.CoreWebView2.Navigate(url);await WaitForDocument(viewer,"document.querySelector('#probe')");
@@ -1118,6 +1594,7 @@ internal sealed class DesktopShell : Form
             if(privateSecond==null || !privateSecond.CoreWebView2.Profile.IsInPrivateModeEnabled || bookmarksButton.Enabled || bookmarkFolder!=null)throw new InvalidOperationException("private tab");
             CloseProfileTab();if(viewer!=privateFirst||profileViews.Count!=1)throw new InvalidOperationException("private tab close");
             Console.WriteLine("PASS private mode tabs do not expose persistent bookmarks");
+            step="native recorder UI";RecorderUiDiagnostic();
             testResult=0;
         } catch(Exception e){Console.WriteLine("FAIL profile storage "+step+" "+e.GetType().Name+" "+e.HResult);}
         finally {DisposeProfile();Close();}
@@ -1265,6 +1742,23 @@ internal sealed class DesktopShell : Form
     internal static bool SelfTest()
     {
         string from=Program.Portal+"dashboard/profiles",team=Program.Portal+"dashboard/team";
+        var supported=new[]{CoreWebView2PermissionKind.Notifications,CoreWebView2PermissionKind.Camera,CoreWebView2PermissionKind.Microphone,CoreWebView2PermissionKind.Geolocation};
+        foreach(var kind in supported) {
+            if(!EligibleSitePermission(false,true,true,kind,"https://example.org/","https://example.org/path?x=1")||
+                EligibleSitePermission(true,true,true,kind,"https://example.org/","https://example.org/path")||
+                EligibleSitePermission(false,false,true,kind,"https://example.org/","https://example.org/path")||
+                EligibleSitePermission(false,true,false,kind,"https://example.org/","https://example.org/path")||
+                EligibleSitePermission(false,true,true,kind,"https://example.org/","https://other.example.org/")||
+                EligibleSitePermission(false,true,true,kind,"https://example.org:444/","https://example.org/")||
+                EligibleSitePermission(false,true,true,kind,"http://example.org/","http://example.org/")||
+                EligibleSitePermission(false,true,true,kind,"https://user@example.org/","https://example.org/")||
+                EligibleSitePermission(false,true,true,kind,Program.Portal,Program.Portal+"start")||
+                EligibleSitePermission(false,true,true,kind,"about:blank","about:blank"))return false;
+        }
+        if(!SameSecureOrigin("https://EXAMPLE.org:443/","https://example.org/any")||
+            EligibleSitePermission(false,true,true,CoreWebView2PermissionKind.ClipboardRead,"https://example.org/","https://example.org/")||
+            AllowSitePermission(false,true,1,1)||AllowSitePermission(true,false,1,1)||AllowSitePermission(true,true,1,2)||!AllowSitePermission(true,true,1,1))return false;
+        if(ProfilesDestination(team,team,true)!=from || ProfilesDestination(team,team,false)!=null || ProfilesDestination(from,from,true)!=null || ProfilesDestination(team,Program.Portal+"login",true)!=null || ProfilesDestination("https://example.org/","https://example.org/",true)!=null)return false;
         if (TeamDestination(from,from,true)!=team || TeamDestination(from,from,false)!=null ||
             TeamDestination(from,Program.Portal+"login",true)!=null ||
             TeamDestination(team,team,true)!=null || !IsTeamPage(team+"?view=members#access") ||
@@ -1326,6 +1820,7 @@ internal sealed class DesktopShell : Form
             shell.ShowDraft(new DesktopPreferences());
             shell.SavePreferences();
             if (shell.ReadingZoom!=1 || shell.preferences.Private || shell.preferences.CloseOnReturn || !shell.temporary.Enabled) return false;
+            if(!shell.RecorderDiagnostic())return false;
             return shell.tabs.ContainsKey("Android devices") && shell.rail.Controls.Contains(shell.tabs["Android devices"]) &&
                 shell.picker.Items.Count==6 && shell.previewMode.Items.Count==layouts.Length && shell.previewMode.SelectedIndex==0 && !shell.rotatePreview.Enabled && !shell.resetPreview.Enabled && shell.viewer==null && shell.portal==null &&
                 !shell.install.Enabled && !shell.download.Enabled && !shell.check.Enabled && !shell.temporary.Checked;

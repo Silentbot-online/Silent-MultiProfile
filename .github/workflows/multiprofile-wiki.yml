@@ -42,7 +42,7 @@ jobs:
           assert not source.is_symlink() and not page.is_symlink()
           if page.exists() and page.read_bytes()!=source.read_bytes():
               prior = subprocess.check_output(['git','hash-object',str(page)], text=True).strip()
-              assert prior == '33d687668bc4e9b4f78bf36db7aab37de1eacb24', 'Another editor updated the wiki, review before publishing'
+              assert prior == '078875676c9e28c17c76161f34d45971c8d37ba3', 'Another editor updated the wiki, review before publishing'
           page.write_bytes(source.read_bytes())
           print('PASS three published guides and roadmap source')
           PY
@@ -73,7 +73,7 @@ jobs:
               Home) match='Silent MultiProfile user guide' ;;
               Profiles-and-settings) match='Organize the list' ;;
               Installation-and-devices) match='Verify the connection' ;;
-              Roadmap) match='Delete permanently' ;;
+              Roadmap) match='Join a shared project' ;;
             esac
             grep -Fq "$match" "$RUNNER_TEMP/wiki-page"
             echo "PASS public Wiki page $page"

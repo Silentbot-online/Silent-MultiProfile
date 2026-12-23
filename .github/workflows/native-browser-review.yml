@@ -6,6 +6,36 @@ on:
 permissions:
   contents: read
 jobs:
+  portal:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: portal
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22.24.0'
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Clean install, build and regression tests
+        run: |
+          npm ci --ignore-scripts --no-fund
+          npm run check
+          node release-tools/check-views.mjs
+          npm audit --omit=dev --audit-level=high
+      - name: Real Chrome account, profile and responsive layout checks on disposable MySQL
+        env:
+          PORTAL_RUNNER_TYPE: ${{ runner.environment }}
+          SMP_BROWSER_MYSQL: '1'
+        run: |
+          python3 -m pip install playwright==1.59.0
+          sudo systemctl start mysql.service
+          node release-tools/browser-ci.mjs
   windows:
     runs-on: windows-latest
     timeout-minutes: 15
@@ -33,6 +63,16 @@ jobs:
           Get-Content -LiteralPath $out
           if (Test-Path -LiteralPath $err) { Get-Content -LiteralPath $err }
           if ($p.ExitCode -ne 0) { throw "Profile storage verification failed: $($p.ExitCode)" }
+      - name: Build candidate installer and verify upgrade, repair and uninstall
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $launcher = (Resolve-Path './dist/Silent-MultiProfile-Windows.exe').Path
+          & ./setup/build.ps1 -LauncherPath $launcher -OutputDirectory (Join-Path $PWD 'dist')
+          $setup = (Resolve-Path './dist/Silent-MultiProfile-Setup-1.1.0.exe').Path
+          $baseline = (Resolve-Path '../downloads/Silent-MultiProfile-Setup-1.1.0.exe').Path
+          $hash = (Get-FileHash -LiteralPath $launcher).Hash
+          & ./setup/ci-install.ps1 -Installer $setup -PreviousInstaller $baseline -ExpectedLauncherHash $hash -ExpectedPreviousInstallerHash '5D7FDBA38453F16F7A2950CAF8785046B0A53214E8EBC503791903E8B52B7347'
   android:
     runs-on: windows-latest
     timeout-minutes: 15
@@ -96,7 +136,13 @@ jobs:
           sudo apt-get -qq install -y libpulse0 libxkbcommon-x11-0 libxcb-cursor0 libnss3 libxcomposite1 libxcursor1 libxi6 libxtst6 libxrandr2 libgl1 libegl1
           image='system-images;android-35;google_apis;x86_64'
           sdkmanager --install 'platform-tools' 'emulator' 'platforms;android-36.1' 'build-tools;36.0.0' "$image"
+          export ANDROID_AVD_HOME="$HOME/.android/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          test -s "$ANDROID_HOME/system-images/android-35/google_apis/x86_64/system.img"
           echo no | avdmanager create avd --force -n silent-qa -k "$image" -d pixel_6
+          avdmanager list avd
+          test -s "$ANDROID_AVD_HOME/silent-qa.ini"
+          emulator -list-avds | grep -Fx 'silent-qa'
           sudo chown "$(id -un)" /dev/kvm
           emulator -accel-check
           adb start-server

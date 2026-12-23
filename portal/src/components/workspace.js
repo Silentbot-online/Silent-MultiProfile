@@ -138,7 +138,7 @@ async function openDesktopProfile(id,embedded=false){
 }
 function openLink(p){
   if(!p)return '';
-  if(desktopPortal())return desktopProfileButton(p);
+  if(desktopPortal())return desktopProfileButton(p,false,preferEmbedded());
   const href=profileHome(p.homepage),label=p.homepage?'Open homepage':'Open start page';
   return href?`<a class="btn launch" href="${esc(href)}" rel="noopener noreferrer" data-profile-home aria-label="${label} for ${esc(p.name)}">${label} ${svg('open')}</a>`:'';
 }

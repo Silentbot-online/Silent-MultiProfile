@@ -51,9 +51,20 @@ def build(work,platform,tools,source,assets):
     shutil.copytree(source/"src",work/"src")
     f=work/"src"/"Navigation.java"
     t=f.read_text(encoding="utf-8")
-    old='static final String HOST = "multiprofile.silentbot.online";'
-    if t.count(old)!=1: raise AssertionError("QA-only portal substitution failed")
-    put(f,t.replace(old,'static final String HOST = "127.0.0.1";'))
+    # Fixture-only origin/authority substitution. Refuse source drift and all nonfixture hosts/ports.
+    replacements = (
+        ('static final String HOST = "multiprofile.silentbot.online";',
+         'static final String HOST = "127.0.0.1";'),
+        ('"https://" + HOST + "/login"', '"https://" + HOST + ":8443/login"'),
+        ('"https://" + HOST + route', '"https://" + HOST + ":8443" + route'),
+        ('uri.getPort() != -1 && uri.getPort() != 443',
+         'uri.getPort() != 8443 || (!"127.0.0.1".equals(host) && !"localhost".equalsIgnoreCase(host))'),
+        ('host + (uri.getPort() == 443 ? ":443" : "")', 'host + ":8443"'),
+    )
+    for old,new in replacements:
+        if t.count(old)!=1: raise AssertionError("QA-only fixture authority substitution failed: "+old)
+        t=t.replace(old,new)
+    put(f,t)
     put(work/"res"/"xml"/"qa_network_security.xml",'''<?xml version="1.0" encoding="utf-8"?>
 <network-security-config>
   <base-config cleartextTrafficPermitted="false"><trust-anchors><certificates src="@raw/qa_ca"/></trust-anchors></base-config>
@@ -103,12 +114,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.send_header("Content-Length",str(len(b)));self.end_headers();self.wfile.write(b)
     def do_GET(self):
         host=self.headers.get("Host","")
-        if self.path=="/login" and host in ("127.0.0.1","127.0.0.1:443"):
+        if self.path=="/login" and host=="127.0.0.1:8443":
             stage=self.server.getstage()
             if not stage: return self.send_error(409)
             data=json.dumps(stage)
             self.respond('''<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">
-<a style="font-size:30px;display:block;padding:35px" href="https://localhost/probe">Open fixture</a>
+<style>html,body{margin:0;width:100%;height:100%;background:#10182b}#open-fixture{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:#16436a;color:white;font:bold 30px sans-serif;text-align:center;text-decoration:underline}#open-fixture:focus{outline:4px solid #b4daff;outline-offset:-8px}</style><a id="open-fixture" aria-label="Open fixture" tabindex="0" autofocus href="https://localhost:8443/probe">Open fixture</a>
 <script>
 const stage = '''+data+''';
 const priorCookie=(document.cookie.match(/(?:^|;\\s*)qa_portal=([^;]*)/)||[])[1]||null;
@@ -117,12 +128,14 @@ if(stage.portalWrite){
     document.cookie="qa_portal="+stage.portalWrite+"; Path=/; Max-Age=3600; Secure; SameSite=Strict";
     localStorage.setItem("qa_portal",stage.portalWrite);
 }
+const fixtureLink=document.getElementById("open-fixture");fixtureLink.focus({preventScroll:true});
 fetch("/portal-report",{method:"POST",headers:{"Content-Type":"application/json"},
- body:JSON.stringify({id:stage.id,priorCookie,priorStorage,afterStorage:localStorage.getItem("qa_portal")})});
+ body:JSON.stringify({id:stage.id,priorCookie,priorStorage,afterStorage:localStorage.getItem("qa_portal"),fixtureLinkFocused:document.activeElement===fixtureLink})});
 </script>''')
-        elif self.path=="/probe" and host in ("localhost","localhost:443"):
+        elif self.path in ("/probe","/probe-next") and host=="localhost:8443":
             stage=self.server.getstage()
             if not stage: return self.send_error(409)
+            print("Controlled HTTPS preview reached",stage["id"],flush=True)
             data=json.dumps(stage)
             self.respond('''<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">
 <h1>Controlled local profile fixture</h1><p id="result">Checking</p><script>
@@ -141,8 +154,8 @@ fetch("/report",{method:"POST",headers:{"Content-Type":"application/json"},
         else: self.send_error(404)
     def do_POST(self):
         host=self.headers.get("Host")
-        portal=self.path=="/portal-report" and host in ("127.0.0.1","127.0.0.1:443")
-        preview=self.path=="/report" and host in ("localhost","localhost:443")
+        portal=self.path=="/portal-report" and host=="127.0.0.1:8443"
+        preview=self.path=="/report" and host=="localhost:8443"
         if not (portal or preview): return self.send_error(404)
         try:
             n=int(self.headers["Content-Length"])
@@ -153,78 +166,304 @@ fetch("/report",{method:"POST",headers:{"Content-Type":"application/json"},
         except (ValueError,KeyError,TypeError): return self.send_error(400)
         self.respond("OK")
 
-def locate_and_tap(expected,timeout=35):
+def ui_tree():
+    adb("shell","uiautomator","dump","/sdcard/silent-qa-window.xml")
+    return ET.fromstring(adb("exec-out","cat","/sdcard/silent-qa-window.xml"))
+
+def valid_bounds(node):
+    b=list(map(int,re.findall(r"\d+",node.get("bounds",""))))
+    return b if len(b)==4 and b[2]>b[0] and b[3]>b[1] else None
+
+def tap_bounds(b):
+    adb("shell","input","tap",str((b[0]+b[2])//2),str((b[1]+b[3])//2))
+
+def matches_label(node,expected):
+    values=(node.get("text",""),node.get("content-desc",""))
+    if expected=="Open fixture":
+        return any(re.fullmatch(r"Open fixture(?:,\s*Link)?",v.strip(),re.IGNORECASE) for v in values)
+    if expected=="Don't allow":
+        return any(v.strip().replace("\u2019","'").casefold()==expected.casefold() for v in values)
+    if expected in ("Save","Return to portal"):
+        return any(v.strip().casefold()==expected.casefold() for v in values)
+    return expected in values
+
+def action_node(tree,expected):
+    nodes=[n for n in tree.iter("node") if matches_label(n,expected) and valid_bounds(n)]
+    clickable=[n for n in nodes if n.get("clickable")=="true" and n.get("enabled")!="false"]
+    # Android WebView often exposes the one anchor twice: clickable parent plus nonclickable text child.
+    # Prefer a unique actionable node, never tap an ambiguous parent/text pair or an ambiguous control.
+    if len(clickable)==1: return clickable[0]
+    if clickable or expected=="Open fixture": return None
+    return nodes[0] if len(nodes)==1 else None
+
+def self_test_action_node():
+    tree=ET.fromstring('''<hierarchy>
+    <node class="android.view.View" clickable="true" focused="true" text="Open fixture" bounds="[0,261][1080,2338]">
+      <node class="android.widget.TextView" clickable="false" text="Open fixture" bounds="[322,1250][761,1347]"/>
+    </node></hierarchy>''')
+    selected=action_node(tree,"Open fixture")
+    assert selected is not None and valid_bounds(selected)==[0,261,1080,2338]
+    duplicate=ET.fromstring('''<hierarchy><node clickable="true" text="Open fixture" bounds="[0,0][10,10]"/><node clickable="true" text="Open fixture" bounds="[10,10][20,20]"/></hierarchy>''')
+    assert action_node(duplicate,"Open fixture") is None
+    textonly=ET.fromstring('''<hierarchy><node clickable="false" text="Open fixture" bounds="[0,0][10,10]"/></hierarchy>''')
+    assert action_node(textonly,"Open fixture") is None
+    native=ET.fromstring('''<hierarchy><node clickable="false" text="Local profile 1" bounds="[0,0][10,10]"/></hierarchy>''')
+    assert action_node(native,"Local profile 1") is not None
+    print("PASS reproduced WebView parent/text duplicate selection and ambiguity rejection (synthetic matcher)",flush=True)
+
+def portal_foreground():
+    activities=adb("shell","dumpsys","activity","activities")
+    return any((PKG+"/"+ORIG+".MainActivity") in l and
+               ("topResumedActivity" in l or "mResumedActivity" in l or "ResumedActivity" in l)
+               for l in activities.splitlines())
+
+def safe_ui_summary(tree):
+    if tree is None: return "no readable UI tree"
+    rows=[]
+    for node in tree.iter("node"):
+        cls=node.get("class","")
+        if not cls.startswith("android."): cls="<other>"
+        b=valid_bounds(node)
+        vals=[]
+        for key in ("text","content-desc"):
+            v=node.get(key,"").strip()
+            if not v: continue
+            safe=re.fullmatch(r"(Open fixture(?:,\s*Link)?|Local profile [1-4]|Close|Back|Reload|Menu|Cancel|Choose a persistent device-only profile|Silent MultiProfile(?: QA ONLY)?|Report sent|Checking|Controlled local profile fixture|Local browser profiles|Configure local profile [1-4]|Open local profile [1-4]|Local profile name|Local profile HTTPS homepage|External HTTPS address|QA-Slot-1|Saved homepage • localhost|Save|Return to portal|Go|Forward|Profile save notifications (?:on|off)|Enable profile save notifications|Disable profile save notifications|Allow|Don.t allow)",v,re.I)
+            vals.append(v if safe else "<redacted "+str(len(v))+" chars>")
+        if b and (vals or cls=="android.webkit.WebView" or node.get("focused")=="true"):
+            rows.append({"class":cls,"bounds":b,"labels":vals,"focused":node.get("focused"),"clickable":node.get("clickable")})
+        if len(rows)>=50: break
+    return json.dumps(rows)
+
+def locate_and_tap(expected,timeout=35,fixture_report=None):
     deadline=time.monotonic()+timeout
+    tree=None
     while time.monotonic()<deadline:
         try:
-            adb("shell","uiautomator","dump","/sdcard/silent-qa-window.xml")
-            tree=ET.fromstring(adb("exec-out","cat","/sdcard/silent-qa-window.xml"))
-            nodes=[n for n in tree.iter("node") if n.get("text")==expected or n.get("content-desc")==expected]
-            if len(nodes)==1:
-                b=list(map(int,re.findall(r"\d+",nodes[0].get("bounds",""))))
-                if len(b)==4 and b[2]>b[0] and b[3]>b[1]:
-                    adb("shell","input","tap",str((b[0]+b[2])//2),str((b[1]+b[3])//2));return
+            tree=ui_tree()
+            node=action_node(tree,expected)
+            if node is not None:
+                if expected=="Open fixture":
+                    if not fixture_report or not portal_foreground():
+                        raise AssertionError("Fixture activation requires reported QA portal foreground")
+                    print("Activating unique clickable fixture link",valid_bounds(node),flush=True)
+                tap_bounds(valid_bounds(node));return
         except (RuntimeError,ET.ParseError): pass
         time.sleep(1)
+    print("UI diagnostic",expected,safe_ui_summary(tree),flush=True)
+    if expected=="Open fixture" and fixture_report and fixture_report.get("fixtureLinkFocused") is True:
+        # Portal report proves the synthetic HTTPS page rendered and focused its one real anchor.
+        # Ensure the actual QA MainActivity is the foreground activity before sending user input.
+        if not portal_foreground(): raise AssertionError("QA portal is not foreground for fixture activation")
+        webviews=[] if tree is None else [n for n in tree.iter("node")
+                 if n.get("class")=="android.webkit.WebView" and n.get("package")==PKG and valid_bounds(n)]
+        if len(webviews)==1:
+            # The only fixture link fills the entire native WebView. Real tap, not intent injection.
+            print("Activating full-viewport fixture link using unique WebView bounds",flush=True)
+            tap_bounds(valid_bounds(webviews[0]));return
+        # Prior emulator evidence showed focused Enter did not activate this link.
+        # Do not repeat the known ineffective action or inject an intent. Fail with observed diagnostics.
     raise AssertionError("UI control not found: "+expected)
 
-def run(work,apk,baseline=None):
+
+def close_and_wait(timeout=30):
+    # A tap only queues UI input. Wait until the preview has actually closed and the portal resumes.
+    # Candidate Close flushes cookies synchronously before finish(); only then can a force-stop follow.
+    locate_and_tap("Close")
+    deadline=time.monotonic()+timeout
+    while time.monotonic()<deadline:
+        if portal_foreground():
+            print("PASS controlled Close returned to QA portal before restart",flush=True)
+            return
+        time.sleep(.5)
+    try: tree=ui_tree()
+    except (RuntimeError,ET.ParseError): tree=None
+    print("Controlled Close diagnostic",safe_ui_summary(tree),flush=True)
+    raise AssertionError("controlled Close did not return to QA portal")
+
+def await_ui_label(label,timeout=25):
+    deadline=time.monotonic()+timeout
+    tree=None
+    while time.monotonic()<deadline:
+        try:
+            tree=ui_tree()
+            if any(matches_label(n,label) and valid_bounds(n) for n in tree.iter("node")): return
+        except (RuntimeError,ET.ParseError): pass
+        time.sleep(.5)
+    print("Missing native workspace UI",label,safe_ui_summary(tree),flush=True)
+    raise AssertionError("native workspace label not shown: "+label)
+
+def replace_input(label,text):
+    # Actual synthetic UI typing, not a WebView JavaScript bridge.
+    locate_and_tap(label)
+    adb("shell","input","keyevent","KEYCODE_MOVE_END")
+    adb("shell","input","keyevent",*(["KEYCODE_DEL"]*64))
+    adb("shell","input","text",text)
+    await_ui_label(text)
+
+def run(work,apk,baseline=None,diagnose_abrupt_stop=False):
     if adb("shell","getprop","ro.kernel.qemu")!="1": raise AssertionError("refusing physical device")
     if PKG in adb("shell","pm","list","packages",PKG): raise AssertionError("QA package already installed")
     server=Fixture(work);thread=threading.Thread(target=server.serve_forever,daemon=True);thread.start()
     installed=False;reverse=False
     try:
-        if "tcp:443" in adb("reverse","--list"): raise AssertionError("existing reverse mapping")
-        adb("reverse","tcp:443","tcp:"+str(server.server_port));reverse=True
+        if "tcp:8443" in adb("reverse","--list"): raise AssertionError("existing reverse mapping")
+        adb("reverse","tcp:8443","tcp:"+str(server.server_port));reverse=True
         adb("install",baseline or apk);installed=True
         def report_for(events,stage):
             deadline=time.monotonic()+45
             while time.monotonic()<deadline:
-                report=events.get(timeout=max(.1,deadline-time.monotonic()))
+                try: report=events.get(timeout=max(.1,deadline-time.monotonic()))
+                except queue.Empty: break
                 if report.get("id")==stage: return report
-            raise AssertionError("missing stage "+stage)
+            try: tree=ui_tree()
+            except (RuntimeError,ET.ParseError): tree=None
+            print("Missing controlled HTTPS stage",stage,safe_ui_summary(tree),flush=True)
+            raise AssertionError("missing controlled HTTPS stage "+stage)
         def verify_portal(stage,prior,after):
             report=report_for(server.portal_events,stage)
             if (report.get("priorCookie"),report.get("priorStorage"),report.get("headerCookie"),report.get("afterStorage"))!=(prior,prior,after,after):
                 raise AssertionError("portal storage mismatch: "+json.dumps(report))
+            return report
         if baseline:
             stage={"id":"baseline-shared","write":"legacy-shared","portalWrite":"legacy-portal"}
             server.control(stage)
             adb("shell","am","start","-W","-n",PKG+"/"+ORIG+".MainActivity")
-            verify_portal(stage["id"],None,"legacy-portal")
-            locate_and_tap("Open fixture")
+            portal_report=verify_portal(stage["id"],None,"legacy-portal")
+            locate_and_tap("Open fixture",timeout=10,fixture_report=portal_report)
             report=report_for(server.events,stage["id"])
             if (report.get("priorCookie"),report.get("priorStorage"),report.get("headerCookie"),report.get("afterStorage"))!=(None,None,"legacy-shared","legacy-shared"):
                 raise AssertionError("shared baseline marker mismatch")
             if not adb("shell","pidof",PKG+":preview"): raise AssertionError("legacy shared process missing")
-            locate_and_tap("Close")
+            close_and_wait()
             adb("shell","am","force-stop",PKG)
             adb("install","-r",apk)  # same test key/QA application ID, increasing version.
-            print("PASS signed synthetic baseline 10102 installed, portal/shared markers written, in-place upgrade to 10103",flush=True)
-        def entry(stage,slot,expected):
+            print("PASS signed synthetic baseline 10102 installed, portal/shared markers written, in-place upgrade to 10105",flush=True)
+        def entry(stage,slot,expected,close=True,diagnostic=False):
+            adb("shell","am","force-stop",PKG)
             server.control(stage)
             adb("shell","am","start","-W","-n",PKG+"/"+ORIG+".MainActivity")
+            portal_expected="legacy-portal" if baseline else None
+            portal_report=verify_portal(stage["id"],portal_expected,portal_expected)
             if baseline and stage["id"]=="write-1":
-                verify_portal(stage["id"],"legacy-portal","legacy-portal")
                 print("PASS portal fixture cookie/localStorage survived in-place upgrade",flush=True)
-            locate_and_tap("Open fixture")
+            locate_and_tap("Open fixture",timeout=10,fixture_report=portal_report)
             locate_and_tap("Local profile "+str(slot))
-            report=server.events.get(timeout=45)
-            if report.get("id")!=stage["id"]: raise AssertionError("wrong stage")
-            if (report.get("priorCookie"),report.get("priorStorage"))!=(expected,expected):
-                raise AssertionError("wrong previous browser data: "+json.dumps(report))
-            after=stage["write"] if stage["write"] is not None else expected
-            if (report.get("afterStorage"),report.get("headerCookie"))!=(after,after):
-                raise AssertionError("wrong persisted browser data: "+json.dumps(report))
+            report=report_for(server.events,stage["id"])
+            if diagnostic:
+                # Hard-kill behavior is observational, not a durability promise. Only this slot's
+                # old/new marker or absence is valid; never permit another slot's state.
+                permitted=(None,"slot1","abrupt1")
+                if report.get("priorCookie") not in permitted or report.get("priorStorage") not in permitted:
+                    raise AssertionError("unexpected marker following abrupt termination")
+                if report.get("afterStorage")!=report.get("priorStorage") or report.get("headerCookie")!=report.get("priorCookie"):
+                    raise AssertionError("inconsistent abrupt-stop observation")
+            else:
+                if (report.get("priorCookie"),report.get("priorStorage"))!=(expected,expected):
+                    raise AssertionError("wrong previous browser data: "+json.dumps(report))
+                after=stage["write"] if stage["write"] is not None else expected
+                if (report.get("afterStorage"),report.get("headerCookie"))!=(after,after):
+                    raise AssertionError("wrong persisted browser data: "+json.dumps(report))
             if not adb("shell","pidof",PKG+":local_profile_"+str(slot)): raise AssertionError("missing isolated process")
-            locate_and_tap("Close")
-            print("PASS",stage["id"],"slot",slot,"before",expected,"after",after,flush=True)
+            if close: close_and_wait()
+            if diagnostic:
+                print("DIAGNOSTIC abrupt-stop retention slot",slot,"cookie",report.get("priorCookie"),"localStorage",report.get("priorStorage"),flush=True)
+            else:
+                print("PASS",stage["id"],"slot",slot,"before",expected,"after",after,"controlledClose",close,flush=True)
+            return report
         for slot in range(1,5):
             entry({"id":"write-"+str(slot),"write":"slot"+str(slot)},slot,None)
         adb("shell","am","force-stop",PKG)
         for slot in (4,2,1,3):
             entry({"id":"reopen-"+str(slot),"write":None},slot,"slot"+str(slot))
             adb("shell","am","force-stop",PKG)
+        print("PASS all four normal Close/restart persistence stages; no hard-kill durability claim",flush=True)
+
+        # New 10105 native manager UI, tested with no account or production credentials.
+        portal_expected="legacy-portal" if baseline else None
+        stage={"id":"manager-configure","write":None}
+        adb("shell","am","force-stop",PKG)
+        server.control(stage)
+        adb("shell","am","start","-W","-n",PKG+"/"+ORIG+".MainActivity")
+        verify_portal(stage["id"],portal_expected,portal_expected)
+        locate_and_tap("Local browser profiles")
+        locate_and_tap("Configure local profile 1")
+        replace_input("Local profile name","QA-Slot-1")
+        replace_input("Local profile HTTPS homepage","https://localhost:8443/probe")
+        locate_and_tap("Save")
+        await_ui_label("QA-Slot-1")
+        await_ui_label("Saved homepage • localhost")
+        locate_and_tap("Return to portal")
+        # Prove the metadata survived process restart, then open a real isolated saved homepage.
+        stage={"id":"manager-launch","write":None}
+        adb("shell","am","force-stop",PKG)
+        server.control(stage)
+        adb("shell","am","start","-W","-n",PKG+"/"+ORIG+".MainActivity")
+        verify_portal(stage["id"],portal_expected,portal_expected)
+        locate_and_tap("Local browser profiles")
+        await_ui_label("QA-Slot-1")
+        await_ui_label("Saved homepage • localhost")
+        locate_and_tap("Open local profile 1")
+        report=report_for(server.events,stage["id"])
+        if tuple(report.get(k) for k in ("priorCookie","priorStorage","headerCookie","afterStorage"))!=("slot1",)*4:
+            raise AssertionError("native manager launched wrong storage profile")
+        if not adb("shell","pidof",PKG+":local_profile_1"): raise AssertionError("native manager launched wrong process")
+        print("PASS native profile rename and saved homepage persisted after restart; Open launched actual isolated slot 1",flush=True)
+
+        # Explicit native address field and Go; actual fixture fetch verifies same WebView partition.
+        stage={"id":"manager-go","write":None}
+        server.control(stage)
+        replace_input("External HTTPS address","https://localhost:8443/probe-next")
+        locate_and_tap("Go")
+        report=report_for(server.events,stage["id"])
+        if tuple(report.get(k) for k in ("priorCookie","priorStorage","headerCookie","afterStorage"))!=("slot1",)*4:
+            raise AssertionError("native Go lost isolated slot state")
+        # History actions exercise actual native controls and visible destination, not a simulated state.
+        locate_and_tap("Back")
+        await_ui_label("https://localhost:8443/probe")
+        locate_and_tap("Forward")
+        await_ui_label("https://localhost:8443/probe-next")
+        close_and_wait()
+        print("PASS native address Go, Back, Forward and controlled Close retain actual isolated browser",flush=True)
+        # Explicit opt-in from actual native controls; no permission grants via adb.
+        locate_and_tap("Local browser profiles")
+        await_ui_label("Profile save notifications off")
+        locate_and_tap("Enable profile save notifications")
+        locate_and_tap("Don't allow")
+        await_ui_label("Profile save notifications off")
+        def notification_posted():
+            # Disposable emulator only. Inspect active record lines; never print other app data.
+            result=adb("shell","cmd","notification","list")
+            if "Unknown command" in result or "Exception" in result:
+                raise AssertionError("Android active notification inspection unavailable")
+            return any(("|"+PKG+"|42002|") in line for line in result.splitlines())
+        if notification_posted(): raise AssertionError("notification posted after denial")
+        locate_and_tap("Enable profile save notifications")
+        locate_and_tap("Allow")
+        await_ui_label("Profile save notifications on")
+        locate_and_tap("Configure local profile 1")
+        locate_and_tap("Save")
+        await_ui_label("Profile save notifications on")
+        deadline=time.monotonic()+15
+        while time.monotonic()<deadline and not notification_posted(): time.sleep(.5)
+        if not notification_posted(): raise AssertionError("explicitly enabled profile save did not post notification")
+        locate_and_tap("Disable profile save notifications")
+        await_ui_label("Profile save notifications off")
+        deadline=time.monotonic()+15
+        while time.monotonic()<deadline and notification_posted(): time.sleep(.5)
+        if notification_posted(): raise AssertionError("disabling notifications did not clear active notice")
+        locate_and_tap("Configure local profile 1")
+        locate_and_tap("Save")
+        await_ui_label("Profile save notifications off")
+        if notification_posted(): raise AssertionError("notification posted after opt-out")
+        locate_and_tap("Return to portal")
+        print("PASS runtime Android permission denial/allow, local save notification, opt-out and cancellation",flush=True)
+
+        if diagnose_abrupt_stop:
+            entry({"id":"abrupt-write","write":"abrupt1"},1,"slot1",close=False)
+            # Deliberately terminate without pressing Close; distinguish from the release gate.
+            adb("shell","am","force-stop",PKG)
+            entry({"id":"abrupt-reopen","write":None},1,None,diagnostic=True)
         # Cleanup must also pass before success is reported.
     finally:
         failing=sys.exc_info()[0] is not None
@@ -234,7 +473,7 @@ def run(work,apk,baseline=None):
                 if adb("uninstall",PKG)!="Success": raise AssertionError("QA uninstall failed")
             except Exception as error: errors.append(str(error))
         if reverse:
-            try: adb("reverse","--remove","tcp:443")
+            try: adb("reverse","--remove","tcp:8443")
             except Exception as error: errors.append(str(error))
         server.shutdown();server.server_close();thread.join(timeout=5)
         if errors and not failing: raise AssertionError("QA cleanup failed: "+str(errors))
@@ -246,14 +485,18 @@ def main():
     parser.add_argument("--build-tools",default="36.0.0")
     parser.add_argument("--build-only",action="store_true")
     parser.add_argument("--baseline",type=pathlib.Path,help="Exact read-only baseline versionCode 10102 Android source")
+    parser.add_argument("--self-test-action-node",action="store_true")
+    parser.add_argument("--diagnose-abrupt-stop",action="store_true",help="Observe hard-kill retention separately; not a guarantee")
     opts=parser.parse_args()
+    self_test_action_node()
+    if opts.self_test_action_node: return
     with tempfile.TemporaryDirectory(prefix="silent-android-qa-") as d:
         work=pathlib.Path(d)
         platform=ANDROID/"platforms"/opts.platform
         tools=ANDROID/"build-tools"/opts.build_tools
         prepare_keys(work)
         version=ET.parse(ROOT/"AndroidManifest.xml").getroot().get("{"+NS+"}versionCode")
-        if version!="10103": raise AssertionError("candidate versionCode must be 10103")
+        if version!="10105": raise AssertionError("candidate versionCode must be 10105")
         apk=build(work/"candidate",platform,tools,ROOT,work)
         baseline=None
         if opts.baseline:
@@ -261,6 +504,6 @@ def main():
             version=ET.parse(src/"AndroidManifest.xml").getroot().get("{"+NS+"}versionCode")
             if version!="10102": raise AssertionError("baseline versionCode must be 10102")
             baseline=build(work/"baseline",platform,tools,src,work)
-        if not opts.build_only: run(work,apk,baseline)
+        if not opts.build_only: run(work,apk,baseline,opts.diagnose_abrupt_stop)
         else: print("PASS isolated QA-only package build; no runtime claim")
 if __name__=="__main__":main()
