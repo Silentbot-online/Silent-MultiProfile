@@ -47,6 +47,7 @@ jobs:
             $prior = Join-Path $env:GITHUB_WORKSPACE 'baseline/portal/downloads/Silent-MultiProfile-Setup-1.1.0.exe'
             if ((Get-FileHash -LiteralPath $prior -Algorithm SHA256).Hash -ne '5D7FDBA38453F16F7A2950CAF8785046B0A53214E8EBC503791903E8B52B7347') { throw 'Wrong live baseline' }
             $options.PreviousInstaller = $prior
+            $options.ExpectedPreviousInstallerHash = '5D7FDBA38453F16F7A2950CAF8785046B0A53214E8EBC503791903E8B52B7347'
           }
           & ./setup/ci-install.ps1 @options
           # Host is disposable; no public download, no publisher credentials, no deployment.
